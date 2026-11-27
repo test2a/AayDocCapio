@@ -1067,6 +1067,11 @@ def build_cases(root: str, assessees: list[dict],
         pan = pan.strip().upper()
         folder_name = folder_name.strip()
 
+        # A deleted client disappears from this tab: when the vault has clients,
+        # only show PANs that still match one. An empty list keeps demo mode.
+        if by_pan and pan not in by_pan:
+            continue
+
         match = by_pan.get(pan) or {}
         assessee_name = (match.get("name") or folder_name or pan).strip()
         assessee = Assessee(

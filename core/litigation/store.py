@@ -76,6 +76,29 @@ def _native_from_uid(case_uid_value: str) -> str:
     return native if module == MODULE_IT else case_uid_value
 
 
+def _native_ids_match(native: str, identifiers) -> bool:
+    """Whether ``native`` (everything after the module prefix of a case/doc/
+    event uid) belongs to one of ``identifiers``.
+
+    Native ids embed the client identity as a colon-separated segment:
+    Income Tax uses ``<PAN>:<proc>:<year>`` (e.g. ``AABCP1234F:01:AY_2024_25``,
+    ``AABCP1234F:01:AY_2024_25#n1``) and GST uses ``<client_key>:<index>...``
+    (e.g. ``GSTLOGIN01:01``). We match an identifier only when it is an exact
+    ``:``-separated segment, so ``AABCP1234F`` never matches random text such
+    as ``XAABCP1234F`` or a value that merely contains the PAN mid-word.
+    """
+    wanted = {i for i in identifiers if i}
+    if not wanted:
+        return False
+    if native in wanted:
+        return True
+    for segment in native.split(":"):
+        head = segment.split("#", 1)[0]
+        if head in wanted:
+            return True
+    return False
+
+
 class LitigationStore:
     """Reads/writes the litigation namespace over a ``VaultManager``."""
 
@@ -316,6 +339,65 @@ class LitigationStore:
         data = self.get()
         data["fee"] = [f for f in data["fee"] if f.get("id") != fee_id]
         self.save(data)
+
+    # -- cascade delete (client removal) ---------------------------------
+
+    def delete_client(self, identifiers) -> dict:
+        """Purge every litigation record tied to a client.
+
+        ``identifiers`` is a collection of client identity strings (PAN and/or
+        GST username); matching is case-insensitive and done on whole
+        colon-separated segments of each native uid (see
+        :func:`_native_ids_match`). Removes:
+
+        * matters whose ``client_pan`` matches, and their fee entries;
+        * cases/docs/hearings whose case UID embeds a matching identifier.
+
+        Returns a ``{matters, fees, cases, docs, hearings}`` count dict so
+        callers can log and tests can assert precisely what was removed.
+        """
+        wanted = {
+            str(i).strip().upper() for i in (identifiers or ()) if str(i).strip()
+        }
+        counts = {"matters": 0, "fees": 0, "cases": 0, "docs": 0, "hearings": 0}
+        if not wanted:
+            return counts
+
+        data = self.get()
+
+        removed_matter_ids = set()
+        kept_matters = []
+        for raw in data["matters"]:
+            if str(raw.get("client_pan", "")).strip().upper() in wanted:
+                removed_matter_ids.add(raw.get("id"))
+                counts["matters"] += 1
+            else:
+                kept_matters.append(raw)
+        data["matters"] = kept_matters
+
+        kept_fees = []
+        for raw in data["fee"]:
+            if raw.get("matter_id") in removed_matter_ids:
+                counts["fees"] += 1
+            else:
+                kept_fees.append(raw)
+        data["fee"] = kept_fees
+
+        def _purge(mapping: dict) -> int:
+            removed = [
+                uid for uid in mapping
+                if _native_ids_match(_native_from_uid(uid), wanted)
+            ]
+            for uid in removed:
+                del mapping[uid]
+            return len(removed)
+
+        counts["cases"] = _purge(data["cases"])
+        counts["docs"] = _purge(data["docs"])
+        counts["hearings"] = _purge(data["hearings"])
+
+        self.save(data)
+        return counts
 
 
 def _matter_from(raw: dict) -> Matter:

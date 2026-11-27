@@ -47,6 +47,7 @@ class GstCase:
     status: str
     responded: bool
     is_order: bool
+    case_open: bool = True
     amount: str = ""
     doc_id: str = ""
     app_def_id: str = ""
@@ -70,17 +71,47 @@ class GstCase:
         return sum(len(doc.files) for doc in self.docs)
 
 
+@dataclass
+class GstEvent:
+    """One milestone in a GST case's lifecycle."""
+
+    id: str
+    title: str
+    kind: str
+    date: date | None = None
+    detail: str = ""
+
+
+_DISPLAY_FMT = "%d-%b-%Y"
+
+_DATE_FORMATS = (
+    "%d-%m-%Y", "%d/%m/%Y", "%Y-%m-%d", "%d-%b-%Y",
+    "%d %b %Y", "%d-%b-%y", "%d %B %Y",
+    "%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M:%S",
+    "%d %b %Y %H:%M", "%d %b %Y %H:%M:%S",
+    "%d-%b-%Y %H:%M", "%d-%b-%Y %H:%M:%S",
+    "%d-%m-%Y %H:%M", "%d-%m-%Y %H:%M:%S",
+    "%d/%m/%Y %H:%M", "%d/%m/%Y %H:%M:%S",
+)
+
+
 def _parse_date(value: str):
     text = (value or "").strip()
     if not text:
         return None
-    text = text.split()[0] if re.match(r"^\d", text) else text
-    for fmt in ("%d-%m-%Y", "%d/%m/%Y", "%Y-%m-%d", "%d-%b-%Y",
-                "%d %b %Y", "%d-%b-%y", "%d %B %Y"):
-        try:
-            return datetime.strptime(text, fmt).date()
-        except ValueError:
-            continue
+    candidates = [text]
+    iso_text = text.replace("T", " ")
+    if iso_text != text:
+        candidates.append(iso_text)
+    prefix = re.match(r"^(.*?\d{4})(?:[ T].*)?$", text)
+    if prefix:
+        candidates.append(prefix.group(1))
+    for candidate in candidates:
+        for fmt in _DATE_FORMATS:
+            try:
+                return datetime.strptime(candidate, fmt).date()
+            except ValueError:
+                continue
     match = re.search(r"(\d{1,2})[-/ ]([A-Za-z]{3,9})[-/ ](\d{2,4})", text)
     if match:
         day, month, year = match.groups()
@@ -94,6 +125,23 @@ def _parse_date(value: str):
             except ValueError:
                 return None
     return None
+
+
+def _fmt_date(value) -> str:
+    """Format a :class:`date` as ``DD-Mon-YYYY``; pass strings through."""
+    if isinstance(value, datetime):
+        value = value.date()
+    if isinstance(value, date):
+        return value.strftime(_DISPLAY_FMT)
+    return (value or "").strip()
+
+
+def _display_date(value) -> str:
+    """Normalise a raw date string to display form when parseable."""
+    parsed = _parse_date(value)
+    if parsed is not None:
+        return _fmt_date(parsed)
+    return (value or "").strip()
 
 
 def _today() -> date:
@@ -165,8 +213,21 @@ def _status_from(meta_entry: dict, replied: bool, is_order: bool,
     return "Open"
 
 
+def _state_closed(value) -> bool:
+    if isinstance(value, dict):
+        return bool(value.get("closed"))
+    return bool(value)
+
+
+def _case_closed(case_state, case_id: str) -> bool:
+    if not isinstance(case_state, dict):
+        return False
+    return _state_closed(case_state.get(case_id))
+
+
 def build_cases(root: str, assessees: list[dict] | None = None,
-                today: date | None = None) -> list[GstCase]:
+                today: date | None = None,
+                case_state: dict | None = None) -> list[GstCase]:
     current = today or _today()
     assessees = assessees or []
     cases: list[GstCase] = []
@@ -174,6 +235,10 @@ def build_cases(root: str, assessees: list[dict] | None = None,
         client_folder = os.path.basename(os.path.dirname(gst_root))
         client_key, folder_name = _client_identity(client_folder)
         assessee = _assessee_for(client_key, assessees)
+        # A deleted client disappears from this tab: when the vault has clients,
+        # only show folders that still match one. An empty list keeps demo mode.
+        if assessees and not assessee:
+            continue
         client_name = (assessee.get("name") or folder_name or client_key).strip()
         meta = _load_meta(gst_root)
         downloaded_at = (meta.get("downloaded_at") or "").strip()
@@ -193,8 +258,12 @@ def build_cases(root: str, assessees: list[dict] | None = None,
             replied = bool(entry.get("responded")) or bool(reply_files)
             notice_type = (entry.get("notice_type") or "").strip()
             ref_id = (entry.get("ref_id") or "").strip()
+            issued_raw = (entry.get("issued_on") or "").strip()
             due = (entry.get("due_date") or "").strip()
-            status = _status_from(entry, replied, is_order, due, current)
+            case_id = f"{client_key}:{index:02d}"
+            closed = _case_closed(case_state, case_id)
+            status = "Closed" if closed else _status_from(
+                entry, replied, is_order, due, current)
 
             docs: list[GstDoc] = []
             for kind, rels in (
@@ -220,7 +289,7 @@ def build_cases(root: str, assessees: list[dict] | None = None,
                     ))
 
             cases.append(GstCase(
-                id=f"{client_key}:{index:02d}",
+                id=case_id,
                 client_key=client_key,
                 client_name=client_name,
                 gstin=(entry.get("gstin") or "").strip(),
@@ -229,12 +298,13 @@ def build_cases(root: str, assessees: list[dict] | None = None,
                 ref_id=ref_id,
                 description=(entry.get("description") or "").strip(),
                 section=(entry.get("section") or "").strip(),
-                issued=(entry.get("issued_on") or "").strip(),
-                due=due,
+                issued=_display_date(issued_raw),
+                due=_display_date(due),
                 raw_status=(entry.get("status") or "").strip(),
                 status=status,
                 responded=replied,
                 is_order=is_order,
+                case_open=not closed,
                 amount=(entry.get("amount") or "").strip(),
                 doc_id=(entry.get("doc_id") or "").strip(),
                 app_def_id=(entry.get("app_def_id") or "").strip(),
@@ -261,17 +331,74 @@ def derive_status(case: GstCase, today: date | None = None) -> str:
         case.responded, case.is_order, case.due, today or _today())
 
 
-def kpis(cases: list[GstCase]) -> dict:
+def case_timeline(case: GstCase) -> list[GstEvent]:
+    """Build a case's known milestones, oldest first, undated events last."""
+    events: list[GstEvent] = []
+    if (case.issued or "").strip():
+        events.append(GstEvent(
+            id=f"{case.id}:notice",
+            title="Notice issued",
+            kind="notice",
+            date=_parse_date(case.issued),
+        ))
+    if (case.due or "").strip():
+        events.append(GstEvent(
+            id=f"{case.id}:due",
+            title="Reply due",
+            kind="due",
+            date=_parse_date(case.due),
+        ))
+    filed_on = _parse_date(case.downloaded_at)
+    if case.responded:
+        events.append(GstEvent(
+            id=f"{case.id}:reply",
+            title="Reply filed",
+            kind="reply",
+            date=filed_on,
+        ))
+    if case.is_order:
+        events.append(GstEvent(
+            id=f"{case.id}:order",
+            title="Order passed",
+            kind="order",
+            date=filed_on,
+        ))
+    events.sort(key=lambda event: (event.date is None, event.date or date.min))
+    return events
+
+
+def case_state_from_overrides(overrides: dict | None,
+                              prefix: str = "gst:") -> dict[str, bool]:
+    """Convert ``{"gst:<id>": bool}`` overrides into ``{<id>: bool}``."""
+    state: dict[str, bool] = {}
+    for uid, closed in (overrides or {}).items():
+        if not isinstance(uid, str) or not uid.startswith(prefix):
+            continue
+        native = uid[len(prefix):]
+        if not native:
+            continue
+        state[native] = _state_closed(closed)
+    return state
+
+
+def kpis(cases: list[GstCase], today: date | None = None) -> dict:
+    current = today or _today()
     counts = {"total": 0, "open": 0, "replied": 0, "overdue": 0,
-              "orders": 0, "files": 0}
+              "orders": 0, "files": 0, "closed": 0, "due_soon": 0,
+              "demand": 0.0}
     for case in cases or []:
         counts["total"] += 1
         counts["files"] += case.file_count
+        counts["demand"] += amount_value(case)
         if case.is_order:
             counts["orders"] += 1
         key = case.status.lower()
         if key in counts:
             counts[key] += 1
+        if case.case_open and case.status != "Closed":
+            due = _parse_date(case.due)
+            if due is not None and 0 <= (due - current).days <= 7:
+                counts["due_soon"] += 1
     return counts
 
 

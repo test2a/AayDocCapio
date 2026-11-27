@@ -46,7 +46,8 @@ _HEADER_ALIASES = {
                "notice reference no", "order reference no", "reference id",
                "notice no", "order no", "arn", "notice demand order id",
                "notice/order id", "notice order id", "demand order id",
-               "order id", "case id"),
+               "order id"),
+    "case_id": ("case id", "caseid", "case reference id"),
     "description": ("description", "subject", "particulars", "details",
                     "notice description", "notice order description",
                     "notice/order description"),
@@ -74,6 +75,8 @@ def _field_for_header(header: str) -> str:
     for field, aliases in _HEADER_ALIASES.items():
         if key in aliases:
             return field
+    if "due" in key:
+        return "due_date"
     for field, aliases in _HEADER_ALIASES.items():
         if any(alias in key for alias in aliases):
             return field
@@ -133,6 +136,7 @@ def normalise_rows(raw_rows: list[dict]) -> list[dict]:
         notices.append({
             "notice_type": notice_type,
             "ref_id": ref_id,
+            "case_id": _clean(_pick(cells, "case_id")),
             "gstin": _clean(_pick(cells, "gstin")),
             "trade_name": _clean(_pick(cells, "trade_name")),
             "section": _clean(_pick(cells, "section")),
@@ -365,7 +369,7 @@ def merge_meta(old_meta: dict, rows: list[dict], files_by_key: dict,
             "amount": row.get("amount", ""),
             "doc_id": row.get("doc_id", ""),
             "app_def_id": row.get("app_def_id", ""),
-            "case_id": row.get("app_def_id", "") or row.get("ref_id", ""),
+            "case_id": row.get("case_id", ""),
             "order_id": row.get("doc_id", "") if row.get("is_order") else "",
             "reply_id": row.get("supp_doc_id", "") or "",
             "appln_cd": row.get("appln_cd", ""),

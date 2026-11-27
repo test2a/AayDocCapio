@@ -457,10 +457,61 @@ class VaultManager:
         return False
 
     def delete_assessee(self, assessee_id: str):
-        """Deletes an assessee by ID."""
+        """Delete a client and all vault metadata linked to it.
+
+        Removes the ``assessees[]`` entry, the PAN-keyed top-level histories
+        (``download_history``, ``return_status_history``, ``audit_applicable``),
+        any ``settings.eproc_case_state`` entry keyed by that PAN, and the
+        client's litigation records (matters/fees/cases/docs/hearings) via
+        :meth:`LitigationStore.delete_client`.
+
+        POLICY — non-destructive: GST notices/proceedings and Income Tax
+        e-Proceedings live in on-disk folders. Those files are deliberately
+        NOT deleted; only the structured vault metadata that linked them to
+        the client is dropped, so they simply become unlinked orphans on disk.
+
+        Safe when the id is unknown, the client has no PAN/GST login, or the
+        vault is otherwise empty.
+        """
         raw_data = self._get_raw()
-        raw_data["assessees"] = [a for a in raw_data["assessees"] if a.get("id") != assessee_id]
+        target = next(
+            (a for a in raw_data.get("assessees", [])
+             if a.get("id") == assessee_id),
+            None,
+        )
+
+        raw_data["assessees"] = [
+            a for a in raw_data["assessees"] if a.get("id") != assessee_id
+        ]
+
+        pan = (target.get("pan", "") if target else "").strip().upper()
+        gst_username = (
+            (target.get("gst_username", "") if target else "") or ""
+        ).strip().upper()
+        identifiers = {i for i in (pan, gst_username) if i}
+
+        if identifiers:
+            for key in ("download_history", "return_status_history",
+                        "audit_applicable"):
+                table = raw_data.get(key)
+                if isinstance(table, dict):
+                    for existing in list(table.keys()):
+                        if str(existing).strip().upper() in (pan, gst_username):
+                            del table[existing]
+
+            settings = raw_data.setdefault("settings", {})
+            state = settings.get("eproc_case_state")
+            if isinstance(state, dict):
+                for existing in list(state.keys()):
+                    token = str(existing).split(":", 1)[0].strip().upper()
+                    if token in identifiers:
+                        del state[existing]
+
         self._save_raw(raw_data)
+
+        if identifiers:
+            from core.litigation.store import LitigationStore
+            LitigationStore(self).delete_client(identifiers)
 
     # --- Download History ---
     # Keyed (pan, ay_label, doc_type) so a batch touching several document

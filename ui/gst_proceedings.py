@@ -8,46 +8,66 @@ of dates/statuses and their own metadata schema.
 from __future__ import annotations
 
 import os
+from datetime import date
 
 from PyQt6.QtCore import Qt, QUrl
 from PyQt6.QtGui import QDesktopServices, QColor
 from PyQt6.QtWidgets import (
     QComboBox,
-    QFrame,
     QHBoxLayout,
     QHeaderView,
     QLabel,
     QLineEdit,
     QListWidget,
     QListWidgetItem,
-    QPushButton,
     QSplitter,
+    QTabWidget,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
+from core.litigation.model import case_uid
+from core.litigation.store import LitigationStore
 from ui._theme import _t
 from ui.gst_proceedings_model import (
     GstCase,
+    _parse_date,
     amount_value,
     build_cases,
+    case_state_from_overrides,
+    case_timeline,
     filter_cases,
     kpis,
 )
 from ui.helpers import _btn, _lbl
+from ui.widgets import ClickableCard
 
 _KPIS = (
     ("total", "Total"),
     ("open", "Open"),
     ("overdue", "Overdue"),
     ("replied", "Replied"),
+    ("closed", "Closed"),
     ("orders", "Orders"),
+    ("due_soon", "Due <=7d"),
+    ("demand", "Demand"),
     ("files", "Attachments"),
 )
 
-_STATUS_FILTERS = ("All", "Open", "Overdue", "Replied", "Closed")
+_STATUS_FILTERS = ("All", "Open", "Overdue", "Replied", "Closed",
+                   "Orders", "Due <=7d")
+
+_KPI_STATUS = {
+    "total": "All",
+    "open": "Open",
+    "overdue": "Overdue",
+    "replied": "Replied",
+    "closed": "Closed",
+    "orders": "Orders",
+    "due_soon": "Due <=7d",
+}
 
 
 class GstProceedingsWorkspace(QWidget):
@@ -70,7 +90,12 @@ class GstProceedingsWorkspace(QWidget):
             assessees = self._assessees_provider() or []
         except Exception:
             assessees = []
-        self._cases = build_cases(root, assessees)
+        try:
+            overrides = LitigationStore(self._vault).case_close_overrides()
+            case_state = case_state_from_overrides(overrides)
+        except Exception:
+            case_state = {}
+        self._cases = build_cases(root, assessees, case_state=case_state)
         self._case_by_id = {case.id: case for case in self._cases}
         self._refresh_kpis()
         self._render_list()
@@ -97,7 +122,9 @@ class GstProceedingsWorkspace(QWidget):
         kpi_row = QHBoxLayout()
         kpi_row.setSpacing(6)
         for key, caption in _KPIS:
-            card = QFrame()
+            card = ClickableCard()
+            card.setToolTip(f"Filter: {caption}")
+            card.clicked.connect(lambda k=key: self._on_kpi(k))
             card.setStyleSheet(
                 f"QFrame{{background:{t.bg_table_alt};border:1px solid {t.border};"
                 f"border-radius:8px;}}")
@@ -140,8 +167,15 @@ class GstProceedingsWorkspace(QWidget):
         splitter.addWidget(self._table)
 
         self._detail = QWidget()
-        detail_layout = QVBoxLayout(self._detail)
-        detail_layout.setContentsMargins(12, 4, 4, 4)
+        detail_outer = QVBoxLayout(self._detail)
+        detail_outer.setContentsMargins(12, 4, 4, 4)
+        detail_outer.setSpacing(6)
+        self._detail_tabs = QTabWidget()
+        detail_outer.addWidget(self._detail_tabs, 1)
+
+        details_page = QWidget()
+        detail_layout = QVBoxLayout(details_page)
+        detail_layout.setContentsMargins(8, 8, 8, 8)
         detail_layout.setSpacing(6)
         self._detail_title = _lbl("Select a notice", 14, bold=True)
         self._detail_title.setWordWrap(True)
@@ -167,10 +201,23 @@ class GstProceedingsWorkspace(QWidget):
         self._open_file_btn.clicked.connect(self._open_selected_file)
         self._open_folder_btn = _btn("Open Folder", "secondary", height=32)
         self._open_folder_btn.clicked.connect(self._open_case_folder)
+        self._toggle_case_btn = _btn("Close Case", "warning", height=32)
+        self._toggle_case_btn.clicked.connect(self._toggle_case_closed)
         buttons.addWidget(self._open_file_btn)
         buttons.addWidget(self._open_folder_btn)
+        buttons.addWidget(self._toggle_case_btn)
         buttons.addStretch(1)
         detail_layout.addLayout(buttons)
+        self._detail_tabs.addTab(details_page, "Details")
+
+        timeline_page = QWidget()
+        timeline_layout = QVBoxLayout(timeline_page)
+        timeline_layout.setContentsMargins(8, 8, 8, 8)
+        timeline_layout.setSpacing(6)
+        self._timeline_list = QListWidget()
+        timeline_layout.addWidget(self._timeline_list, 1)
+        self._detail_tabs.addTab(timeline_page, "Timeline")
+
         splitter.addWidget(self._detail)
         splitter.setStretchFactor(0, 3)
         splitter.setStretchFactor(1, 2)
@@ -181,10 +228,30 @@ class GstProceedingsWorkspace(QWidget):
         for key, label in self._kpi_values.items():
             label.setText(str(counts.get(key, 0)))
 
+    def _on_kpi(self, key: str) -> None:
+        target = _KPI_STATUS.get(key)
+        if not target:
+            return
+        index = self._status_filter.findText(target)
+        if index >= 0:
+            self._status_filter.setCurrentIndex(index)
+
     def _filtered(self) -> list[GstCase]:
         status = self._status_filter.currentText() if hasattr(self, "_status_filter") else "All"
         search = self._search.text() if hasattr(self, "_search") else ""
-        return filter_cases(self._cases, search, "" if status == "All" else status)
+        tick = "" if status in ("All", "Orders", "Due <=7d") else status
+        cases = filter_cases(self._cases, search, tick)
+        if status == "Orders":
+            cases = [case for case in cases if case.is_order]
+        elif status == "Due <=7d":
+            today = date.today()
+            cases = [
+                case for case in cases
+                if case.case_open and case.status != "Closed"
+                and (due := _parse_date(case.due)) is not None
+                and 0 <= (due - today).days <= 7
+            ]
+        return cases
 
     def _render_list(self) -> None:
         cases = self._filtered()
@@ -256,15 +323,19 @@ class GstProceedingsWorkspace(QWidget):
     def _render_detail(self) -> None:
         case = self._selected_case()
         self._files.clear()
+        if hasattr(self, "_timeline_list"):
+            self._timeline_list.clear()
         if case is None:
             self._detail_title.setText("No GST notices downloaded yet")
             self._detail_meta.setText(
                 "Use GST ▸ Download Documents to fetch notices and orders, or "
                 "enable GST in the auto-fetch settings.")
             self._detail_body.setText("")
+            self._toggle_case_btn.setEnabled(False)
+            self._toggle_case_btn.setText("Close Case")
             return
         self._detail_title.setText(f"{case.title} — {case.client_name}")
-        meta_bits = []
+        meta_bits = ["CASE OPEN" if case.case_open else "CASE CLOSED"]
         if case.gstin:
             meta_bits.append(f"GSTIN: {case.gstin}")
         if case.trade_name:
@@ -282,7 +353,9 @@ class GstProceedingsWorkspace(QWidget):
             meta_bits.append(f"Amount: ₹{case.amount}")
         if case.doc_id:
             meta_bits.append(f"Document ID: {case.doc_id}")
-        if case.case_id:
+        if case.app_def_id:
+            meta_bits.append(f"Application ID: {case.app_def_id}")
+        if case.case_id and case.case_id != case.ref_id:
             meta_bits.append(f"Case ID: {case.case_id}")
         if case.order_id:
             meta_bits.append(f"Order ID: {case.order_id}")
@@ -291,6 +364,9 @@ class GstProceedingsWorkspace(QWidget):
         self._detail_meta.setText("  ·  ".join(meta_bits))
         body = case.description or "No description shown by the portal."
         self._detail_body.setText(body)
+        self._toggle_case_btn.setEnabled(True)
+        self._toggle_case_btn.setText(
+            "Reopen Case" if not case.case_open else "Close Case")
 
         for doc in case.docs:
             for rel in doc.files:
@@ -300,6 +376,20 @@ class GstProceedingsWorkspace(QWidget):
                 self._files.addItem(item)
         if self._files.count() == 0:
             self._files.addItem("No attachments were downloaded for this record.")
+
+        for event in case_timeline(case):
+            when = event.date.strftime("%d-%b-%Y") if event.date else "Date unknown"
+            item = QListWidgetItem(f"{when} — {event.title}")
+            item.setToolTip(event.detail or event.title)
+            self._timeline_list.addItem(item)
+
+    def _toggle_case_closed(self) -> None:
+        case = self._selected_case()
+        if case is None:
+            return
+        store = LitigationStore(self._vault)
+        store.set_case_closed(case_uid("gst", case.id), case.case_open)
+        self.refresh()
 
     def _open_item(self, item: QListWidgetItem) -> None:
         path = item.data(Qt.ItemDataRole.UserRole)
