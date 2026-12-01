@@ -197,15 +197,22 @@ def test_close_reopen_persists_in_vault_and_store(app):
 
 def test_manual_close_shows_the_override_badge(app):
     _, _, ws = _workspace(app)
-    # :02 is the order row — closed by the portal, so reopening it is an
-    # explicit manual override (reviewer decision A).
-    ws.goto_case("GSTLOGIN01:02")
-    ws._set_case_closed("GSTLOGIN01:02", False)
-    assert "REOPENED BY YOU" in ws.badges_text()
-
+    # Closing an open notice by hand is an explicit override.
     ws.goto_case("GSTLOGIN01:01")
     ws._set_case_closed("GSTLOGIN01:01", True)
     assert "MANUALLY CLOSED" in ws.badges_text()
+
+    # Reopening a case the portal closed is the opposite override.
+    closed_notice = [{
+        "index": 1, "notice_type": "DRC-01", "ref_id": "AA0000000009",
+        "gstin": "00AAAAA0000A0Z0", "section": "73",
+        "issued_on": "17 Nov 2026", "due_date": "05-Dec-2026",
+        "status": "Closed", "files": []}]
+    _, _, reopened = _workspace(app, notices=closed_notice)
+    reopened.goto_case("GSTLOGIN01:01")
+    assert "CASE CLOSED" in reopened.badges_text()
+    reopened._set_case_closed("GSTLOGIN01:01", False)
+    assert "REOPENED BY YOU" in reopened.badges_text()
 
 
 def test_refresh_keeps_the_selected_case(app):
@@ -221,8 +228,10 @@ def test_badges_for_open_closed_and_remanded(app):
     _, _, ws = _workspace(app)
     ws.goto_case("GSTLOGIN01:01")
     assert "CASE OPEN" in ws.badges_text()
+    # B-134: an order is an open action, not a closed case.
     ws.goto_case("GSTLOGIN01:02")
-    assert "CASE CLOSED" in ws.badges_text()
+    assert "CASE OPEN" in ws.badges_text()
+    assert "CASE CLOSED" not in ws.badges_text()
     ws.goto_case("GSTLOGIN01:03")
     assert "REMANDED" in ws.badges_text()
 
