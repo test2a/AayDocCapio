@@ -30,6 +30,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "fetch_gst": True,
     "fetch_itat": True,
     "fetch_gstat": True,
+    "fetch_cestat": True,
     "last_run_finished": "",
     "last_run_summary": {},
     "next_run_at": "",
