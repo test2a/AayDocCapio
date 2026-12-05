@@ -7033,6 +7033,14 @@ class AayDocCapioApp(QMainWindow):
         self.log(f"[Auto-Fetch] Starting — {len(clients)} client(s), "
                  f"{len(tribunal_cases)} tribunal case(s), "
                  f"run time {cfg['run_time']}, mode {cfg['distribution']}.")
+        enabled_modules = [name for name, key in (
+            ("Income Tax", "fetch_income_tax"), ("GST", "fetch_gst"),
+            ("ITAT", "fetch_itat"), ("GSTAT", "fetch_gstat"))
+            if cfg.get(key, True)]
+        self.log("[Auto-Fetch] Modules enabled: "
+                 + (", ".join(enabled_modules) if enabled_modules else "none")
+                 + f"; this run: {len(pending)} client(s), "
+                   f"{len(tail)} waiting behind.")
         threading.Thread(target=self._eproc_auto_worker,
                          args=(clients, year_specs, output_dir),
                          daemon=True).start()
