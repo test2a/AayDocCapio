@@ -695,7 +695,7 @@ class BatchProgressDialog(QDialog):
                  tray_callback=None, output_dir: str = "", parent=None,
                  id_label: str = "PAN", pause_callback=None, resume_pause_callback=None,
                  restart_callback=None, skip_future_callback=None,
-                 extra_rows=None, show_modules=False):
+                 extra_rows=None, show_modules=False, module_labels=None):
         super().__init__(parent)
         self._stop_callback   = stop_callback
         self._resume_callback = resume_callback
@@ -726,8 +726,8 @@ class BatchProgressDialog(QDialog):
         self._rows = []   # (ident, display_name, id_value, ay_label)
         self._path_by_key    = {}   # (pan, ay_label) → folder
 
-        _module_suffix = {}
-        if self._show_modules:
+        _module_suffix = dict(module_labels or {})
+        if self._show_modules and not _module_suffix:
             try:
                 from automation.eproc_scheduler import client_modules
                 _labels = {"it": "IT", "gst": "GST"}

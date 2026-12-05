@@ -6862,7 +6862,12 @@ class AayDocCapioApp(QMainWindow):
     def _eproc_auto_tick(self):
         if getattr(self, "_eproc_auto_running", False):
             return
-        if self.is_running or self._challan_running or self._tds_challan_running or self._retstatus_running:
+        # Any other portal run in progress blocks the scheduled run: two
+        # Playwright sessions writing the same folders and sharing one login
+        # state is how duplicate/partial downloads happen.
+        if (self.is_running or self._challan_running or self._tds_challan_running
+                or self._retstatus_running
+                or getattr(self, "_gst_dl_running", False)):
             return
         from automation.eproc_scheduler import is_due
         cfg = self.vault.get_eproc_autofetch_config()
@@ -6902,7 +6907,9 @@ class AayDocCapioApp(QMainWindow):
         from automation.eproc_scheduler import build_queue, litigation_cases
         if getattr(self, "_eproc_auto_running", False):
             return
-        if self.is_running or self._challan_running or self._tds_challan_running or self._retstatus_running:
+        if (self.is_running or self._challan_running or self._tds_challan_running
+                or self._retstatus_running
+                or getattr(self, "_gst_dl_running", False)):
             return
         cfg = dict(cfg or self.vault.get_eproc_autofetch_config())
         from core.litigation.store import LitigationStore
@@ -6984,6 +6991,18 @@ class AayDocCapioApp(QMainWindow):
                 "id_value": case.get("label") or "",
                 "ay_label": "",
             } for case in tribunal_cases]
+            from automation.eproc_scheduler import client_key, client_modules
+            module_labels = {}
+            for client in clients:
+                ident = client_key(client)
+                modules = client_modules(client)
+                labels = []
+                if "it" in modules and cfg.get("fetch_income_tax", True):
+                    labels.append("IT")
+                if "gst" in modules and cfg.get("fetch_gst", True):
+                    labels.append("GST")
+                if labels:
+                    module_labels[ident] = " + ".join(labels)
             self._eproc_auto_dialog = BatchProgressDialog(
                 clients, all_modules, year_specs=year_specs,
                 ay="Notices Auto-Fetch",
@@ -6995,7 +7014,8 @@ class AayDocCapioApp(QMainWindow):
                 resume_pause_callback=self._eproc_auto_resume_pause,
                 restart_callback=self._eproc_auto_restart_run,
                 skip_future_callback=self._eproc_auto_skip_future_clients,
-                extra_rows=tribunal_rows, show_modules=True)
+                extra_rows=tribunal_rows, show_modules=True,
+                module_labels=module_labels)
             self._eproc_auto_dialog.show()
             self._eproc_auto_dialog.raise_()
 
