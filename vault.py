@@ -1212,26 +1212,48 @@ class VaultManager:
 
     # --- e-Proceedings auto-fetch (F-13) ---
 
-    def set_client_credential_invalid(self, pan: str, invalid: bool) -> bool:
-        """Flag (or clear) a client whose portal password appears to have changed."""
+    def set_client_credential_invalid(self, key: str, invalid: bool) -> bool:
+        """Flag (or clear) a client whose portal password appears to have changed.
+
+        ``key`` is a PAN, or ``GST:<username>`` for a GST-only client (which has
+        no PAN). PAN is matched first; the GST login is only tried when no PAN
+        matched, so an IT client is never flagged by another client's login.
+        """
         raw_data = self._get_raw()
-        target = pan.strip().upper()
+        target = (key or "").strip().upper()
         found = False
         for entry in raw_data.get("assessees", []):
-            if entry.get("pan", "").upper() == target:
+            if target and entry.get("pan", "").upper() == target:
                 entry["credential_invalid"] = bool(invalid)
                 found = True
+        if not found:
+            user = target[4:] if target.startswith("GST:") else ""
+            if user:
+                for entry in raw_data.get("assessees", []):
+                    if entry.get("gst_username", "").upper() == user:
+                        entry["credential_invalid"] = bool(invalid)
+                        found = True
         if found:
             self._save_raw(raw_data)
         return found
 
     def get_credential_invalid(self) -> set:
-        """Return PANs currently blocked from automatic sync."""
-        return {
-            entry.get("pan", "").upper()
-            for entry in self._get_raw().get("assessees", [])
-            if entry.get("credential_invalid")
-        }
+        """Return the keys currently blocked from automatic sync.
+
+        A PAN for clients that have one, plus ``GST:<username>`` for GST-only
+        clients, matching ``automation.eproc_scheduler.client_key``.
+        """
+        keys = set()
+        for entry in self._get_raw().get("assessees", []):
+            if not entry.get("credential_invalid"):
+                continue
+            pan = entry.get("pan", "").upper()
+            if pan:
+                keys.add(pan)
+            user = entry.get("gst_username", "").upper()
+            if user:
+                keys.add(f"GST:{user}")
+        return keys
 
     def get_eproc_autofetch_config(self) -> dict:
         from automation.eproc_scheduler import normalise_config

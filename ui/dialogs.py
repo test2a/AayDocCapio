@@ -807,6 +807,8 @@ class BatchProgressDialog(QDialog):
                        else f"{len(targets)} client(s) × {len(year_specs)} year(s)")
         if self._extra_rows:
             clients_tag += f" + {len(self._extra_rows)} tribunal action(s)"
+        if not targets and self._extra_rows:
+            clients_tag = f"{len(self._extra_rows)} tribunal action(s)"
         title = QLabel(f"<b>{mode_label}</b> — {clients_tag}{ay_tag}")
         title.setStyleSheet(f"font-size:14px; color:{_bt.text_primary}; background:transparent;")
         layout.addWidget(title)
@@ -1464,8 +1466,8 @@ class BatchProgressDialog(QDialog):
         year-rows was left ⏹ Stopped — and ALL its rows reset to Waiting."""
         remaining = []
         for tgt in self._targets:
-            pan = tgt.get("pan", "")
-            client_keys = [k for k in self._row_key_to_row if k[0] == pan]
+            ident = self._client_ident(tgt)
+            client_keys = [k for k in self._row_key_to_row if k[0] == ident]
             any_stopped = any(
                 (self._rows_data.get(k) or {}).get("status", "").startswith("⏹")
                 for k in client_keys)
