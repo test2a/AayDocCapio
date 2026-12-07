@@ -56,9 +56,40 @@ DASHBOARD_URL = f"https://{RETURN_HOST}/returns/auth/dashboard"
 GSTR2B_URL = f"https://{GSTR2B_HOST}/gstr2b/auth/dashboard"
 PAYMENT_LEDGER_URL = f"https://{PAYMENT_HOST}/payment/auth/ledger/cashledger"
 
-#: Portal generation is asynchronous; these bound the wait.
-GENERATE_POLL_SECONDS = 20
-GENERATE_POLL_ATTEMPTS = 12
+#: Portal generation is asynchronous; the portal itself advises up to 20
+#: minutes, so poll for that long before reporting the file as pending.
+GENERATE_POLL_SECONDS = 30
+GENERATE_POLL_ATTEMPTS = 40
+
+
+class GstAccessDenied(RuntimeError):
+    """The portal answered with its access-denied page (WAF / rate limit)."""
+
+
+class GstStopped(RuntimeError):
+    """The user stopped the GST returns run."""
+
+
+def _is_access_denied(url: str) -> bool:
+    low = str(url or "").lower()
+    return "accessdenied" in low or "access-denied" in low
+
+
+def _is_generation_busy(text: str) -> bool:
+    """True when the portal says it is still building the offline file."""
+    low = str(text or "").lower()
+    return (
+        "generation is in progress" in low
+        or "file is being generated" in low
+        or "may take up to 20 minutes" in low
+        or "rtn_24" in low
+    )
+
+
+def _stopped(session) -> bool:
+    """Cancellation check that also works with lightweight test sessions."""
+    checker = getattr(session, "stopped", None)
+    return bool(checker()) if callable(checker) else False
 
 
 def _now() -> str:
@@ -82,6 +113,8 @@ class GstSession:
 
     page: Page
     log: callable = field(default=lambda _msg: None)
+    #: Cooperative cancel check supplied by the download worker.
+    stop: callable = field(default=lambda: False)
     _host_ready: dict = field(default_factory=dict)
     #: Absolute URL each portal host was last opened on. A browser tab can only
     #: call a host's API from that host's own page (the WAF drops the rest), so
@@ -96,6 +129,19 @@ class GstSession:
         except Exception:
             return ""
         return host if host.endswith(".gst.gov.in") else ""
+
+    def stopped(self) -> bool:
+        """True when the worker asked this run to stop."""
+        try:
+            return bool(self.stop())
+        except Exception:
+            return False
+
+    def _check_access_denied(self) -> None:
+        if self._alive() and _is_access_denied(self.page.url):
+            raise GstAccessDenied(
+                "GST portal blocked this session (access denied). Wait 20-30 "
+                "minutes, then try again; repeated logins make the block longer.")
 
     def _ensure_parked(self, host: str, page_url: str) -> bool:
         """Record the page we are on; True when it already serves ``host``."""
@@ -131,6 +177,7 @@ class GstSession:
         """
         if not host or not self._alive():
             return False
+        self._check_access_denied()
         try:
             for candidate in self.page.context.pages:
                 url = (candidate.url or "").lower()
@@ -170,8 +217,11 @@ class GstSession:
         if host:
             try:
                 await self._return_to_host(host)
+            except GstAccessDenied:
+                raise
             except Exception:
                 pass
+        self._check_access_denied()
         try:
             result = await self.page.evaluate(
                 """async ({url, timeout}) => {
@@ -291,6 +341,7 @@ class GstSession:
                     return False
                 await self._pause(1500)
         url = self.page.url if self._alive() else "page closed"
+        self._check_access_denied()
         self.log(f"[GST] Welcome page not reached (url={url[:120]}); "
                  f"continuing anyway.")
         return False
@@ -390,6 +441,7 @@ class GstSession:
         except Exception:
             pass
         await self._follow_new_page(RETURN_HOST)
+        self._check_access_denied()
         ok = self._alive() and self._on_host(RETURN_HOST)
         if not ok:
             self.log(f"[GST] Returns dashboard not reached (url="
@@ -411,6 +463,7 @@ class GstSession:
                 await self._pause(6000)
                 break
         await self._follow_new_page(GSTR2B_HOST, GSTR2B_URL)
+        self._check_access_denied()
         ok = self._alive() and self._on_host(GSTR2B_HOST)
         if not ok:
             self.log(f"[GST] GSTR-2B page not reached (url="
@@ -564,6 +617,8 @@ def _generation_state(payload) -> tuple[str, list[str], str]:
     message = str(data.get("msg") or "")
     if urls:
         return "ready", urls, message
+    if _is_generation_busy(message):
+        return "pending", [], message
     if payload.get("status") not in (1, "1", True):
         error = payload.get("error") if isinstance(payload.get("error"), dict) else {}
         return "failed", [], str(error.get("message") or payload.get("message") or "")
@@ -609,6 +664,8 @@ async def _fetch_offline_report(session: GstSession, definition, period: Period,
                                 check_only: bool) -> ReturnRecord:
     base = (f"https://{definition.host}{definition.path}"
             f"?rtn_typ={definition.code}&rtn_prd={period.key}")
+    if _stopped(session):
+        raise GstStopped()
 
     body, error = await portal_json(session, f"{base}&flag=0",
                                     recover=session.open_returns)
@@ -631,10 +688,14 @@ async def _fetch_offline_report(session: GstSession, definition, period: Period,
         # check, never the generate call, so we do not burn its allowance.
         attempt = 0
         while state == "pending" and attempt < GENERATE_POLL_ATTEMPTS:
+            if _stopped(session):
+                raise GstStopped()
             attempt += 1
             session.log(f"[GST] {definition.display} {period.key}: "
                         f"{message} (check {attempt}/{GENERATE_POLL_ATTEMPTS})")
             await asyncio.sleep(GENERATE_POLL_SECONDS)
+            if _stopped(session):
+                raise GstStopped()
             polled, error = await portal_json(
                 session, f"{base}&flag=0", attempts=2, recover=session.open_returns)
             if polled is None:

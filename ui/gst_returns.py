@@ -229,7 +229,8 @@ class _DownloadWorker(QThread):
                     landed = "unknown host"
                 self.progress.emit(f"Signed in to GST ({landed}).")
 
-                session = GstSession(page, log=lambda msg: self.progress.emit(msg))
+                session = GstSession(page, log=lambda msg: self.progress.emit(msg),
+                                     stop=lambda: self._stop)
                 snapshot = await session.get_json(
                     "https://services.gst.gov.in/returns/auth/api/filingsnapshot")
                 body = snapshot.get("body") if isinstance(snapshot, dict) else {}

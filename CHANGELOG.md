@@ -136,6 +136,12 @@ To force a fresh copy of a document, delete that file from the client folder and
 
 ### Bug Fixes
 
+#### GST Returns handles portal blocks and Stop (#51)
+- **A portal access-denied page is reported in plain language** — the run says the GST portal blocked the session and asks you to wait 20-30 minutes instead of failing with a raw page or an endless retry
+- **Generation polling now waits up to the portal's own 20-minute estimate** before reporting a file as still pending
+- **Stop now cancels a long generation wait** — the worker's stop flag reaches the session, so the run does not sit in a 20-minute poll after you press Stop
+- **A "generation in progress" reply with a non-success flag is treated as pending**, not failed, so a valid file is not discarded
+
 #### The Settings page scrolls, so Backup & Restore is reachable (#138)
 - **The Backup & Restore buttons are visible again at an ordinary window size** — the Settings page is taller than the window, and without a scrollbar every block was squeezed to fit; the Backup & Restore block shrank to a few pixels and its buttons (Backup Now, Restore from Backup and the rest) disappeared
 - **The whole Settings page now scrolls** like the Download Documents tab, so every section stays reachable however tall the window is
