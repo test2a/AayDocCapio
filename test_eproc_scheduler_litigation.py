@@ -176,3 +176,30 @@ def test_apply_litigation_fetch_updates_store():
         assert row["details_url"] == "https://example.invalid/case"
     finally:
         tmp.cleanup()
+
+
+def test_cestat_plan_recovers_the_bench_city_when_bench_was_overwritten():
+    """A fetched bench NAME must not break the next scheduled search.
+
+    Regression: apply_litigation_fetch wrote the portal's bench name (e.g.
+    "SINGLE MEMBER SM1", a bench type) over the stored bench city. Every later
+    run then submitted an invalid bench and failed as bad_input. The plan must
+    fall back to the city kept in bench_label.
+    """
+    tmp, store = _store()
+    try:
+        store.add_cestat_case(dict(CESTAT))
+        # Simulate the polluted state a previous fetch left behind.
+        store.update_cestat_case(CESTAT["id"], bench="SINGLE MEMBER SM1",
+                                 bench_label="Kolkata")
+        plan = litigation_cases(store, normalise_config({}))
+        cestat = next(item for item in plan if item["module"] == "cestat")
+        assert cestat["params"]["bench"] == "Kolkata"
+
+        # An empty bench is repaired the same way.
+        store.update_cestat_case(CESTAT["id"], bench="", bench_label="Delhi")
+        plan = litigation_cases(store, normalise_config({}))
+        cestat = next(item for item in plan if item["module"] == "cestat")
+        assert cestat["params"]["bench"] == "Delhi"
+    finally:
+        tmp.cleanup()

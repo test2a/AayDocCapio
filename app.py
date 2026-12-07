@@ -139,6 +139,26 @@ except Exception as _import_err:
 
 
 # ── Client Picker Dialog ──────────────────────────────────────────────────────
+def _auto_fetch_summary(counts: dict) -> str:
+    """One line describing an Auto-Fetch run, tribunal fetches included.
+
+    ``failed`` counts client downloads only, so the tribunal feed failures are
+    counted here as well — otherwise a run in which every tribunal refresh
+    failed still reported "0 failed".
+    """
+    counts = counts or {}
+    tribunal_failed = sum(counts.get(f"{module}_failed", 0)
+                          for module in ("itat", "gstat", "cestat"))
+    return (f"[Auto-Fetch] Finished — {counts.get('synced', 0)} synced, "
+            f"{counts.get('failed', 0)} failed, "
+            f"{counts.get('flagged', 0)} password issue(s), "
+            f"{counts.get('skipped', 0)} skipped, "
+            f"{tribunal_failed} tribunal fetch(es) failed, "
+            f"{counts.get('itat_fetched', 0)} ITAT / "
+            f"{counts.get('gstat_fetched', 0)} GSTAT / "
+            f"{counts.get('cestat_fetched', 0)} CESTAT date(s) refreshed.")
+
+
 class _ClientPickerDialog(QDialog):
     """Reusable popup for selecting one or more clients before Edit / Delete.
 
@@ -7775,13 +7795,7 @@ class AayDocCapioApp(QMainWindow):
         itat = counts.get("itat_fetched", 0)
         gstat = counts.get("gstat_fetched", 0)
         cestat = counts.get("cestat_fetched", 0)
-        tribunal_failed = sum(counts.get(f"{m}_failed", 0)
-                              for m in ("itat", "gstat", "cestat"))
-        self.log(f"[Auto-Fetch] Finished — {counts.get('synced', 0)} synced, "
-                 f"{counts.get('failed', 0)} failed, {counts.get('flagged', 0)} password issue(s), "
-                 f"{counts.get('skipped', 0)} skipped, "
-                 f"{tribunal_failed} tribunal fetch(es) failed, "
-                 f"{itat} ITAT / {gstat} GSTAT / {cestat} CESTAT date(s) refreshed.")
+        self.log(_auto_fetch_summary(counts))
         if not was_aborted:
             tribunal_bits = []
             if itat:

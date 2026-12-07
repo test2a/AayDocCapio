@@ -12,6 +12,7 @@ pillow>=12.2.0         # Image generation for custom checkbox styling
 requests>=2.32.0       # CalDAV calendar sync (HTTP + WebDAV)
 ddddocr>=1.6.0         # MIT OCR used as one reader of the GST login captcha
 onnxruntime>=1.20.0    # Runs the local GST captcha CNN (model.onnx, no PyTorch)
+faster-whisper>=1.0.0  # Offline speech-to-text that reads the ITAT audio captcha
 
 # ── Build-only dependencies (Windows Nuitka standalone executable) ─────────────
 # These are NOT needed to run the application — only to build the .exe on Windows.
