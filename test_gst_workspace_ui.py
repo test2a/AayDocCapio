@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import tempfile
+from datetime import date, timedelta
 
 import pytest
 
@@ -66,10 +67,11 @@ def _write_meta(root, notices, schema=2):
 
 
 def _standard_notices():
+    due_in_three_days = (date.today() + timedelta(days=3)).strftime("%d-%b-%Y")
     return [
         {"index": 1, "notice_type": "DRC-01", "ref_id": "AA0000000001",
          "gstin": "00AAAAA0000A0Z0", "section": "73",
-         "issued_on": "17 Nov 2025", "due_date": "05-Dec-2026",
+         "issued_on": "17 Nov 2025", "due_date": due_in_three_days,
          "status": "Pending", "files": []},
         {"index": 2, "notice_type": "DRC-07", "ref_id": "AA0000000002",
          "gstin": "00AAAAA0000A0Z0", "section": "73",

@@ -113,6 +113,10 @@ To force a fresh copy of a document, delete that file from the client folder and
 
 ### Bug Fixes
 
+#### The Settings page scrolls, so Backup & Restore is reachable (#138)
+- **The Backup & Restore buttons are visible again at an ordinary window size** — the Settings page is taller than the window, and without a scrollbar every block was squeezed to fit; the Backup & Restore block shrank to a few pixels and its buttons (Backup Now, Restore from Backup and the rest) disappeared
+- **The whole Settings page now scrolls** like the Download Documents tab, so every section stays reachable however tall the window is
+
 #### e-Proceedings keeps going when one order popup stays open (#135)
 - **Fixed a sync stopping with "could not open" and downloading nothing** after a closed proceeding's **Download Closure Order** popup failed to show its Download button: that popup's backdrop stayed over the list and blocked the next proceeding's button, so the run gave up on the whole client
 - **The order popup is now given time to render** instead of being checked once, and one that cannot be closed is removed safely before moving on

@@ -270,6 +270,23 @@ def test_vault_credential_flag_and_password_update():
         assert vault.get_credential_invalid() == set()
 
 
+def test_vault_flags_gst_only_client_by_login():
+    """A GST-only client has no PAN, so it must be flaggable by GST login —
+    otherwise a locked GST account is retried every night forever."""
+    with tempfile.TemporaryDirectory() as tmp:
+        vault = VaultManager(vault_path=os.path.join(tmp, "vault.json"))
+        vault.add_update_assessee(
+            "GST Only", "", "", "", gst_username="zhtraders",
+            gst_password="secret", enable_gst=True)
+        assert vault.set_client_credential_invalid("GST:ZHTRADERS", True) is True
+        assert vault.get_credential_invalid() == {"GST:ZHTRADERS"}
+        assert vault.set_client_credential_invalid("GST:zhtraders", False) is True
+        assert vault.get_credential_invalid() == set()
+        # A bare key is treated as a PAN and must not match the GST login.
+        assert vault.set_client_credential_invalid("ZHTRADERS", True) is False
+        assert vault.get_credential_invalid() == set()
+
+
 def test_vault_eproc_autofetch_config_roundtrip():
     with tempfile.TemporaryDirectory() as tmp:
         vault = VaultManager(vault_path=os.path.join(tmp, "vault.json"))

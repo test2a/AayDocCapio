@@ -703,7 +703,7 @@ class BatchProgressDialog(QDialog):
                  tray_callback=None, output_dir: str = "", parent=None,
                  id_label: str = "PAN", pause_callback=None, resume_pause_callback=None,
                  restart_callback=None, skip_future_callback=None,
-                 extra_rows=None, show_modules=False):
+                 extra_rows=None, show_modules=False, module_labels=None):
         super().__init__(parent)
         self._stop_callback   = stop_callback
         self._resume_callback = resume_callback
@@ -734,8 +734,8 @@ class BatchProgressDialog(QDialog):
         self._rows = []   # (ident, display_name, id_value, ay_label)
         self._path_by_key    = {}   # (pan, ay_label) → folder
 
-        _module_suffix = {}
-        if self._show_modules:
+        _module_suffix = dict(module_labels or {})
+        if self._show_modules and not _module_suffix:
             try:
                 from automation.eproc_scheduler import client_modules
                 _labels = {"it": "IT", "gst": "GST"}
@@ -815,6 +815,8 @@ class BatchProgressDialog(QDialog):
                        else f"{len(targets)} client(s) × {len(year_specs)} year(s)")
         if self._extra_rows:
             clients_tag += f" + {len(self._extra_rows)} tribunal action(s)"
+        if not targets and self._extra_rows:
+            clients_tag = f"{len(self._extra_rows)} tribunal action(s)"
         title = QLabel(f"<b>{mode_label}</b> — {clients_tag}{ay_tag}")
         title.setStyleSheet(f"font-size:14px; color:{_bt.text_primary}; background:transparent;")
         layout.addWidget(title)
@@ -1472,8 +1474,8 @@ class BatchProgressDialog(QDialog):
         year-rows was left ⏹ Stopped — and ALL its rows reset to Waiting."""
         remaining = []
         for tgt in self._targets:
-            pan = tgt.get("pan", "")
-            client_keys = [k for k in self._row_key_to_row if k[0] == pan]
+            ident = self._client_ident(tgt)
+            client_keys = [k for k in self._row_key_to_row if k[0] == ident]
             any_stopped = any(
                 (self._rows_data.get(k) or {}).get("status", "").startswith("⏹")
                 for k in client_keys)

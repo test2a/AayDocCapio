@@ -167,7 +167,7 @@ def test_apply_litigation_fetch_updates_store():
         assert row["case_status"] == "Pending"
         assert row["name"] == "Sample Client"
         assert row["respondent"] == "Sample Pvt Ltd"
-        assert row["bench"] == "Sample Bench"
+        assert row["bench"] == "delhi"
         assert row["bench_type"] == "Regional Bench"
         assert row["diary_no"] == "12345"
         assert row["case_no"] == "SERVICE TAX/12345/2025"

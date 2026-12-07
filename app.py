@@ -2244,7 +2244,26 @@ class AayDocCapioApp(QMainWindow):
         layout.addLayout(kb_row)
 
         layout.addStretch(1)
-        return page
+
+        # B-138: the Settings hub is the longest page in the app. Without a
+        # scroll area Qt squeezes every block to fit the window height, and
+        # the tallest one (Backup & Restore) collapsed to a few pixels with
+        # its buttons invisible. Scroll the page instead, like the Download
+        # Documents tab does.
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setStyleSheet(
+            f"QScrollArea{{background:transparent;border:none;}}"
+            f"QScrollArea > QWidget > QWidget{{background:transparent;}}")
+        scroll.setWidget(page)
+
+        wrapper = QWidget()
+        wrap_layout = QVBoxLayout(wrapper)
+        wrap_layout.setContentsMargins(0, 0, 0, 0)
+        wrap_layout.addWidget(scroll)
+        return wrapper
 
     def _mk_help_page(self):
         """F-77a Help hub page — same handlers the old Help menu used."""
@@ -3993,9 +4012,8 @@ class AayDocCapioApp(QMainWindow):
                                     "⚠ GST account locked — reset the password on the portal")
                         elif reason == "credentials":
                             _status(ident, ay_label, "⚠ GST login failed — check credentials")
-                            pan_value = str(client.get("pan", "")).upper()
-                            if pan_value:
-                                self.vault.set_client_credential_invalid(pan_value, True)
+                            if ident:
+                                self.vault.set_client_credential_invalid(ident, True)
                         else:
                             _status(ident, ay_label,
                                     f"⚠ GST login not completed ({reason})")
@@ -6955,7 +6973,12 @@ class AayDocCapioApp(QMainWindow):
     def _eproc_auto_tick(self):
         if getattr(self, "_eproc_auto_running", False):
             return
-        if self.is_running or self._challan_running or self._tds_challan_running or self._retstatus_running:
+        # Any other portal run in progress blocks the scheduled run: two
+        # Playwright sessions writing the same folders and sharing one login
+        # state is how duplicate/partial downloads happen.
+        if (self.is_running or self._challan_running or self._tds_challan_running
+                or self._retstatus_running
+                or getattr(self, "_gst_dl_running", False)):
             return
         from automation.eproc_scheduler import is_due
         cfg = self.vault.get_eproc_autofetch_config()
@@ -6995,7 +7018,9 @@ class AayDocCapioApp(QMainWindow):
         from automation.eproc_scheduler import build_queue, litigation_cases
         if getattr(self, "_eproc_auto_running", False):
             return
-        if self.is_running or self._challan_running or self._tds_challan_running or self._retstatus_running:
+        if (self.is_running or self._challan_running or self._tds_challan_running
+                or self._retstatus_running
+                or getattr(self, "_gst_dl_running", False)):
             return
         cfg = dict(cfg or self.vault.get_eproc_autofetch_config())
         from core.litigation.store import LitigationStore
@@ -7014,9 +7039,10 @@ class AayDocCapioApp(QMainWindow):
                 clients, cfg = [], cfg
                 cfg["queue_remaining"] = []
         elif want_clients:
+            from automation.eproc_scheduler import client_key
             blocked = self.vault.get_credential_invalid()
             clients = [c for c in clients_override
-                       if str(c.get("pan", "")).upper() not in blocked]
+                       if client_key(c) not in blocked]
             cfg["queue_remaining"] = []
         else:
             clients, cfg = [], cfg
@@ -7067,7 +7093,7 @@ class AayDocCapioApp(QMainWindow):
                     all_modules.add("e_proceedings")
                 if cfg.get("fetch_gst", True) and client.get("gst_username") and client.get("gst_password"):
                     all_modules.add("gst_proceedings")
-            all_modules = all_modules or {"e_proceedings"}
+            all_modules = all_modules or ({"e_proceedings"} if clients else set())
             # Tribunal next-hearing fetches are run too — give them a visible
             # row instead of leaving them out of the progress window.
             tribunal_rows = [{
@@ -7077,6 +7103,18 @@ class AayDocCapioApp(QMainWindow):
                 "id_value": case.get("label") or "",
                 "ay_label": "",
             } for case in tribunal_cases]
+            from automation.eproc_scheduler import client_key, client_modules
+            module_labels = {}
+            for client in clients:
+                ident = client_key(client)
+                modules = client_modules(client)
+                labels = []
+                if "it" in modules and cfg.get("fetch_income_tax", True):
+                    labels.append("IT")
+                if "gst" in modules and cfg.get("fetch_gst", True):
+                    labels.append("GST")
+                if labels:
+                    module_labels[ident] = " + ".join(labels)
             self._eproc_auto_dialog = BatchProgressDialog(
                 clients, all_modules, year_specs=year_specs,
                 ay="Notices Auto-Fetch",
@@ -7088,7 +7126,8 @@ class AayDocCapioApp(QMainWindow):
                 resume_pause_callback=self._eproc_auto_resume_pause,
                 restart_callback=self._eproc_auto_restart_run,
                 skip_future_callback=self._eproc_auto_skip_future_clients,
-                extra_rows=tribunal_rows, show_modules=True)
+                extra_rows=tribunal_rows, show_modules=True,
+                module_labels=module_labels)
             self._eproc_auto_dialog.show()
             self._eproc_auto_dialog.raise_()
 
@@ -7106,6 +7145,14 @@ class AayDocCapioApp(QMainWindow):
         self.log(f"[Auto-Fetch] Starting — {len(clients)} client(s), "
                  f"{len(tribunal_cases)} tribunal case(s), "
                  f"run time {cfg['run_time']}, mode {cfg['distribution']}.")
+        enabled_modules = [name for name, key in (
+            ("Income Tax", "fetch_income_tax"), ("GST", "fetch_gst"),
+            ("ITAT", "fetch_itat"), ("GSTAT", "fetch_gstat"))
+            if cfg.get(key, True)]
+        self.log("[Auto-Fetch] Modules enabled: "
+                 + (", ".join(enabled_modules) if enabled_modules else "none")
+                 + f"; this run: {len(pending)} client(s), "
+                   f"{len(tail)} waiting behind.")
         threading.Thread(target=self._eproc_auto_worker,
                          args=(clients, year_specs, output_dir),
                          daemon=True).start()
@@ -7155,7 +7202,7 @@ class AayDocCapioApp(QMainWindow):
                     break
                 pan = str(target.get("pan", "")).upper()
                 ident = client_key(target) or pan
-                if pan and pan in self.vault.get_credential_invalid():
+                if ident and ident in self.vault.get_credential_invalid():
                     self._eproc_auto_counts["flagged"] += 1
                     self._eproc_auto_set_status(
                         ident, year_specs[0]["ay_label"],
@@ -7439,7 +7486,8 @@ class AayDocCapioApp(QMainWindow):
                 result = await login_gst(page, username, password, self.log)
                 if self._eproc_auto_skip_current:
                     self._eproc_auto_counts["skipped"] += 1
-                    self._eproc_auto_set_status(ident, ay_label, "⬜ Skipped")
+                    self._eproc_auto_set_status(ident, ay_label, "⬜ Skipped",
+                                                doc_type="gst_proceedings")
                     return True
                 reason = (result or {}).get("reason")
                 login_ok = bool(result.get("ok")) and reason not in (
@@ -7448,26 +7496,28 @@ class AayDocCapioApp(QMainWindow):
                     if reason == "otp":
                         self._eproc_auto_counts["flagged"] += 1
                         self._eproc_auto_set_status(
-                            ident, ay_label, "⚠ GST OTP required — sign in manually")
+                            ident, ay_label, "⚠ GST OTP required — sign in manually",
+                            doc_type="gst_proceedings")
                     elif reason == "locked":
                         self._eproc_auto_counts["flagged"] += 1
                         self._eproc_auto_set_status(
                             ident, ay_label,
-                            "⚠ GST account locked — reset the password on the portal")
-                        pan_value = str(target.get("pan", "")).upper()
-                        if pan_value:
-                            self.vault.set_client_credential_invalid(pan_value, True)
+                            "⚠ GST account locked — reset the password on the portal",
+                            doc_type="gst_proceedings")
+                        if ident:
+                            self.vault.set_client_credential_invalid(ident, True)
                     elif reason == "credentials":
                         self._eproc_auto_counts["flagged"] += 1
                         self._eproc_auto_set_status(
-                            ident, ay_label, "⚠ GST login failed — check credentials")
-                        pan_value = str(target.get("pan", "")).upper()
-                        if pan_value:
-                            self.vault.set_client_credential_invalid(pan_value, True)
+                            ident, ay_label, "⚠ GST login failed — check credentials",
+                            doc_type="gst_proceedings")
+                        if ident:
+                            self.vault.set_client_credential_invalid(ident, True)
                     else:
                         self._eproc_auto_counts["failed"] += 1
                         self._eproc_auto_set_status(
-                            ident, ay_label, f"❌ GST login failed ({reason})")
+                            ident, ay_label, f"❌ GST login failed ({reason})",
+                            doc_type="gst_proceedings")
                     return True
 
                 def _set_status(_id, ay_, text_):
@@ -7499,7 +7549,8 @@ class AayDocCapioApp(QMainWindow):
 
                 if self._eproc_auto_skip_current:
                     self._eproc_auto_counts["skipped"] += 1
-                    self._eproc_auto_set_status(ident, ay_label, "⬜ Skipped")
+                    self._eproc_auto_set_status(ident, ay_label, "⬜ Skipped",
+                                                doc_type="gst_proceedings")
                 elif any(str(v).startswith("❌") for v in last_status.values()):
                     self._eproc_auto_counts["failed"] += 1
                 else:
@@ -7511,27 +7562,31 @@ class AayDocCapioApp(QMainWindow):
                 text = str(exc)
                 if self._eproc_auto_skip_current or self._eproc_auto_skip_future:
                     self._eproc_auto_counts["skipped"] += 1
-                    self._eproc_auto_set_status(ident, ay_label, "⬜ Skipped")
+                    self._eproc_auto_set_status(ident, ay_label, "⬜ Skipped",
+                                                doc_type="gst_proceedings")
                     return True
                 if not self._eproc_auto_running:
                     return False
                 if should_backoff(text):
                     self._eproc_auto_set_backoff()
                     self._eproc_auto_counts["failed"] += 1
-                    self._eproc_auto_set_status(ident, ay_label, "❌ GST rate limit — backing off")
+                    self._eproc_auto_set_status(ident, ay_label, "❌ GST rate limit — backing off",
+                                                doc_type="gst_proceedings")
                     self._eproc_auto_aborted = True
                     self._eproc_auto_running = False
                     self.log("[Auto-Fetch] GST rate-limit signal — run stopped and back-off applied.")
                     return False
                 if is_timeout(text) and attempt < attempts - 1:
                     self._eproc_auto_counts["timeouts"] += 1
-                    self._eproc_auto_set_status(ident, ay_label, "🕐 GST timed out — retrying...")
+                    self._eproc_auto_set_status(ident, ay_label, "🕐 GST timed out — retrying...",
+                                                doc_type="gst_proceedings")
                     seconds = cooldown_for(
                         cfg["client_cooldown_sec"], cfg["jitter_sec"])
                     await self._eproc_auto_wait(seconds, "Retry in")
                     continue
                 self._eproc_auto_counts["failed"] += 1
-                self._eproc_auto_set_status(ident, ay_label, f"❌ GST failed — {_friendly_error(text)}")
+                self._eproc_auto_set_status(ident, ay_label, f"❌ GST failed — {_friendly_error(text)}",
+                                            doc_type="gst_proceedings")
                 self.log(f"[Auto-Fetch] {token} GST failed: {text}")
                 return False
             finally:
@@ -7720,15 +7775,25 @@ class AayDocCapioApp(QMainWindow):
         itat = counts.get("itat_fetched", 0)
         gstat = counts.get("gstat_fetched", 0)
         cestat = counts.get("cestat_fetched", 0)
+        tribunal_failed = sum(counts.get(f"{m}_failed", 0)
+                              for m in ("itat", "gstat", "cestat"))
         self.log(f"[Auto-Fetch] Finished — {counts.get('synced', 0)} synced, "
                  f"{counts.get('failed', 0)} failed, {counts.get('flagged', 0)} password issue(s), "
                  f"{counts.get('skipped', 0)} skipped, "
+                 f"{tribunal_failed} tribunal fetch(es) failed, "
                  f"{itat} ITAT / {gstat} GSTAT / {cestat} CESTAT date(s) refreshed.")
         if not was_aborted:
+            tribunal_bits = []
+            if itat:
+                tribunal_bits.append(f"{itat} ITAT")
+            if gstat:
+                tribunal_bits.append(f"{gstat} GSTAT")
+            extra = (" · " + " / ".join(tribunal_bits) + " date(s) refreshed"
+                     if tribunal_bits else "")
             notify_windows(
                 "AayDocCapio — Auto-Fetch Complete",
                 f"{counts.get('synced', 0)} client(s) synced, "
-                f"{counts.get('failed', 0)} failed, {counts.get('flagged', 0)} password issue(s).")
+                f"{counts.get('failed', 0)} failed, {counts.get('flagged', 0)} password issue(s){extra}.")
 
     def _run_wrapper(self, targets, year_specs, root_dir, selected_docs):
         loop = asyncio.new_event_loop()

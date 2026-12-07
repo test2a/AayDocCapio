@@ -130,6 +130,10 @@ To force a fresh copy of a document, delete that file from the client folder and
 
 ### Bug Fixes
 
+#### The Settings page scrolls, so Backup & Restore is reachable (#138)
+- **The Backup & Restore buttons are visible again at an ordinary window size** — the Settings page is taller than the window, and without a scrollbar every block was squeezed to fit; the Backup & Restore block shrank to a few pixels and its buttons (Backup Now, Restore from Backup and the rest) disappeared
+- **The whole Settings page now scrolls** like the Download Documents tab, so every section stays reachable however tall the window is
+
 #### A damaged data file no longer stops the app from opening (#62)
 - **A vault entry that is not a client object is skipped**, so one bad `null` or string in `tax_vault.json` no longer aborts startup
 - **A missing `label` in `assessment_years.json` is rebuilt from its year**, and entries that cannot be repaired are skipped instead of crashing the Settings bar or Manage Years dialog
