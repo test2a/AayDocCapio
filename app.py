@@ -7,6 +7,51 @@ from version import __version__ as APP_VERSION
 import sys, os, json, asyncio, threading, datetime, logging, time, re, html
 from urllib.parse import urlencode
 
+
+def _bootstrap_failure(message: str):
+    """Report a startup problem without needing Qt, then exit.
+
+    Used before PyQt6 exists (or when it cannot be imported), so the user gets
+    one clear instruction instead of a raw ModuleNotFoundError traceback.
+    """
+    text = (
+        "AayDocCapio could not start.\n\n"
+        f"{message}\n\n"
+        "Install the app's Python requirements, then start it again:\n\n"
+        "    python -m pip install -r requirements.txt\n\n"
+        f"Python: {sys.executable}"
+    )
+    try:
+        sys.stderr.write(text + "\n")
+        sys.stderr.flush()
+    except Exception:
+        pass
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(
+                0, text, "AayDocCapio — Startup Error", 0x10)  # MB_ICONERROR
+        except Exception:
+            pass
+    raise SystemExit(1)
+
+
+def _missing_required_packages() -> list[str]:
+    """Import the packages needed before the app can build any UI."""
+    import importlib
+    checks = {
+        "PyQt6": "PyQt6",
+        "playwright.async_api": "playwright",
+    }
+    missing = []
+    for module, display in checks.items():
+        try:
+            importlib.import_module(module)
+        except Exception:
+            missing.append(display)
+    return missing
+
+
 # Force XCB (X11) backend on Linux/WSL2 — must be set before Qt initialises.
 # WSLg sets WAYLAND_DISPLAY which Qt6 prefers; unsetting it prevents the
 # "Wayland connection broke" hang that requires WSL restart to fix.
@@ -14,6 +59,12 @@ if sys.platform != "win32":
     os.environ.setdefault("QT_QPA_PLATFORM", "xcb")
     if os.environ.get("QT_QPA_PLATFORM") == "xcb":
         os.environ.pop("WAYLAND_DISPLAY", None)
+
+_missing = _missing_required_packages()
+if _missing:
+    _bootstrap_failure(
+        "Required Python package(s) are missing: " + ", ".join(_missing))
+
 from themes import THEMES, ThemeColors, build_stylesheet, get_theme, MONO_FONT_NAME as _MONO_FONT
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QFrame, QLabel, QPushButton,
@@ -83,12 +134,7 @@ except Exception as _import_err:
         f"bundled_dir: {_bundled_dir()}\n"
         f"sys.path: {sys.path[:5]}"
     )
-    try:
-        import ctypes
-        ctypes.windll.user32.MessageBoxW(0, _msg, "AayDocCapio — Startup Error", 0x10)
-    except Exception:
-        pass
-    sys.exit(1)
+    _bootstrap_failure(_msg)
 
 
 
@@ -2198,7 +2244,26 @@ class AayDocCapioApp(QMainWindow):
         layout.addLayout(kb_row)
 
         layout.addStretch(1)
-        return page
+
+        # B-138: the Settings hub is the longest page in the app. Without a
+        # scroll area Qt squeezes every block to fit the window height, and
+        # the tallest one (Backup & Restore) collapsed to a few pixels with
+        # its buttons invisible. Scroll the page instead, like the Download
+        # Documents tab does.
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setStyleSheet(
+            f"QScrollArea{{background:transparent;border:none;}}"
+            f"QScrollArea > QWidget > QWidget{{background:transparent;}}")
+        scroll.setWidget(page)
+
+        wrapper = QWidget()
+        wrap_layout = QVBoxLayout(wrapper)
+        wrap_layout.setContentsMargins(0, 0, 0, 0)
+        wrap_layout.addWidget(scroll)
+        return wrapper
 
     def _mk_help_page(self):
         """F-77a Help hub page — same handlers the old Help menu used."""
@@ -4073,6 +4138,15 @@ class AayDocCapioApp(QMainWindow):
                     page._gstat.reload()
                 except Exception as exc:
                     self.log(f"[Error] Opening GSTAT case {native_id}: {exc}")
+        elif module == "cestat":
+            self._nav_shell.go("litigation")
+            page = getattr(self, "_litigation_page", None)
+            if page is not None:
+                try:
+                    page._switch(5)
+                    page._cestat.reload()
+                except Exception as exc:
+                    self.log(f"[Error] Opening CESTAT case {native_id}: {exc}")
         elif module == "gst":
             # B-40 WS-2: open the GST workspace on the matching record.
             try:
@@ -5360,7 +5434,8 @@ class AayDocCapioApp(QMainWindow):
             except ValueError:
                 pass
         tribunal = [name for name, key in (("ITAT", "fetch_itat"),
-                                          ("GSTAT", "fetch_gstat"))
+                                          ("GSTAT", "fetch_gstat"),
+                                          ("CESTAT", "fetch_cestat"))
                     if cfg.get(key, True)]
         if tribunal:
             parts.append("Tribunal dates: " + ", ".join(tribunal))
@@ -5385,10 +5460,17 @@ class AayDocCapioApp(QMainWindow):
     def _refresh_calendar_sync_summary(self):
         if not hasattr(self, "lbl_calendar_sync"):
             return
-        from core.litigation.caldav_service import status_text
-        text = status_text(self.vault.get_calendar_settings(),
-                           self.vault.get_ntfy_settings(),
-                           self.vault.get_google_calendar_settings())
+        try:
+            from core.litigation.caldav_service import status_text
+            text = status_text(self.vault.get_calendar_settings(),
+                               self.vault.get_ntfy_settings(),
+                               self.vault.get_google_calendar_settings())
+        except Exception as exc:
+            text = "Calendar sync unavailable — see Activity Log."
+            try:
+                self.log(f"[Error] Calendar summary unavailable: {exc}")
+            except Exception:
+                pass
         self.lbl_calendar_sync.setText(text)
         self.lbl_calendar_sync.setToolTip(text)
 
@@ -5599,9 +5681,10 @@ class AayDocCapioApp(QMainWindow):
 
         try:
             with open(writable, "r", encoding="utf-8") as f:
-                user_entries = json.load(f)
+                loaded = json.load(f)
+            user_entries = [e for e in loaded if isinstance(e, dict)] if isinstance(loaded, list) else []
             known = {e.get("label") for e in user_entries}
-            missing = [e for e in bundled_entries if e.get("label") not in known]
+            missing = [e for e in bundled_entries if isinstance(e, dict) and e.get("label") not in known]
             if missing:
                 user_entries.extend(missing)
                 with open(writable, "w", encoding="utf-8") as f:
@@ -5617,13 +5700,35 @@ class AayDocCapioApp(QMainWindow):
         path = self._ay_json_path()
         try:
             with open(path, "r", encoding="utf-8") as f:
-                entries = json.load(f)
+                loaded = json.load(f)
+            entries = []
+            for entry in loaded if isinstance(loaded, list) else []:
+                if not isinstance(entry, dict):
+                    continue
+                label = entry.get("label")
+                if not isinstance(label, str) or not label.strip():
+                    # Recover a missing label from the year it describes;
+                    # drop entries that do not even carry a year.
+                    year = entry.get("year")
+                    if not isinstance(year, dict):
+                        continue
+                    value = year.get("AY") or year.get("TY") or year.get("FY") or ""
+                    kind = "TY" if year.get("TY") else ("AY" if year.get("AY") else "FY")
+                    if not value:
+                        continue
+                    label = f"{kind} {value}"
+                    if kind != "FY" and year.get("FY"):
+                        label += f" (FY {year['FY']})"
+                    entry = {**entry, "label": label}
+                if not isinstance(entry.get("year"), dict):
+                    entry = {**entry, "year": {}}
+                entries.append(entry)
             # Sort: disabled (future TY) first, then descending by year
             def _sort_key(e):
                 y = e.get("year", {})
                 label_year = (y.get("AY") or y.get("TY") or y.get("FY") or "0000-00")
                 try:
-                    return (0 if not e.get("enabled", True) else 1, -int(label_year[:4]))
+                    return (0 if not e.get("enabled", True) else 1, -int(str(label_year)[:4]))
                 except ValueError:
                     return (1, 0)
             return sorted(entries, key=_sort_key)
@@ -5686,7 +5791,8 @@ class AayDocCapioApp(QMainWindow):
         except Exception:
             pass
 
-    _LOG_TS_RE = re.compile(r"^\[(\d{2}:\d{2}:\d{2})\]\s*(.*)$", re.S)
+    _LOG_TS_RE = re.compile(
+        r"^\[(?:\d{2}-\d{2}-\d{4}\s)?(\d{2}:\d{2}:\d{2})\]\s?(.*)$", re.S)
 
     def _log_level_color(self, message: str) -> str:
         """Classify a log line the same way iBench does — by scanning for
@@ -5705,6 +5811,10 @@ class AayDocCapioApp(QMainWindow):
         return t.log_info
 
     def _append_log(self, text):
+        # Hub builders run before the Activity Log page creates log_box.
+        # A fallback message during startup must never crash the app.
+        if getattr(self, "log_box", None) is None:
+            return
         m = self._LOG_TS_RE.match(text)
         ts, message = (m.group(1), m.group(2)) if m else ("", text)
         color = self._log_level_color(message)
@@ -5723,7 +5833,8 @@ class AayDocCapioApp(QMainWindow):
             self._log_count_lbl.setText(f"{self._log_line_count} line{'s' if self._log_line_count != 1 else ''}")
 
     def _clear_log(self):
-        self.log_box.clear()
+        if getattr(self, "log_box", None) is not None:
+            self.log_box.clear()
         self._log_line_count = 0
         if hasattr(self, "_log_count_lbl"):
             self._log_count_lbl.setText("0 lines")
@@ -6963,7 +7074,8 @@ class AayDocCapioApp(QMainWindow):
         self._eproc_auto_counts = {"synced": 0, "failed": 0, "skipped": 0,
                                    "flagged": 0, "timeouts": 0,
                                    "itat_fetched": 0, "itat_failed": 0,
-                                   "gstat_fetched": 0, "gstat_failed": 0}
+                                   "gstat_fetched": 0, "gstat_failed": 0,
+                                   "cestat_fetched": 0, "cestat_failed": 0}
         self._eproc_auto_running = True
         self._eproc_auto_aborted = False
         self._eproc_auto_paused = False
@@ -7129,7 +7241,8 @@ class AayDocCapioApp(QMainWindow):
                     pass
 
     async def _eproc_auto_fetch_litigation(self, cfg):
-        """Refresh next-hearing dates for saved ITAT and GSTAT cases."""
+        """Refresh next-hearing dates for saved ITAT, GSTAT and CESTAT cases."""
+        from automation.cestat_case_status import fetch_cestat_case_status
         from automation.gstat_case_status import fetch_gstat_case_status
         from automation.itat_case_status import fetch_itat_case_status
         from automation.eproc_scheduler import apply_litigation_fetch, cooldown_for
@@ -7158,6 +7271,8 @@ class AayDocCapioApp(QMainWindow):
                     result = await fetch_itat_case_status(log=self.log, **item["params"])
                 elif module == "gstat":
                     result = await fetch_gstat_case_status(log=self.log, **item["params"])
+                elif module == "cestat":
+                    result = await fetch_cestat_case_status(log=self.log, **item["params"])
                 else:
                     continue
             except Exception as exc:
@@ -7659,10 +7774,11 @@ class AayDocCapioApp(QMainWindow):
         counts = self._eproc_auto_counts
         itat = counts.get("itat_fetched", 0)
         gstat = counts.get("gstat_fetched", 0)
+        cestat = counts.get("cestat_fetched", 0)
         self.log(f"[Auto-Fetch] Finished — {counts.get('synced', 0)} synced, "
                  f"{counts.get('failed', 0)} failed, {counts.get('flagged', 0)} password issue(s), "
                  f"{counts.get('skipped', 0)} skipped, "
-                 f"{itat} ITAT / {gstat} GSTAT date(s) refreshed.")
+                 f"{itat} ITAT / {gstat} GSTAT / {cestat} CESTAT date(s) refreshed.")
         if not was_aborted:
             tribunal_bits = []
             if itat:

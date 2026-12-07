@@ -49,7 +49,13 @@ class ManageYearsDialog(QDialog):
 
         try:
             with open(json_path, "r", encoding="utf-8") as f:
-                entries = json.load(f)
+                loaded = json.load(f)
+            entries = [
+                entry for entry in loaded
+                if isinstance(entry, dict)
+                and isinstance(entry.get("label"), str)
+                and entry["label"].strip()
+            ] if isinstance(loaded, list) else []
         except Exception:
             entries = []
 
@@ -192,10 +198,12 @@ class ManageYearsDialog(QDialog):
     def _save(self):
         final = [{**e, "enabled": cb.isChecked()} for e, cb in self._checkboxes]
         def _sort_key(e):
-            y = e.get("year", {})
+            y = e.get("year")
+            if not isinstance(y, dict):
+                y = {}
             label_year = y.get("AY") or y.get("TY") or y.get("FY") or "0000-00"
             try:
-                return (0 if not e.get("enabled", True) else 1, -int(label_year[:4]))
+                return (0 if not e.get("enabled", True) else 1, -int(str(label_year)[:4]))
             except ValueError:
                 return (1, 0)
         final.sort(key=_sort_key)
@@ -7254,8 +7262,11 @@ class EAutoFetchSettingsDialog(QDialog):
         self.chk_fetch_itat.setChecked(self._cfg.get("fetch_itat", True))
         self.chk_fetch_gstat = QCheckBox("GSTAT next hearing dates")
         self.chk_fetch_gstat.setChecked(self._cfg.get("fetch_gstat", True))
+        self.chk_fetch_cestat = QCheckBox("CESTAT next hearing dates")
+        self.chk_fetch_cestat.setChecked(self._cfg.get("fetch_cestat", True))
         for _cb in (self.chk_fetch_it, self.chk_fetch_gst,
-                    self.chk_fetch_itat, self.chk_fetch_gstat):
+                    self.chk_fetch_itat, self.chk_fetch_gstat,
+                    self.chk_fetch_cestat):
             _cb.toggled.connect(self._update_estimate)
             layout.addWidget(_cb)
 
@@ -7359,6 +7370,7 @@ class EAutoFetchSettingsDialog(QDialog):
             "fetch_gst": self.chk_fetch_gst.isChecked(),
             "fetch_itat": self.chk_fetch_itat.isChecked(),
             "fetch_gstat": self.chk_fetch_gstat.isChecked(),
+            "fetch_cestat": self.chk_fetch_cestat.isChecked(),
             "last_run_finished": self._cfg.get("last_run_finished", ""),
             "last_run_summary": self._cfg.get("last_run_summary", {}),
             "next_run_at": self._cfg.get("next_run_at", ""),
@@ -7373,9 +7385,11 @@ class EAutoFetchSettingsDialog(QDialog):
         cfg = self._draft_config()
         total = len(in_scope(self.clients, cfg))
         if total == 0:
-            if cfg.get("fetch_itat") or cfg.get("fetch_gstat"):
+            if (cfg.get("fetch_itat") or cfg.get("fetch_gstat")
+                    or cfg.get("fetch_cestat")):
                 self.lbl_estimate.setText(
-                    "No clients in this scope — saved ITAT/GSTAT cases will still refresh.")
+                    "No clients in this scope — saved ITAT/GSTAT/CESTAT cases "
+                    "will still refresh.")
             else:
                 self.lbl_estimate.setText("No clients in this scope.")
             return
