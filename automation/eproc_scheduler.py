@@ -40,6 +40,18 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "backoff_until": "",
 }
 
+def _cestat_bench_valid(value: str) -> bool:
+    """True when ``value`` is one of the CESTAT bench cities the form accepts."""
+    text = (value or "").strip()
+    if not text:
+        return False
+    try:
+        from automation.cestat_case_status import BENCH_OPTIONS, _match_option
+    except Exception:
+        return bool(text)          # cannot validate: keep what we have
+    return bool(_match_option(BENCH_OPTIONS, text))
+
+
 def _as_bool(value: Any, default: bool) -> bool:
     if isinstance(value, bool):
         return value
@@ -550,12 +562,19 @@ def litigation_cases(store, cfg: dict | None) -> list[dict]:
             if not number or not year:
                 continue
             search_by = row.get("search_by") or "dno"
+            # `bench` must be a bench city for the search form. An earlier
+            # fetch could write the portal's bench NAME (e.g. "SINGLE MEMBER
+            # SM1") into it and wipe the city, so fall back to bench_label,
+            # which keeps the city the case was searched with.
+            bench = str(row.get("bench") or "").strip()
+            if not _cestat_bench_valid(bench):
+                bench = str(row.get("bench_label") or "").strip() or bench
             out.append({
                 "module": "cestat",
                 "id": str(row["id"]),
                 "label": str(row.get("case_no") or number),
                 "params": {
-                    "bench": row.get("bench") or "",
+                    "bench": bench,
                     "search_by": search_by,
                     "number": number,
                     "year": year,
@@ -617,8 +636,11 @@ def apply_litigation_fetch(store, module: str, case_id: str, result: dict) -> bo
             fields = {
                 "name": str(row.get("name") or row.get("petitioner") or "").strip(),
                 "respondent": str(row.get("respondent") or "").strip(),
-                "bench": str(row.get("bench") or "").strip(),
-                "bench_type": str(row.get("bench_type") or "").strip(),
+                # Never write the portal's bench NAME into "bench": that field
+                # holds the bench city the next search must submit. Writing the
+                # name there wiped the city and made every later run fail as
+                # "bad_input". The name belongs to the bench type.
+                "bench_type": str(row.get("bench_type") or row.get("bench") or "").strip(),
                 "case_status": status,
                 "diary_no": str(row.get("diary_no") or "").strip(),
                 "case_no": str(row.get("case_no") or "").strip(),
