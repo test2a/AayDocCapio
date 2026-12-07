@@ -9,7 +9,9 @@ import zipfile
 import pytest
 
 import automation.gst.returns as returns
-from automation.gst.returns import _fetch_offline_report, _generation_state
+from automation.gst.returns import (
+    GstStopped, _fetch_offline_report, _generation_state,
+)
 from core.gst_returns.model import Period, Provenance, ReturnRecord
 from core.gst_returns.registry import get_report
 
@@ -76,6 +78,23 @@ def test_generation_state_accepts_wrapper_and_body(payload):
     state, urls, _ = _generation_state(payload)
     assert state == "ready"
     assert urls == ["https://files.gst.gov.in/generated.zip"]
+
+
+def test_busy_message_is_pending_even_when_status_is_zero():
+    state, urls, message = _generation_state({"status": 0, "data": {
+        "msg": "Generation is in progress; this may take up to 20 minutes"}})
+    assert state == "pending"
+    assert urls == []
+    assert "20 minutes" in message
+
+
+def test_stop_aborts_before_the_generation_request(tmp_path):
+    class Stopped(StubSession):
+        def stopped(self):
+            return True
+
+    with pytest.raises(GstStopped):
+        _fetch(Stopped([]), tmp_path)
 
 
 def test_ready_wrapper_downloads_the_file(tmp_path, monkeypatch):
