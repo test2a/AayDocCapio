@@ -38,6 +38,7 @@ class LitigationPage(QWidget):
 
     dataChanged = pyqtSignal()
     openCaseRequested = pyqtSignal(str, str)   # (module, native_id)
+    autoFetchRequested = pyqtSignal()          # F-139: run scheduled download now
 
     def __init__(self, vault, assessees_provider, parent=None):
         super().__init__(parent)
@@ -83,6 +84,7 @@ class LitigationPage(QWidget):
         self._gstat.reload()
         self._cestat.reload()
         self.refresh_calendar_status()
+        self.refresh_fetch_status()
         self._maybe_auto_sync()
         # Keep the dashboard's link dialog options in sync with the store.
         self._h.matter_options = lambda: [
@@ -105,6 +107,34 @@ class LitigationPage(QWidget):
             self._vault.get_calendar_settings(),
             self._vault.get_ntfy_settings(),
             self._vault.get_google_calendar_settings()))
+
+    def refresh_fetch_status(self):
+        """Next-run hint on the dashboard's Download Notices Now button."""
+        cfg = self._vault.get_eproc_autofetch_config()
+        if not cfg.get("enabled"):
+            text = "Scheduled auto-fetch is off — this button runs it once now."
+        else:
+            text = ""
+            next_run = cfg.get("next_run_at") or ""
+            if next_run:
+                try:
+                    from datetime import datetime
+                    when = datetime.fromisoformat(next_run)
+                    text = f"Next scheduled run: {when.strftime('%d %b %Y, %H:%M')}."
+                except ValueError:
+                    text = ""
+        self._dashboard.set_fetch_status(text)
+
+    def _request_auto_fetch(self):
+        """Hand the dashboard's button up to the host window."""
+        self.autoFetchRequested.emit()
+
+    def set_fetch_status(self, text: str = ""):
+        """Show a one-off hint (e.g. a run in progress), or restore the usual one."""
+        if text:
+            self._dashboard.set_fetch_status(text)
+        else:
+            self.refresh_fetch_status()
 
     def _open_calendar_sync(self):
         from ui.calendar_sync_dialog import CalendarSyncDialog
@@ -340,6 +370,7 @@ class LitigationPage(QWidget):
             on_changed=self._after_change,
             matter_options=lambda: [],
             goto_calendar=self.goto_calendar,
+            run_auto_fetch=self._request_auto_fetch,
         )
         self._h = handlers
         self._dashboard = LitigationDashboard(handlers)

@@ -6,6 +6,12 @@ All notable changes to AayDocCapio are documented here.
 
 ### New Features
 
+#### Run the scheduled notice download from the Litigation dashboard (F-139, #139)
+- **A "Download Notices Now" button** on the Litigation Dashboard runs the same job as the schedule — e-Proceedings notices, GST notices and tribunal next-hearing dates — without leaving the dashboard
+- **It uses your saved Auto-Fetch settings** and shows the next scheduled run in its tooltip
+- **Clear answers when it cannot start** — a run already in progress or another portal job is named, instead of the button doing nothing
+- **The dashboard refreshes when the run finishes** like any other auto-fetch
+
 #### Backup and restore (F-19, #19)
 - **A new Backup & Restore section in Settings** — shows the last backup, its result, the next scheduled run, where backups are kept and how much of the maximum size is used
 - **One-click full backup** to a folder of your choice; later backups are incremental and only carry what changed

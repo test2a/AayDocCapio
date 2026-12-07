@@ -6,6 +6,12 @@ All notable changes to AayDocCapio are documented here.
 
 ### New Features
 
+#### Run the scheduled notice download from the Litigation dashboard (F-139, #139)
+- **A "Download Notices Now" button** on the Litigation Dashboard runs the same job as the schedule — e-Proceedings notices, GST notices and tribunal next-hearing dates — without leaving the dashboard
+- **It uses your saved Auto-Fetch settings** and shows the next scheduled run in its tooltip
+- **Clear answers when it cannot start** — a run already in progress or another portal job is named, instead of the button doing nothing
+- **The dashboard refreshes when the run finishes** like any other auto-fetch
+
 #### CESTAT case status in the Litigation hub (F-59, #59)
 - **CESTAT cases now sit beside ITAT and GSTAT in the Litigation hub** — save a case once and the hub keeps its parties, bench, stage and next hearing date
 - **Two ways to find a case** — by Diary No, or by Case No with its case type (Customs, Excise, Service Tax, Anti-dumping or Central Sale Tax)

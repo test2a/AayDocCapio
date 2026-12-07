@@ -4105,6 +4105,7 @@ class AayDocCapioApp(QMainWindow):
             )
             self._litigation_page.dataChanged.connect(self._on_litigation_changed)
             self._litigation_page.openCaseRequested.connect(self._open_litigation_case)
+            self._litigation_page.autoFetchRequested.connect(self._start_auto_fetch_from_ui)
             return self._litigation_page
         except Exception as exc:
             self._litigation_page = None
@@ -5472,6 +5473,12 @@ class AayDocCapioApp(QMainWindow):
             label.setText(text)
         if compact is not None:
             compact.setText(text)
+        page = getattr(self, "_litigation_page", None)
+        if page is not None:
+            try:
+                page.refresh_fetch_status()
+            except Exception:
+                pass
 
     def _open_email_settings(self):
         from ui.dialogs import SmtpSettingsDialog
@@ -7034,14 +7041,41 @@ class AayDocCapioApp(QMainWindow):
             output_dir, f"{ident}-{name_safe}",
             f"{spec['year_type']}_{spec['value'].replace('-', '_')}")
 
+    def _start_auto_fetch_from_ui(self):
+        """F-139: run the scheduled notice download from the Litigation dashboard."""
+        if getattr(self, "_eproc_auto_running", False):
+            QMessageBox.information(
+                self, "Notice download running",
+                "A notice download is already running. Use its progress window "
+                "to pause, skip or stop it.")
+            return
+        if (self.is_running or self._challan_running or self._tds_challan_running
+                or self._retstatus_running):
+            QMessageBox.information(
+                self, "Notice download postponed",
+                "Another portal job is running. Try again when it finishes.")
+            return
+        cfg = self.vault.get_eproc_autofetch_config()
+        if self._eproc_auto_start(cfg):
+            self.log("[Auto-Fetch] Started from the Litigation dashboard.")
+            page = getattr(self, "_litigation_page", None)
+            if page is not None:
+                page.set_fetch_status("A notice download is running…")
+        else:
+            QMessageBox.information(
+                self, "Nothing to download",
+                "There are no clients or tribunal cases in scope for the saved "
+                "Auto-Fetch settings. Check Settings → Auto-Fetch Settings, or "
+                "add clients and cases first.")
+
     def _eproc_auto_start(self, cfg=None, clients_override=None):
         from automation.eproc_scheduler import build_queue, litigation_cases
         if getattr(self, "_eproc_auto_running", False):
-            return
+            return False
         if (self.is_running or self._challan_running or self._tds_challan_running
                 or self._retstatus_running
                 or getattr(self, "_gst_dl_running", False)):
-            return
+            return False
         cfg = dict(cfg or self.vault.get_eproc_autofetch_config())
         from core.litigation.store import LitigationStore
         tribunal_cases = litigation_cases(LitigationStore(self.vault), cfg)
@@ -7049,7 +7083,7 @@ class AayDocCapioApp(QMainWindow):
         if not want_clients and not tribunal_cases:
             self.log("[Auto-Fetch] No client or tribunal fetch is enabled — nothing to do.")
             self._eproc_auto_schedule_next(cfg)
-            return
+            return False
 
         all_clients = self.vault.get_all_assessees()
         if clients_override is None:
@@ -7070,12 +7104,12 @@ class AayDocCapioApp(QMainWindow):
         if not clients and not tribunal_cases:
             self.log("[Auto-Fetch] No clients in scope and no tribunal cases — nothing to do.")
             self._eproc_auto_schedule_next(cfg)
-            return
+            return False
         spec = self._eproc_auto_year_spec() if clients else None
         if clients and spec is None:
             self.log("[Auto-Fetch] No enabled Assessment/Tax Year is available.")
             self._eproc_auto_schedule_next(cfg)
-            return
+            return False
         year_specs = [spec] if clients else []
 
         from automation.eproc_scheduler import client_key
@@ -7176,6 +7210,7 @@ class AayDocCapioApp(QMainWindow):
         threading.Thread(target=self._eproc_auto_worker,
                          args=(clients, year_specs, output_dir),
                          daemon=True).start()
+        return True
 
     def _eproc_auto_worker(self, clients, year_specs, output_dir):
         loop = asyncio.new_event_loop()

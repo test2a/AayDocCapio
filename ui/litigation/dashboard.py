@@ -104,6 +104,16 @@ class LitigationDashboard(QWidget):
         self._search.textChanged.connect(self._apply_filter)
         self._search.setStyleSheet(self._search_qss(t))
         filt.addWidget(self._search, 1)
+
+        # F-139: run the scheduled notice download without leaving the
+        # dashboard. The page/app decide what the job does; the dashboard
+        # only asks for it and shows the next-run hint.
+        self._fetch_btn = QPushButton("Download Notices Now")
+        self._fetch_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._fetch_btn.setStyleSheet(self._fetch_btn_qss(t))
+        self._fetch_btn.clicked.connect(self._request_auto_fetch)
+        self._set_fetch_tooltip("")
+        filt.addWidget(self._fetch_btn)
         outer.addLayout(filt)
 
         split = QHBoxLayout()
@@ -282,6 +292,20 @@ class LitigationDashboard(QWidget):
 
     def set_matter_names(self, names):
         self._matter_names = dict(names)
+
+    def set_fetch_status(self, text: str):
+        """Next-run hint for the Download Notices Now button."""
+        self._set_fetch_tooltip(text)
+
+    def _set_fetch_tooltip(self, text: str):
+        base = ("Runs the scheduled notice download now, with the settings "
+                "from Settings → Auto-Fetch Settings.")
+        self._fetch_btn.setToolTip(f"{base}\n{text}" if text else base)
+
+    def _request_auto_fetch(self):
+        handler = getattr(self._h, "run_auto_fetch", None)
+        if handler is not None:
+            handler()
 
     def set_history(self, history):
         """{case_uid: [ {ts, action, label}, ... ]} newest first."""
@@ -662,11 +686,25 @@ class LitigationDashboard(QWidget):
         self._table.setStyleSheet(self._table_qss(t))
         self._module_filter.setStyleSheet(self._combo_qss(t))
         self._search.setStyleSheet(self._search_qss(t))
+        self._fetch_btn.setStyleSheet(self._fetch_btn_qss(t))
         self._side.setStyleSheet(self._side_qss(t))
         self._side_open.setStyleSheet(self._open_btn_qss(t))
         self._side_calendar.setStyleSheet(self._link_qss(t))
         self._refresh_breakdown()
         self._render_detail(self._selected_case)
+
+    @staticmethod
+    def _fetch_btn_qss(t):
+        return (
+            "QPushButton {"
+            f" background:{t.accent_litigation}; color:{t.accent_text};"
+            " border:none; border-radius:6px; padding:6px 14px;"
+            " font-weight:bold; font-size:12px; }"
+            "QPushButton:hover {"
+            f" background:{t.accent_hover}; }}"
+            "QPushButton:disabled {"
+            f" background:{t.border}; color:{t.text_muted}; }}"
+        )
 
     @staticmethod
     def _table_qss(t):
