@@ -2244,7 +2244,26 @@ class AayDocCapioApp(QMainWindow):
         layout.addLayout(kb_row)
 
         layout.addStretch(1)
-        return page
+
+        # B-138: the Settings hub is the longest page in the app. Without a
+        # scroll area Qt squeezes every block to fit the window height, and
+        # the tallest one (Backup & Restore) collapsed to a few pixels with
+        # its buttons invisible. Scroll the page instead, like the Download
+        # Documents tab does.
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setStyleSheet(
+            f"QScrollArea{{background:transparent;border:none;}}"
+            f"QScrollArea > QWidget > QWidget{{background:transparent;}}")
+        scroll.setWidget(page)
+
+        wrapper = QWidget()
+        wrap_layout = QVBoxLayout(wrapper)
+        wrap_layout.setContentsMargins(0, 0, 0, 0)
+        wrap_layout.addWidget(scroll)
+        return wrapper
 
     def _mk_help_page(self):
         """F-77a Help hub page — same handlers the old Help menu used."""
