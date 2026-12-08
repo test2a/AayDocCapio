@@ -80,12 +80,36 @@ def test_generation_state_accepts_wrapper_and_body(payload):
     assert urls == ["https://files.gst.gov.in/generated.zip"]
 
 
-def test_busy_message_is_pending_even_when_status_is_zero():
+def test_busy_message_is_generating_even_when_status_is_zero():
     state, urls, message = _generation_state({"status": 0, "data": {
         "msg": "Generation is in progress; this may take up to 20 minutes"}})
-    assert state == "pending"
+    assert state == "generating"
     assert urls == []
     assert "20 minutes" in message
+
+
+def test_busy_error_message_is_generating_even_when_status_is_zero():
+    state, urls, message = _generation_state({"status": 0, "error": {
+        "code": "RTN_24",
+        "message": "File generation is in progress and may take up to 20 minutes"}})
+    assert state == "generating"
+    assert urls == []
+    assert "20 minutes" in message
+
+
+def test_already_generating_polls_without_requesting_again(tmp_path, monkeypatch):
+    async def no_sleep(_seconds):
+        return None
+    monkeypatch.setattr(returns.asyncio, "sleep", no_sleep)
+    monkeypatch.setattr(returns, "GENERATE_POLL_ATTEMPTS", 2)
+    busy = {"status": 200, "body": {"status": 0, "error": {
+        "code": "RTN_24",
+        "message": "File generation is in progress and may take up to 20 minutes"}}}
+    stub = StubSession([busy, GOOD])
+    record = _fetch(stub, tmp_path)
+    assert record.status == "ok"
+    assert not any("flag=1" in url for url in stub.calls)
+    assert any("flag=0" in url for url in stub.calls[1:])
 
 
 def test_stop_aborts_before_the_generation_request(tmp_path):

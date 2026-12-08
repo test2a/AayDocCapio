@@ -613,14 +613,20 @@ def _generation_state(payload) -> tuple[str, list[str], str]:
     if not isinstance(payload, dict):
         return "failed", [], "no response"
     data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+    error = payload.get("error") if isinstance(payload.get("error"), dict) else {}
     urls = [str(url) for url in (data.get("url") or []) if url]
     message = str(data.get("msg") or "")
+    # The "still building" notice can arrive in data.msg, error.message or the
+    # top-level message depending on the return, so look at all of them.
+    text = " | ".join(str(value or "") for value in (
+        message, payload.get("message", ""), payload.get("msg", ""),
+        error.get("message", ""), error.get("code", "")))
     if urls:
         return "ready", urls, message
-    if _is_generation_busy(message):
-        return "pending", [], message
+    if _is_generation_busy(text):
+        return "generating", [], message or str(
+            error.get("message") or payload.get("message") or text)
     if payload.get("status") not in (1, "1", True):
-        error = payload.get("error") if isinstance(payload.get("error"), dict) else {}
         return "failed", [], str(error.get("message") or payload.get("message") or "")
     if _no_data(payload):
         return "no_data", [], message or "No data for this period"
@@ -675,7 +681,11 @@ async def _fetch_offline_report(session: GstSession, definition, period: Period,
         return record
     state, urls, message = _generation_state(body)
 
-    if state != "ready" and not check_only and state != "no_data":
+    if state == "generating":
+        # The portal is already building this file; polling is enough and a
+        # fresh generate request would only spend the download allowance.
+        pass
+    elif state != "ready" and not check_only and state != "no_data":
         requested, error = await portal_json(
             session, f"{base}&flag=1", attempts=2, recover=session.open_returns)
         if requested is None:
@@ -684,10 +694,11 @@ async def _fetch_offline_report(session: GstSession, definition, period: Period,
             return record
         state, urls, message = _generation_state(requested)
 
+    if state in ("pending", "generating"):
         # The portal builds the file in the background; poll the read-only
         # check, never the generate call, so we do not burn its allowance.
         attempt = 0
-        while state == "pending" and attempt < GENERATE_POLL_ATTEMPTS:
+        while state in ("pending", "generating") and attempt < GENERATE_POLL_ATTEMPTS:
             if _stopped(session):
                 raise GstStopped()
             attempt += 1
@@ -702,7 +713,7 @@ async def _fetch_offline_report(session: GstSession, definition, period: Period,
                 break
             state, urls, message = _generation_state(polled)
 
-    if state == "pending":
+    if state in ("pending", "generating"):
         record.status = STATUS_PENDING
         record.error_message = message
         session.log(f"[GST] {definition.display} {period.key}: still generating")
