@@ -1738,7 +1738,7 @@ class AayDocCapioApp(QMainWindow):
         # Use saved path if it exists and is reachable — regardless of format
         # (Windows drive, UNC //wsl.localhost/..., SUBST, junction, etc.).
         # Only fall back to the Windows default when running on Windows and the
-        # saved path is a bare Linux path (/home/...) that Windows cannot reach.
+        # saved path is a bare Linux path (/home/<user> that Windows cannot reach.
         _saved_dir = self.vault.get_setting("download_root_dir", "")
         _on_windows = sys.platform == "win32"
         _is_bare_linux = (

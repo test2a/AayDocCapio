@@ -174,7 +174,7 @@ def set_status(pan, text):
 
 **Password format (ITD convention):**
 
-- AIS / TIS: `lowercase_pan + DDMMYYYY` e.g. `aekpb0205l12121976`
+- AIS / TIS: `lowercase_pan + DDMMYYYY` e.g. `aabcp1234f01011990`
 - Form 26AS: `DDMMYYYY` (DOB only, no PAN)
 
 **9 candidates tried** (`pdf_unlocker.py`):

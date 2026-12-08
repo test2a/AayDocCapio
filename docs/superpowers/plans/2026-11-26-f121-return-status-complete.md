@@ -15,7 +15,7 @@
 
 **Test command (no venv inside worktree):**
 ```
-/home/faheem/Documents/AayDocCapio/.venv/bin/python -m pytest tests/test_return_status.py -q
+/home/user/Documents/AayDocCapio/.venv/bin/python -m pytest tests/test_return_status.py -q
 ```
 
 ---
@@ -83,7 +83,7 @@ def qapp():
 
 - [x] **Step 4: Confirm existing suites still import**
 
-Run: `/home/faheem/Documents/AayDocCapio/.venv/bin/python -m pytest test_filed_forms.py test_f14_skip.py -q`
+Run: `/home/user/Documents/AayDocCapio/.venv/bin/python -m pytest test_filed_forms.py test_f14_skip.py -q`
 Expected: all pass (17 passed).
 
 - [x] **Step 5: Commit**

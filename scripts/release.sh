@@ -120,8 +120,8 @@ echo "▶  Generating changelog entry with Claude …"
 
 # Locate Claude CLI (not always in PATH when run from bash)
 CLAUDE_BIN="$(which claude 2>/dev/null || \
-    find /home/deepak/.antigravity-ide-server /home/deepak/.antigravity-server \
-         /home/deepak/.vscode-server \
+    find /home/user/.antigravity-ide-server /home/user/.antigravity-server \
+         /home/user/.vscode-server \
          -name "claude" -path "*/native-binary/claude" -type f 2>/dev/null \
          | sort -t- -k2 -V | tail -1 || echo "")"
 

@@ -765,7 +765,7 @@ class VaultManager:
         Returns: (added_count, updated_count, errors)
         """
         if not os.path.exists(file_path):
-            return 0, [f"File {file_path} does not exist."]
+            return 0, 0, [f"File {file_path} does not exist."]
         
         try:
             if file_path.endswith('.xlsx'):
@@ -778,7 +778,7 @@ class VaultManager:
                 ws = wb["Clients"] if "Clients" in wb.sheetnames else wb.active
                 raw_rows = list(ws.iter_rows(values_only=True))
                 if not raw_rows:
-                    return 0, ["File is empty."]
+                    return 0, 0, ["File is empty."]
                 headers = [str(c).strip().lower() if c is not None else "" for c in raw_rows[0]]
                 # BUG FIX (2026-09-03): padding the Clients table out to a
                 # 50-row minimum for bulk entry means openpyxl reports those
@@ -793,18 +793,18 @@ class VaultManager:
                     reader = csv.reader(f)
                     raw_rows = list(reader)
                 if not raw_rows:
-                    return 0, ["File is empty."]
+                    return 0, 0, ["File is empty."]
                 headers = [str(c).strip().lower() for c in raw_rows[0]]
                 data_rows = [row for row in raw_rows[1:] if any(c.strip() for c in row)]
             else:
-                return 0, ["Unsupported file format. Please use Excel (.xlsx) or CSV (.csv)."]
+                return 0, 0, ["Unsupported file format. Please use Excel (.xlsx) or CSV (.csv)."]
         except Exception as e:
-            return 0, [f"Failed to read file: {str(e)}"]
+            return 0, 0, [f"Failed to read file: {str(e)}"]
 
         required_cols = {'name', 'pan', 'dob', 'password'}
         missing = required_cols - set(headers)
         if missing:
-            return 0, [f"Missing required columns: {', '.join(missing)}. Headers must include: Name, PAN, DOB, Password."]
+            return 0, 0, [f"Missing required columns: {', '.join(missing)}. Headers must include: Name, PAN, DOB, Password."]
 
         col = {h: i for i, h in enumerate(headers)}
         added_count = 0
@@ -919,6 +919,12 @@ class VaultManager:
         def _yn(enabled):
             return "Yes" if enabled else "No"
 
+        def _flag(a, key, label, src):
+            val = a.get(key)
+            if isinstance(val, bool):
+                return _yn(val)
+            return _yn(label in src)
+
         rows = []
         for a in assessees:
             src = credential_sources(a)
@@ -928,7 +934,9 @@ class VaultManager:
                 a.get("cc", ""), a.get("tds_username", ""),
                 a.get("tds_password", ""), a.get("gst_username", ""),
                 a.get("gst_password", ""),
-                _yn("Income Tax" in src), _yn("GST" in src), _yn("TDS" in src),
+                _flag(a, "enable_income_tax", "Income Tax", src),
+                _flag(a, "enable_gst", "GST", src),
+                _flag(a, "enable_tds", "TDS", src),
             ])
         self._write_client_table_file(file_path, headers, rows)
 
