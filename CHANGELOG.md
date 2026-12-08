@@ -143,6 +143,13 @@ To force a fresh copy of a document, delete that file from the client folder and
 - **UI resize guard** — a smoke test now covers the Settings hub scroll wrapper and a 25-row progress table at three window sizes
 - **Verification record** — the test counts, fixed defects, flows reviewed and remaining gaps are recorded in `Documentation/fork-catchup-verification.md`
 
+#### Install and packaging completeness
+- **FFmpeg is bundled** through `imageio-ffmpeg`, so the ITAT audio captcha works on Windows and macOS without a separate ffmpeg install
+- **Windows Nuitka and macOS PyInstaller builds now include the GST captcha CNN (`automation/gst/model.onnx`), ddddocr's model data and onnxruntime**, so captcha reading works in the packaged app, not only from source
+- **The Inno Setup installer installs Chromium into the original user's profile** (not the elevated admin's) and silently installs Google Chrome for AIS/TIS when it is missing
+- **`scripts/setup.sh` warns when Google Chrome is absent**, and the WSL build script no longer hardcodes a developer home path (auto-detects the WSL home, overridable with `AAYDOC_WSL_SRC`)
+- **Build workflows and the manual Windows script use the same data-file flags** as the local build
+
 #### GST Returns handles portal blocks and Stop (#51)
 - **A portal access-denied page is reported in plain language** — the run says the GST portal blocked the session and asks you to wait 20-30 minutes instead of failing with a raw page or an endless retry
 - **Generation polling now waits up to the portal's own 20-minute estimate** before reporting a file as still pending

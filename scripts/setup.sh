@@ -39,6 +39,13 @@ fi
 echo "[+] Installing Playwright Chromium browser..."
 playwright install chromium
 
+# AIS/TIS need real Google Chrome (channel="chrome"); Chromium alone is not enough.
+if ! command -v google-chrome >/dev/null 2>&1 && ! command -v google-chrome-stable >/dev/null 2>&1 && [ ! -d "/Applications/Google Chrome.app" ]; then
+    echo "[!] Google Chrome was not found."
+    echo "    AIS/TIS downloads need it: https://www.google.com/chrome/"
+    echo "    Everything else (26AS, notices, litigation, GST) works without it."
+fi
+
 echo
 echo "========================================================"
 echo "   Setup Completed Successfully!                        "

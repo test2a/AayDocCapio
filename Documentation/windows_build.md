@@ -34,18 +34,32 @@ Python source            Nuitka output folder    →  Inno Setup → Setup.exe
 
 Inno Setup and WiX are both optional — you only need the ones you plan to use.
 
+### Runtime prerequisites the installer handles
+
+| Requirement | How it is satisfied |
+| --- | --- |
+| Microsoft Visual C++ 2015-2022 x64 | Inno Setup downloads and installs it when missing |
+| Playwright Chromium | Inno Setup runs `AayDocCapio.exe --install-browsers` as the original user |
+| Google Chrome (AIS/TIS only) | Inno Setup silently installs it when missing; if that download is blocked, use <https://www.google.com/chrome/> |
+| ffmpeg (ITAT audio captcha) | Bundled by the `imageio-ffmpeg` wheel — no system ffmpeg needed |
+| GST captcha CNN + ddddocr data | Included by Nuitka (`automation/gst/model.onnx`, `--include-package-data=ddddocr`) |
+
+The `.msi` does not run these post-install steps. On first launch the app still
+installs Chromium if it is missing; Google Chrome must be installed separately
+for AIS/TIS.
+
 ---
 
 ## Option A — Automated Full Build (Recommended)
 
 Runs all stages automatically: sets up venv, compiles, and builds both installers.
 
-The script works in two modes — it detects which one to use automatically:
+The script works in two modes — it detects which one to use automatically. In WSL mode it finds your WSL home automatically; override the source path with the `AAYDOC_WSL_SRC` environment variable if needed:
 
 **WSL mode** — project is cloned in WSL, build runs on Windows:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File "\\wsl.localhost\Ubuntu-24.04\home\deepak\projects\AayDocCapio\scripts\setup_and_build.ps1"
+powershell -ExecutionPolicy Bypass -File "\\wsl.localhost\Ubuntu-24.04\home\<user>\projects\AayDocCapio\scripts\setup_and_build.ps1"
 ```
 
 **Windows mode** — project is cloned directly on Windows (`git clone` into a Windows path):
@@ -59,11 +73,11 @@ In Windows mode the sync step is skipped and the build runs in place. In WSL mod
 
 What it does:
 
-1. Detects whether to sync from WSL or build in place
+1. Detects whether to sync from WSL or build in place (auto-detects the WSL home; `AAYDOC_WSL_SRC` overrides)
 2. Creates a Python venv
 3. Installs runtime + build dependencies
 4. Runs a smoke test (import check)
-5. Compiles with Nuitka → `dist\AayDocCapio\`
+5. Compiles with Nuitka → `dist\AayDocCapio\` (includes the GST captcha model, ddddocr and ffmpeg binaries)
 6. Builds Inno Setup installer → `installer_output\AayDocCapio_Setup_v1.4.0.exe`
 7. Builds WiX MSI → `installer_output\AayDocCapio.msi`
 
@@ -221,7 +235,7 @@ Run this once, then `wix build` works normally. The automated script (`setup_and
 Run the script from inside the scripts folder:
 
 ```powershell
-cd "\\wsl.localhost\Ubuntu-24.04\home\deepak\projects\AayDocCapio\scripts"
+cd "\\wsl.localhost\Ubuntu-24.04\home\<user>\projects\AayDocCapio\scripts"
 powershell -ExecutionPolicy Bypass -File .\setup_and_build.ps1
 ```
 

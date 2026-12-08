@@ -254,6 +254,15 @@ begin
 end;
 
 { ------------------------------------------------------------------ }
+{ Check if Google Chrome is installed (required for AIS/TIS only)   }
+{ ------------------------------------------------------------------ }
+function ChromeInstalled: Boolean;
+begin
+  Result := RegKeyExists(HKLM, 'SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe')
+         or RegKeyExists(HKCU, 'SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe');
+end;
+
+{ ------------------------------------------------------------------ }
 { Run after all files are copied                                      }
 { ------------------------------------------------------------------ }
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -261,6 +270,7 @@ var
   ExePath    : String;
   TempDir    : String;
   VCRedist   : String;
+  ChromeSetup: String;
   ResultCode : Integer;
 begin
   if CurStep = ssPostInstall then
@@ -301,7 +311,8 @@ begin
     SetStep('Downloading Chromium browser...');
     SetSub('This is a one-time download of ~150 MB. Please stay connected.');
 
-    if not Exec(ExePath, '--install-browsers', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    { install into the original user's profile, not the elevated admin's }
+    if not ExecAsOriginalUser(ExePath, '--install-browsers', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
     begin
       SetStep('Warning: Chromium download failed (code ' + IntToStr(ResultCode) + ')');
       SetSub('The app will retry automatically on first launch.');
@@ -313,6 +324,35 @@ begin
       SetStep('Chromium installed successfully.');
       SetSub('Browser is ready — no internet required during downloads.');
       Sleep(1000);
+
+      { Step 3b — Google Chrome for AIS/TIS }
+      if not ChromeInstalled then
+      begin
+        SetStep('Installing Google Chrome...');
+        SetSub('Needed for AIS/TIS downloads. Downloading ~100 MB...');
+        ChromeSetup := TempDir + '\ChromeSetup.exe';
+        if not Exec('powershell.exe',
+          '-NoProfile -Command "Invoke-WebRequest -Uri https://dl.google.com/chrome/install/latest/chrome_installer.exe -OutFile ' + ChromeSetup + '"',
+          '', SW_HIDE, ewWaitUntilTerminated, ResultCode) or (ResultCode <> 0) then
+        begin
+          SetStep('Warning: Google Chrome download failed.');
+          SetSub('Install Chrome from https://www.google.com/chrome/ for AIS/TIS.');
+          Sleep(4000);
+        end
+        else
+        begin
+          Exec(ChromeSetup, '/silent /install', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+          SetStep('Google Chrome installed.');
+          SetSub('');
+          Sleep(600);
+        end;
+      end
+      else
+      begin
+        SetStep('Google Chrome already installed.');
+        SetSub('');
+        Sleep(300);
+      end;
 
       { Step 4 }
       SetStep('Finalising installation...');

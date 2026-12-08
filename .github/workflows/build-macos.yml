@@ -65,6 +65,10 @@ jobs:
             --name AayDocCapio \
             --add-data "resources:resources" \
             --add-data "assessment_years.json:." \
+            --add-data "automation/gst/model.onnx:automation/gst" \
+            --collect-all ddddocr \
+            --collect-all imageio_ffmpeg \
+            --collect-all onnxruntime \
             --collect-submodules automation \
             --hidden-import vault \
             --hidden-import themes \

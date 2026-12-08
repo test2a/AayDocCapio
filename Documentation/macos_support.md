@@ -34,6 +34,9 @@ app.
 
 > **Requires Google Chrome** for AIS/TIS downloads, same as on Windows.
 > Install from <https://www.google.com/chrome/>. 26AS works without it.
+>
+> ffmpeg is **not** a separate prerequisite: the `imageio-ffmpeg` wheel ships
+> a binary and the ITAT audio captcha uses it when no system ffmpeg is found.
 
 ---
 

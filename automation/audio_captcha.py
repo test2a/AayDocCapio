@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import wave
@@ -50,10 +51,29 @@ def normalize(text: str) -> str:
     return s
 
 
+def _ffmpeg_exe() -> str:
+    """Locate ffmpeg: explicit env, PATH, then the imageio-ffmpeg wheel.
+
+    Windows and macOS installs do not ship a system ffmpeg, so the bundled
+    binary from ``imageio-ffmpeg`` is the normal path there.
+    """
+    explicit = os.environ.get("FFMPEG_BINARY")
+    if explicit and os.path.exists(explicit):
+        return explicit
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return "ffmpeg"
+
+
 def decode_audio(path: str, sr: int = 16000) -> np.ndarray:
     wav = str(Path(path).with_suffix(".wav"))
     subprocess.run(
-        ["ffmpeg", "-y", "-loglevel", "error", "-i", str(path), "-ar", str(sr), "-ac", "1", wav],
+        [_ffmpeg_exe(), "-y", "-loglevel", "error", "-i", str(path), "-ar", str(sr), "-ac", "1", wav],
         check=True,
     )
     with wave.open(wav, "rb") as wf:

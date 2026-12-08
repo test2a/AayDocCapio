@@ -111,7 +111,39 @@ The startup probe writes `startup_diag.log`; a healthy run ends with
 | e-Proceedings workspace and scheduler | Pass (model/automation); UI smoke only |
 | UI dialogs, sorting, Settings scroll, long-table resize | Pass for smoke/resizing guards |
 
-## 5. Known gaps
+## 5. Install and packaging check
+
+Reviewed `requirements.txt`, `scripts/setup.sh`, `scripts/build_win.bat`,
+`scripts/setup_and_build.ps1`, `scripts/installer.iss`, `scripts/installer.wxs`,
+and both build workflows.
+
+Fixed:
+
+- `requirements.txt` gained `imageio-ffmpeg`, and `automation/audio_captcha.py`
+  now finds ffmpeg in this order: `FFMPEG_BINARY`, `PATH`, bundled
+  `imageio-ffmpeg` binary. The ITAT audio captcha therefore works on Windows
+  and macOS without a system ffmpeg.
+- Nuitka flags in `build_win.bat`, `setup_and_build.ps1` and
+  `build-windows.yml` now include `automation/gst/model.onnx`,
+  `ddddocr` data, `imageio_ffmpeg` data and `onnxruntime` data.
+- PyInstaller in `build-macos.yml` now adds the same model and collects the
+  ddddocr, imageio-ffmpeg and onnxruntime data.
+- `installer.iss` installs Playwright browsers as the original user (not the
+  elevated admin) and silently installs Google Chrome for AIS/TIS when absent.
+- `setup.sh` warns when Google Chrome is missing.
+- `setup_and_build.ps1` no longer hardcodes a developer WSL path; it reads
+  `AAYDOC_WSL_SRC` or auto-detects the WSL home.
+
+Still true:
+
+- The `.msi` does not run the post-install browser/Chrome steps. Chromium is
+  installed on first launch if missing; Google Chrome must be installed
+  manually for AIS/TIS on MSI-only installs.
+- `faster-whisper` downloads its speech model on first use, so the first ITAT
+  audio-captcha run needs internet; later runs use the cached model.
+- A live portal run was not part of this pass.
+
+## 6. Known gaps
 
 - No live portal run was performed in this pass; it needs real credentials and
   must never be committed.
@@ -123,7 +155,7 @@ The startup probe writes `startup_diag.log`; a healthy run ends with
   wrapper and one long progress table are covered; other panes are not.
 - `CESTATCasesView` is import-checked only; its interactions are not automated.
 
-## 6. Reproducing
+## 7. Reproducing
 
 ```bash
 cd AayDocCapio

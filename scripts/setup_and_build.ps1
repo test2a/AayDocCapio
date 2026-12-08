@@ -8,8 +8,20 @@
 $SCRIPT_DIR = $PSScriptRoot
 $PROJECT_ROOT_CANDIDATE = Split-Path -Parent $SCRIPT_DIR   # one level up from scripts\
 
-$WSL_SRC  = "\\wsl.localhost\Ubuntu-24.04\home\deepak\projects\AayDocCapio"
+$WSL_SRC  = $env:AAYDOC_WSL_SRC
 $WIN_DEST = "C:\AayDocCapio-build"
+if (-not $WSL_SRC) {
+    try {
+        $wslHome = (& wsl.exe -e sh -c 'printf %s "$HOME"' 2>$null).Trim()
+        if ($wslHome) {
+            $WSL_SRC = "\\wsl.localhost\Ubuntu-24.04" + ($wslHome -replace '/', '\') + "\projects\AayDocCapio"
+        }
+    } catch { }
+}
+if (-not $WSL_SRC) {
+    $WSL_SRC = "\\wsl.localhost\Ubuntu-24.04\home\<user>\projects\AayDocCapio"
+    Write-Host "[Warning] WSL source not configured; set AAYDOC_WSL_SRC or clone directly on Windows."
+}
 
 Write-Host ""
 Write-Host "========================================================"
@@ -150,6 +162,10 @@ if ($LASTEXITCODE -ne 0) {
 $nuitkaVersion = & $PYTHON -m nuitka --version 2>&1 | Select-Object -First 1
 Write-Host "[OK] Dependencies installed. Nuitka: $nuitkaVersion"
 
+Write-Host "  Installing Playwright Chromium (one-time)..."
+& $PYTHON -m playwright install chromium
+if ($LASTEXITCODE -ne 0) { Write-Host "[Warning] Playwright Chromium install failed; app will retry on first launch." }
+
 # ── Step 4: Smoke test ────────────────────────────────────────────
 Write-Host ""
 Write-Host "--------------------------------------------------------"
@@ -187,6 +203,11 @@ if (Test-Path "dist\app.dist")  { Remove-Item -Recurse -Force "dist\app.dist";  
     --include-data-file=assessment_years.json=assessment_years.json `
     --include-data-dir=resources=resources `
     --include-data-dir=Documentation/screenshots=Documentation/screenshots `
+    --include-data-file=automation/gst/model.onnx=automation/gst/model.onnx `
+    --include-package-data=ddddocr `
+    --include-package-data=imageio_ffmpeg `
+    --include-package-data=onnxruntime `
+    --include-package=imageio_ffmpeg `
     --include-package=automation `
     --include-module=vault `
     --enable-plugin=pyqt6 `
