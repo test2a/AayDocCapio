@@ -140,6 +140,8 @@ To force a fresh copy of a document, delete that file from the client folder and
 - **A missing, empty, unsupported or wrongly-headed client import file now shows the normal warning dialog** — the importer always returns (added, updated, errors); its early error paths previously returned only two values and raised ValueError in the caller
 - **Exported Enable Income Tax / GST / TDS flags now match what was saved**, even when that portal's login is blank
 - **Sample data and docs use synthetic values only** — the AIS mockup, the 15CA filing fixture and the developer guide now use Sample-prefixed names and AABCP1234F-style PANs; the identifier guard stores forbidden literals as SHA-256 hashes, reads PAN/TAN values case-insensitively, and rejects absolute home paths
+- **UI resize guard** — a smoke test now covers the Settings hub scroll wrapper and a 25-row progress table at three window sizes
+- **Verification record** — the test counts, fixed defects, flows reviewed and remaining gaps are recorded in `Documentation/fork-catchup-verification.md`
 
 #### GST Returns handles portal blocks and Stop (#51)
 - **A portal access-denied page is reported in plain language** — the run says the GST portal blocked the session and asks you to wait 20-30 minutes instead of failing with a raw page or an endless retry

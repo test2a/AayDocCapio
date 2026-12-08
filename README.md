@@ -24,6 +24,7 @@ See the full [CHANGELOG](CHANGELOG.md) for details.
 - [Windows Build Guide](Documentation/windows_build.md) — Nuitka, Inno Setup, WiX MSI
 - [macOS Support](Documentation/macos_support.md) — setup, what changed, app-bundle build
 - [Development Log](Documentation/DEVELOPMENT_LOG.md) — design decisions & debugging history
+- [Fork catch-up verification](Documentation/fork-catchup-verification.md) — tests, fixes, PII clean-up and known gaps
 - [Changelog](CHANGELOG.md)
 
 ---
@@ -56,7 +57,7 @@ On macOS you can also run `bash scripts/setup.sh` once and then double-click
 | **Provider presets** | **Gmail, Outlook, Office 365, Exchange, Yahoo, iCloud, Custom** |
 | **Rich text composer** | **Font, size, B/I/U, placeholders, CC, BCC** |
 | Managing Clients | Encrypted credentials (AES-256 via Fernet) |
-| Bulk import | Excel / CSV template with Name, PAN, DOB, Password, Email, CC |
+| Bulk import | Excel / CSV template with PAN, GST/TDS logins and per-portal enable flags |
 | Assessment Year management | Toggle years on/off, add custom AY/TY entries |
 | Download history | Last status and folder per client per AY, shown in table |
 | Themes | Light and Dark Navy; extensible via `themes.py` |

@@ -24,6 +24,7 @@ See the full [CHANGELOG](CHANGELOG.md) for details.
 - [Windows Build Guide](Documentation/windows_build.md) — Nuitka, Inno Setup, WiX MSI
 - [macOS Support](Documentation/macos_support.md) — setup, what changed, app-bundle build
 - [Development Log](Documentation/DEVELOPMENT_LOG.md) — design decisions & debugging history
+- [Fork catch-up verification](fork-catchup-verification.md) — tests, fixes, PII clean-up and known gaps
 - [Changelog](CHANGELOG.md)
 
 ---
@@ -53,7 +54,7 @@ On macOS you can also run `bash scripts/setup.sh` once and then double-click
 | Form 26AS | PDF + TXT download for all selected clients |
 | AIS / TIS | Request generation + download once ready |
 | Managing Clients | Encrypted credentials (AES-256 via Fernet) |
-| Bulk import | Excel / CSV template with Name, PAN, DOB, Password |
+| Bulk import | Excel / CSV template with PAN, GST/TDS logins and per-portal enable flags |
 | Assessment Year management | Toggle years on/off, add custom AY/TY entries |
 | Download history | Last status and folder per client per AY, shown in table |
 | Themes | Light and Dark Navy; extensible via `themes.py` |
