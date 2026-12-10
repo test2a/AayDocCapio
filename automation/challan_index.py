@@ -116,7 +116,7 @@ def _payment_type(filename: str) -> str:
     stem = os.path.splitext(filename or "")[0]
     parts = stem.split("-")
     upper = stem.upper()
-    if "-TDS-CHALLAN-" in upper or "-TDS_CHALLAN-" in upper:
+    if _is_tds_name(upper):
         return "TDS/TCS"
     if _is_generated_name(upper):
         # ...-Challan-{AY|TY}_{year}-{payment_type}-{crn}
@@ -125,9 +125,23 @@ def _payment_type(filename: str) -> str:
     return _pretty_slug(parts[-1]) if len(parts) >= 2 else ""
 
 
+def _is_tds_name(upper: str) -> bool:
+    """True when any part of the name says TDS.
+
+    Generated (payable) challans carry a "-TDS-Challan-" segment, but a
+    *downloaded* paid challan is "{TAN}-Challan-{year}-{CIN}-{payment_type}"
+    whose name only mentions TDS in the payment type
+    ("...-26120900081506RBIS-TDS_TCS_Payable_by_Taxpayer_200.pdf"). Matching
+    one exact segment labelled those as Income Tax and the TDS view hid them
+    (B-143), so any "TDS" token — as a whole word or inside an underscored
+    payment type — counts.
+    """
+    return bool(re.search(r"(?:^|[^A-Z0-9])TDS(?:[^A-Z0-9]|$)", upper or ""))
+
+
 def _doc_type(filename: str) -> str:
     upper = (filename or "").upper()
-    if "-TDS-CHALLAN-" in upper or "-TDS_CHALLAN-" in upper:
+    if _is_tds_name(upper):
         return "TDS/TCS"
     return "Income Tax"
 
@@ -159,13 +173,18 @@ def scan_saved_challans(root_dir: str, clients=None) -> list[dict]:
             continue
 
         rel_parts = os.path.relpath(dirpath, root_dir).split(os.sep)
-        client_folder = rel_parts[0] if rel_parts else ""
-        # The client folder is only meaningful when the challan folder sits
-        # below it; a challan folder directly under the root is still shown.
-        if client_folder.casefold() == os.path.basename(dirpath).casefold():
-            client_folder = ""
-
-        year = parse_year(*rel_parts[1:], os.path.basename(dirpath))
+        # The folder being scanned is the last part of its own path — compare
+        # the single path segment, never the whole relative path (B-142: a
+        # client folder "AAMRE12345E-Sample Name" was compared with the
+        # challan folder "Tax Challans (Paid)", so every such file lost its
+        # client and dropped out of the TDS view).
+        challan_folder = rel_parts[-1] if rel_parts else ""
+        client_folder = rel_parts[0] if len(rel_parts) > 1 else ""
+        if len(rel_parts) == 1:
+            # A challan folder directly under the root has no client folder.
+            year = parse_year(os.path.basename(dirpath))
+        else:
+            year = parse_year(*rel_parts[1:-1], challan_folder)
 
         for filename in filenames:
             ext = os.path.splitext(filename)[1].lower()

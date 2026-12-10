@@ -1272,3 +1272,60 @@ Issue: #54. Plan: `PlansofThisProject/F-54_eproc_other_pan_tan.md`.
   143(3) notice + 8 reply attachments + acknowledgement; the model built two
   cases with the reply date and both replies; a second run reported
   "Up to date (3 unchanged)" with no duplicate files.
+
+## B-140 — TDS/TCS challan flows log in with the deductor's own TDS login (2026-12-10)
+
+Issue: #140. Plan: `PlansofThisProject/B-140_tds_challan_login.md`.
+
+- **Root cause** — a TDS-only client keeps its login in `tds_username` /
+  `tds_password` and has no Income Tax password. Download TDS/TCS Challans
+  handed `login_itd` the empty Income Tax password, so the portal's Continue
+  button stayed disabled and the run ended with "Could not reach dashboard
+  after 4 submit attempts."
+- **Credential resolution** — new `vault.portal_login(client, flow)`:
+  `flow="tds"` returns the TDS username/password (falling back to TAN + Income
+  Tax password for records holding only one login); every other flow keeps
+  PAN + Income Tax password exactly as before.
+- **Wiring** — the TDS/TCS challan generation loop and the `tds_challans`
+  batch (both entered from the TDS hub) log in through `portal_login(..., "tds")`.
+- **Fail fast** — `login_itd` raises a clear "no password is stored for this
+  client" error before touching the portal instead of retrying four times.
+- Tests: `test_tds_challan_login.py` (6 cases). 558 tests across `tests/` and
+  the challan/GST-credential suites pass.
+
+## B-142 — View Challans only showed Unpaid challans (2026-12-10)
+
+Issue: #142. Found live right after B-141: 7 paid TDS challans on disk, one row
+in TDS hub → View Challans.
+
+- **Root cause** — `scan_saved_challans` treated a folder as the client folder
+  by comparing the whole parent segment (`"{TAN}-{name}"`) with the challan
+  folder's own name (`"Tax Challans (Paid)"`). They can never match, so for
+  every file inside a "Tax Challans (Paid)" folder no client was resolved, the
+  client label fell back to "Paid", and the TDS view (TAN clients only)
+  dropped it. "Tax Challans (Payable)" only appeared to work because
+  `identify_type("Tax")` passes the TAN shape.
+- **Fix** — the check now compares the folder being scanned with the same
+  path segment; a challan folder directly under the download root still has no
+  client folder, and year parsing uses the segments between the client and
+  challan folders.
+- Tests: `test_challan_viewer.py::test_client_folder_name_with_a_space_still_yields_the_client`
+  (live layout: TAN-named client folder with spaces, Paid + Unpaid, plus a bare
+  root-level challan folder). 564 tests pass.
+
+## B-143 — Paid TDS challans were labelled Income Tax in View Challans (2026-12-10)
+
+Issue: #143. Found while testing B-142 live.
+
+- **Root cause** — `challan_index._doc_type()` recognised a TDS challan only
+  from a generated name's `-TDS-Challan-` segment. A downloaded paid challan is
+  `{TAN}-Challan-{year}-{CIN}-{payment_type}.pdf` and mentions TDS only in the
+  payment type ("…-26120900081506RBIS-TDS_TCS_Payable_by_Taxpayer_200.pdf"), so
+  it fell through to "Income Tax" and TDS hub → View Challans (doc_type ==
+  "TDS/TCS") hid it.
+- **Fix** — `_is_tds_name()` treats any whole-word `TDS` token as TDS; used by
+  both `_doc_type()` and `_payment_type()`, so paid TDS challans now show as
+  "TDS/TCS" in both views.
+- Tests: `test_challan_viewer.py::test_paid_and_generated_tds_names_both_count_as_tds`.
+  565 tests pass. Live check via the real dialog: TDS/TCS view 12 rows,
+  Income Tax view 2, unfiltered 14.

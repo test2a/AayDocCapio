@@ -102,9 +102,54 @@ def test_scan_saved_challans():
         assert "notes.txt" not in names
 
 
+def test_paid_and_generated_tds_names_both_count_as_tds():
+    """B-143 — a downloaded paid challan only mentions TDS in its payment
+    type, so it was labelled Income Tax and hidden from the TDS view."""
+    from automation.challan_index import _doc_type, _payment_type
+    paid = ("ABCD12345E-Challan-2026_27-26120900081506RBIS-"
+            "TDS_TCS_Payable_by_Taxpayer_200.pdf")
+    assert _doc_type(paid) == "TDS/TCS"
+    assert _payment_type(paid) == "TDS/TCS"
+    generated = "ABCD12345E-TDS-Challan-TY_2026_27-26112000125944.pdf"
+    assert _doc_type(generated) == "TDS/TCS"
+    assert _payment_type(generated) == "TDS/TCS"
+    assert _doc_type("ABCD12345E-TDS_CHALLAN-TY_2026_27-1.pdf") == "TDS/TCS"
+    # Income Tax challans stay Income Tax, whatever the section name.
+    assert _doc_type("AABCP1234F-Challan-2026_27-CIN123-Advance_Tax.pdf") == "Income Tax"
+    assert _doc_type(
+        "AABCP1234F-Challan-TY_2026_27-Advance_Tax-26111800010864.pdf") == "Income Tax"
+    assert _doc_type(
+        "AABCP1234F-Challan-2026_27-CIN9-Self_Assessment_(Self).pdf") == "Income Tax"
+
+
 def test_scan_missing_root():
     assert scan_saved_challans("") == []
     assert scan_saved_challans("/definitely/not/a/real/folder") == []
+
+
+def test_client_folder_name_with_a_space_still_yields_the_client():
+    """B-142 — the live TAN layout is "{TAN}-{name}" where the name has
+    spaces ("AAMRE...-Sample Name/TY_2026_27/Tax Challans (Paid)"); Paid files
+    there were dropped from the TDS view because the client could not be
+    resolved. Also covers a challan folder sitting directly under the root."""
+    with tempfile.TemporaryDirectory() as tmp:
+        _touch(os.path.join(
+            tmp, "ABCD12345E-Sample Name", "TY_2026_27", "Tax Challans (Paid)",
+            "ABCD12345E-Challan-2026_27-CIN123-TDS_TCS_Payable_by_Taxpayer_200.pdf"), 1)
+        _touch(os.path.join(
+            tmp, "ABCD12345E-Sample Name", "TY_2026_27", "Tax Challans (Payable)",
+            "ABCD12345E-TDS-Challan-TY_2026_27-222222.pdf"), 2)
+        _touch(os.path.join(tmp, "Challans", "AABCP1234F-Challan-2025_26-CIN9-Self.pdf"), 3)
+
+        rows = scan_saved_challans(tmp, [{"pan": "ABCD12345E", "name": "Sample Name"}])
+        by_status = {r["status"]: r for r in rows if r["client_id"] == "ABCD12345E"}
+        assert set(by_status) == {"Paid", "Unpaid"}
+        assert by_status["Paid"]["client_name"] == "Sample Name"
+        assert by_status["Paid"]["year"] == "TY 2026-27"
+        assert by_status["Paid"]["payment_type"] == "TDS/TCS"
+
+        loose = [r for r in rows if r["client_id"] == "AABCP1234F"]
+        assert len(loose) == 1 and loose[0]["status"] == "Paid"
 
 
 def test_view_dialog_filters_and_actions():

@@ -6514,6 +6514,7 @@ class AayDocCapioApp(QMainWindow):
 
     async def _execute_tds_challan_generation(self, targets, year_label, output_dir):
         from automation.challan_generator_tds import generate_tds_challan
+        from vault import portal_login
 
         def set_status(row_index, text):
             if self._tds_challan_progress_dialog:
@@ -6547,7 +6548,8 @@ class AayDocCapioApp(QMainWindow):
                 set_status(i, "⏳ Logging in to ITD...")
                 page = None
                 try:
-                    page = await login_itd(tan, target.get("password"), self.log, context,
+                    _tds_user, _tds_pwd = portal_login(target, "tds")
+                    page = await login_itd(_tds_user, _tds_pwd, self.log, context,
                                            is_running=lambda: self._tds_challan_running)
                     set_status(i, "⏳ Navigating to e-Pay Tax...")
                     result = await generate_tds_challan(
@@ -8201,7 +8203,9 @@ class AayDocCapioApp(QMainWindow):
             self.log(f"[Victory] Auto-converted {converted} 26AS TXT file(s) to Excel + HTML.")
 
     async def _execute_batch(self, targets, year_specs, root_dir, selected_docs):
+        from vault import portal_login
         selected_docs = set(selected_docs)
+        _tds_only_run = selected_docs == {"tds_challans"}
         years_desc = ", ".join(s["ay_label"] for s in year_specs)
         self.log(f"[System] Batch: {len(targets)} client(s) | Year(s): {years_desc} | Docs: {', '.join(sorted(selected_docs))}")
         self._ais_results = {}
@@ -8291,7 +8295,13 @@ class AayDocCapioApp(QMainWindow):
                     # ── Login ────────────────────────────────────────────────────
                     for _spec in year_specs:
                         set_status(pan, _spec["ay_label"], "⏳ Logging in to ITD...")
-                    page = await login_itd(pan, target.get("password"), self.log, context,
+                    if _tds_only_run:
+                        # Deductor TDS/TCS challans use the client's own TDS
+                        # login, not the Income Tax password (B-140).
+                        _login_user, _login_pwd = portal_login(target, "tds")
+                    else:
+                        _login_user, _login_pwd = portal_login(target)
+                    page = await login_itd(_login_user, _login_pwd, self.log, context,
                                            is_running=lambda: self.is_running and not self._skip_current)
                     for _spec in year_specs:
                         set_status(pan, _spec["ay_label"], "⏳ Logged in to ITD")

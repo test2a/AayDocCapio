@@ -29,6 +29,24 @@ def identify_type(value: str) -> str:
         return "TAN"
     return ""
 
+def portal_login(client: dict, flow: str = "income_tax") -> tuple:
+    """Return ``(user_id, password)`` to log in to a portal for ``flow``.
+
+    The ITD e-Filing login a client uses differs per flow. Income Tax flows
+    always use the client's PAN and Income Tax password. A deductor's TDS/TCS
+    challan work uses the dedicated TDS login (``tds_username`` /
+    ``tds_password``, B-140) — a TDS-only client has no Income Tax password at
+    all, so reading ``password`` there typed an empty password and the portal
+    never submitted. Falls back to TAN + Income Tax password when a record
+    holds only that one login (a taxpayer that files its TDS from the same
+    account).
+    """
+    if flow == "tds":
+        user_id = (client.get("tds_username") or client.get("pan") or "").strip()
+        password = client.get("tds_password") or client.get("password") or ""
+        return user_id, password
+    return (client.get("pan") or "").strip(), client.get("password") or ""
+
 def credential_sources(client: dict) -> list:
     """Which portal flows this client belongs to: "Income Tax", "TDS", "GST".
 

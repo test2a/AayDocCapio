@@ -83,6 +83,46 @@ async def _first_visible(locator, timeout_ms: int = 10000):
     return None
 
 
+async def _dismiss_open_menu(page: Page, step=None) -> bool:
+    """Clear whatever is open on the Payment History page: the row ⋮ menu,
+    the paginator's page-size menu, or the backdrop they leave behind.
+
+    Confirmed live (B-141): each row's actions menu is a FloatLabel mat-menu
+    portaled into a transparent ``cdk-overlay-backdrop``. When a menu item's
+    click fails, that backdrop stays on screen and ``intercepts pointer
+    events`` for every following click — the next-page button, so the scan
+    ended after one page and later challans were never looked at.
+
+    Escape closes the menu; some CDK backdrops ignore Escape, so a click on a
+    neutral page area (top-left, above the table) is the fallback. Clicks are
+    force-based: the backdrop accepting the click is exactly what lets the
+    browser continue. Returns True once no backdrop is left."""
+    try:
+        await page.keyboard.press("Escape")
+        await page.wait_for_timeout(200)
+    except Exception:
+        pass
+
+    for _ in range(3):
+        try:
+            backdrop = page.locator(".cdk-overlay-backdrop")
+            if await backdrop.count() == 0:
+                return True
+            await backdrop.first.click(force=True, timeout=3000,
+                                       position={"x": 2, "y": 2})
+        except Exception:
+            pass
+        try:
+            await page.wait_for_timeout(250)
+        except Exception:
+            return False
+
+    try:
+        return await page.locator(".cdk-overlay-backdrop").count() == 0
+    except Exception:
+        return False
+
+
 async def _click_visible_exact_text(page: Page, tag: str, text: str, log_callback, prefix: str,
                                      timeout_ms: int = 20000, prefer_last: bool = False) -> None:
     """Confirmed live (twice): this portal keeps several hidden
@@ -448,14 +488,29 @@ async def _download_challans_for_year(
                     continue
 
                 try:
+                    try:
+                        await _dismiss_open_menu(payment_history_page, step)
+                    except Exception:
+                        pass
                     actions_btn = row.locator('[col-id="0"] .mat-mdc-menu-trigger').first
-                    await actions_btn.click()
+                    # force: a slow fade-in of the row must not cost 30 s here —
+                    # the menu item below still gets its own visible-wait.
+                    await actions_btn.click(force=True)
                     await asyncio.sleep(0.3)
                     # UNCONFIRMED exact text: the ⋮ menu's items (Download/
                     # Copy/View Details) render into a portaled CDK overlay
                     # only once opened — not present in a static HTML
                     # capture taken with the menu closed.
-                    download_item = payment_history_page.locator("//*[normalize-space(.)='Download']").first
+                    download_item = payment_history_page.locator(
+                        "//*[normalize-space(.)='Download']").first
+                    try:
+                        await download_item.wait_for(state="visible", timeout=5000)
+                    except Exception:
+                        if await payment_history_page.locator(
+                                "//*[normalize-space(.)='Unable to download']").count():
+                            raise RuntimeError(
+                                "portal shows 'Unable to download' for this challan")
+                        raise
                     async with payment_history_page.expect_download() as download_info:
                         await download_item.click()
                     await (await download_info.value).save_as(output_path)
@@ -468,9 +523,17 @@ async def _download_challans_for_year(
                 except Exception as e:
                     step(f"[Warning] Challan download failed for row {i} (CIN {cin}): {e}")
                     warnings.append(f"Challan {cin} download failed: {e}")
+                finally:
+                    # Whatever happened, the menu (or its backdrop) is cleared
+                    # so the next row and the next-page click proceed.
+                    try:
+                        await _dismiss_open_menu(payment_history_page, step)
+                    except Exception:
+                        pass
 
             try:
                 if await _pager_next_enabled(next_page_btn, step):
+                    await _dismiss_open_menu(payment_history_page, step)
                     await next_page_btn.click()
                     await asyncio.sleep(1)
                 else:

@@ -72,6 +72,16 @@ async def login_itd(user_id: str, password: str, log_callback, context: BrowserC
 
 async def _do_login(page, user_id, uid_masked, password, log_callback, is_running=None):
 
+    # An empty password leaves the portal's Continue button disabled, so every
+    # submit attempt fails and the user only sees "Could not reach dashboard"
+    # — report the real cause straight away (B-140: TDS-only clients whose
+    # Income Tax password was read by mistake), before touching the portal.
+    if not (password or "").strip():
+        raise RuntimeError(
+            "AUTHENTICATION FAILED: no password is stored for this client. "
+            "Open Client Master → Edit Client and enter the portal password "
+            "for the flow you are running (Income Tax, TDS or GST).")
+
     _ITD_LOGIN = "https://eportal.incometax.gov.in/iec/foservices/#/login"
     for _nav_attempt in range(1, 4):
         try:
@@ -113,6 +123,16 @@ async def _do_login(page, user_id, uid_masked, password, log_callback, is_runnin
         raise
     except Exception:
         pass  # page.inner_text failed (e.g. blank page) — proceed normally
+
+    # An empty password leaves the portal's Continue button disabled, so every
+    # submit attempt fails and the user only sees "Could not reach dashboard"
+    # — report the real cause straight away (B-140: TDS-only clients whose
+    # Income Tax password was read by mistake).
+    if not (password or "").strip():
+        raise RuntimeError(
+            "AUTHENTICATION FAILED: no password is stored for this client. "
+            "Open Client Master → Edit Client and enter the portal password "
+            "for the flow you are running (Income Tax, TDS or GST).")
 
     # ── Step 1: Fill PAN ─────────────────────────────────────────────────────
     log_callback(f"[Auth] Entering User ID: {uid_masked}")
