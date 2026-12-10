@@ -4,6 +4,12 @@ All notable changes to AayDocCapio are documented here.
 
 ## [Unreleased]
 
+### Bug Fixes
+
+- **TDS/TCS challan runs now log in with the deductor's own TDS login** (B-140, #140) — a TDS-only client has no Income Tax password, so the earlier login typed a blank password and stopped after four attempts; a client with no stored password now says so straight away
+- **Challan download no longer stops after the first page** (B-141, #141) — a row's menu that stayed open used to block the next-page button and end the scan
+- **View Challans lists every saved challan** (B-142, B-143, #142, #143) — files in the `Tax Challans (Paid)` folder lost their client, and paid TDS challans were filed under Income Tax, so the TDS view showed only one row
+
 ### New Features
 
 #### Run the scheduled notice download from the Litigation dashboard (F-139, #139)
