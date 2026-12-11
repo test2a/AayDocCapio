@@ -78,6 +78,46 @@ def _bench_label(value) -> str:
     return raw
 
 
+# What each refused search input means, in the words a user can act on.
+_BAD_INPUT_TEXT = {
+    "bench": "The bench saved for this case is not one the CESTAT portal "
+             "accepts. Edit the case and pick the bench again.",
+    "search_by": "This case's search type (Diary No / Case No) is not one the "
+                 "CESTAT portal accepts. Edit the case and pick it again.",
+    "number": "The case/diary number must be 1 to 6 digits. Edit the case and "
+              "correct the number.",
+    "year": "The year must be four digits. Edit the case and correct the year.",
+    "case_type": "The case type saved for this case is not one the CESTAT "
+                 "portal accepts (Customs, Excise, Service Tax, Anti-dumping "
+                 "or Central Sale Tax). Edit the case and pick a case type again.",
+}
+_FAILURE_TEXT = {
+    "captcha_failed": "The CESTAT portal kept refusing the security code. "
+                      "Please fetch again in a few minutes.",
+    "portal_error": "The CESTAT portal did not answer as expected. Please "
+                    "fetch again later.",
+    "detail_missing": "A matching case was found but its detail page could not "
+                      "be read. Please fetch again later.",
+}
+
+
+def _failure_message(res) -> str:
+    """One plain-English sentence for a failed fetch."""
+    reason = str(res.get("reason") or "").strip()
+    if reason == "bad_input":
+        fields = [f for f in (res.get("fields") or []) if f in _BAD_INPUT_TEXT]
+        if fields:
+            return " ".join(_BAD_INPUT_TEXT[f] for f in fields)
+        return ("Some details of this case are not what the CESTAT portal "
+                "expects. Edit the case and check the bench, number and year.")
+    if reason in _FAILURE_TEXT:
+        return _FAILURE_TEXT[reason]
+    if reason.startswith("unavailable:"):
+        return ("The CESTAT fetch module is not available in this build. "
+                "Please reinstall the app.")
+    return f"The fetch did not complete ({reason}). Please try again."
+
+
 class _FetchWorker(QObject):
     finished = pyqtSignal(dict)
     log = pyqtSignal(str)
@@ -170,9 +210,15 @@ class CESTATCaseDialog(QDialog):
         self.case_type.setEnabled(self.search_by.currentData() == "cno")
 
     def _load(self, case):
-        self._select(self.bench, str(case.get("bench") or "").lower())
-        self._select(self.search_by, str(case.get("search_by") or "dno"))
-        self._select(self.case_type, str(case.get("case_type") or "1"))
+        # A damaged record (an earlier fetch wrote the portal's bench name or
+        # case-type text into a search field) opens on the values it was added
+        # with, so a save repairs it.
+        from automation.eproc_scheduler import cestat_search_params
+        search = cestat_search_params(
+            case, str(case.get("number") or ""), str(case.get("year") or ""))
+        self._select(self.bench, str(search.get("bench") or "").lower())
+        self._select(self.search_by, str(search.get("search_by") or "dno"))
+        self._select(self.case_type, str(search.get("case_type") or "1"))
         self._sync_case_type()
         self.number.setText(str(case.get("number")
                                 or case.get("diary_no") or ""))
@@ -184,6 +230,9 @@ class CESTATCaseDialog(QDialog):
         year = self.year.text().strip()
         if not number.isdigit():
             QMessageBox.warning(self, "CESTAT", "Number must be numeric.")
+            return
+        if len(number) > 6:
+            QMessageBox.warning(self, "CESTAT", "Number must be 1 to 6 digits.")
             return
         if len(year) != 4 or not year.isdigit():
             QMessageBox.warning(self, "CESTAT", "Year must be 4 digits.")
@@ -197,8 +246,10 @@ class CESTATCaseDialog(QDialog):
             "bench_label": self.bench.currentText(),
             "search_by": search_by,
             "search_by_label": self.search_by.currentText(),
-            "case_type": self.case_type.currentData() if search_by == "cno" else "",
-            "case_type_label": self.case_type.currentText() if search_by == "cno" else "",
+            # Kept even for a Diary No search: Auto-Fetch can later switch the
+            # case to Case No, and a blank value would then need editing again.
+            "case_type": self.case_type.currentData(),
+            "case_type_label": self.case_type.currentText(),
             "number": self.number.text().strip(),
             "year": self.year.text().strip(),
             "client_name": self.client_name.text().strip(),
@@ -375,6 +426,7 @@ class CESTATCasesView(QWidget):
             "year": v["year"],
             "client_name": v["client_name"],
             "diary_no": "", "case_no": "",
+            "case_type_text": "",
             "name": "", "respondent": "",
             "bench_type": "", "court": "",
             "case_status": "Not fetched",
@@ -419,16 +471,23 @@ class CESTATCasesView(QWidget):
         if self._worker_thread and self._worker_thread.is_alive():
             QMessageBox.information(self, "CESTAT", "A fetch is already running.")
             return
-        params = dict(
-            bench=case.get("bench") or "",
-            search_by=case.get("search_by") or "dno",
-            number=case.get("number") or "",
-            year=case.get("year") or "",
+        # A saved result from an earlier fetch may have put the portal's printed
+        # bench name or case type into a field the next search submits;
+        # cestat_search_params falls back to the values the case was added with.
+        from automation.eproc_scheduler import cestat_search_params
+        try:
+            params = cestat_search_params(
+                case, str(case.get("number") or ""), str(case.get("year") or ""))
+        except Exception:
+            params = dict(bench=case.get("bench") or "",
+                          search_by=case.get("search_by") or "dno",
+                          number=case.get("number") or "",
+                          year=case.get("year") or "",
+                          case_type=case.get("case_type") or None)
+        params.update(
             # Same polite attempt cap and pacing as the ITAT / GSTAT tabs.
             max_attempts=6, pace_ms=3500, wall_limit_s=240, headless=True,
         )
-        if params["search_by"] == "cno":
-            params["case_type"] = case.get("case_type") or None
         self.status_lbl.setText(f"Fetching {case.get('number') or ''}...")
         self.btn_fetch.setEnabled(False)
         self._worker = _FetchWorker(params)
@@ -440,8 +499,9 @@ class CESTATCasesView(QWidget):
     def _on_fetch_done(self, case_id, res):
         self.btn_fetch.setEnabled(True)
         if not res.get("ok"):
-            self.status_lbl.setText(f"Fetch failed: {res.get('reason')}")
-            QMessageBox.warning(self, "CESTAT fetch failed", str(res.get("reason")))
+            message = _failure_message(res)
+            self.status_lbl.setText(message)
+            QMessageBox.warning(self, "CESTAT fetch failed", message)
             return
         rows = res.get("rows") or []
         if not rows:
@@ -459,8 +519,9 @@ class CESTATCasesView(QWidget):
             name=name,
             respondent=str(row.get("respondent") or "").strip(),
             case_status=str(row.get("case_status") or row.get("status") or "").strip(),
-            bench=str(row.get("bench") or "").strip(),
             bench_type=str(row.get("bench_type") or "").strip(),
+            case_type_text=str(row.get("case_type_text")
+                               or row.get("case_type_label") or "").strip(),
             court=str(row.get("court") or "").strip(),
             next_hearing=nh,
             diary_no=str(row.get("diary_no") or "").strip(),

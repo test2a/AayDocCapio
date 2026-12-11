@@ -1329,3 +1329,34 @@ Issue: #143. Found while testing B-142 live.
 - Tests: `test_challan_viewer.py::test_paid_and_generated_tds_names_both_count_as_tds`.
   565 tests pass. Live check via the real dialog: TDS/TCS view 12 rows,
   Income Tax view 2, unfiltered 14.
+
+## B-144 — CESTAT: a second fetch failed with "bad input" (2026-12-10)
+
+Issue: #144. Reported on a Case-No matter (bench + case type + number + year):
+the first fetch worked, every later fetch said `bad_input`.
+
+- **Root cause** — a successful fetch saved the detail page's own fields back
+  over the record, and two of them are the next search's inputs. The portal's
+  printed bench name ("SINGLE MEMBER SM1") went into `bench` (the bench city)
+  and its case-type text ("SERVICE TAX") into `case_type` (the form value
+  1-5). The next fetch submitted those texts to a form that only takes its own
+  choices, and refused its own saved input. Diary-No searches never send a case
+  type, so only Case-No matters broke.
+- **Fix** — the detail row now carries `case_type_text` instead of a
+  `case_type` key, and both the tab and `apply_litigation_fetch` save the
+  printed type and bench name to display-only fields, leaving `bench` and
+  `case_type` alone. A new `cestat_search_params()` (shared by the scheduled
+  refresh and the tab, and by the edit dialog when it loads a case) repairs a
+  record already damaged by an earlier fetch, falling back to the `bench_label`
+  / `case_type_label` it was added with, and sends an empty value rather than a
+  stale one when neither is usable. `bad_input` now names the offending field
+  (`field` / `fields`), and the tab shows it in plain English instead of the
+  code.
+- Notes: the stored values are judged by value or label (`_form_option`), so
+  the portal's "SERVICE TAX" — the form's "Service Tax" in capitals — is still
+  accepted, while a bench name and a fragment like "Tax" are refused.
+- Tests: `test_cestat_case_status.py` (bad input names its field, valid input
+  passes the guard) and new `tests/test_cestat_fetch_params.py` (the detail row
+  keeps the search value apart, saving never overwrites it, two fetches in a
+  row stay usable, a damaged record is repaired for both paths, and the failure
+  message is plain English). 520 tests pass.

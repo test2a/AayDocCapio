@@ -46,10 +46,58 @@ def _cestat_bench_valid(value: str) -> bool:
     if not text:
         return False
     try:
-        from automation.cestat_case_status import BENCH_OPTIONS, _match_option
+        from automation.cestat_case_status import BENCH_OPTIONS, _form_option
     except Exception:
         return bool(text)          # cannot validate: keep what we have
-    return bool(_match_option(BENCH_OPTIONS, text))
+    return bool(_form_option(BENCH_OPTIONS, text))
+
+
+def _cestat_option_valid(options_name: str, value) -> bool:
+    """True when ``value`` is a form value from the named CESTAT option list."""
+    text = str(value or "").strip()
+    if not text:
+        return False
+    try:
+        from automation import cestat_case_status as mod
+        return bool(mod._form_option(getattr(mod, options_name), text))
+    except Exception:
+        return True             # cannot validate: keep what we have
+
+
+def cestat_search_params(row: dict, number: str, year: str) -> dict:
+    """Search inputs for one saved CESTAT case, repaired if an earlier fetch damaged them.
+
+    ``bench`` must be a bench city and ``case_type`` (Case No searches only) a
+    form value ``1``-``5``. An earlier fetch used to write the portal's printed
+    bench name and case type over those fields, which made every later run
+    fail as ``bad_input``. The city and type the case was added with are kept
+    in ``bench_label`` / ``case_type_label``, so a damaged value falls back to
+    them; when neither is usable the field is left empty for the fetcher to
+    refuse rather than sending a stale value.
+    """
+    search_by = str(row.get("search_by") or "dno").strip().lower()
+
+    bench = str(row.get("bench") or "").strip()
+    if not _cestat_bench_valid(bench):
+        bench = str(row.get("bench_label") or "").strip()
+    if not _cestat_bench_valid(bench):
+        bench = ""             # neither is a city: refuse, do not guess
+
+    case_type = None
+    if search_by == "cno":
+        case_type = row.get("case_type")
+        if not _cestat_option_valid("CASE_TYPE_OPTIONS", case_type):
+            case_type = row.get("case_type_label") or None
+        if not _cestat_option_valid("CASE_TYPE_OPTIONS", case_type):
+            case_type = None   # neither is a form value: refuse, do not guess
+
+    return {
+        "bench": bench,
+        "search_by": search_by,
+        "number": number,
+        "year": year,
+        "case_type": case_type,
+    }
 
 
 def _as_bool(value: Any, default: bool) -> bool:
@@ -562,23 +610,18 @@ def litigation_cases(store, cfg: dict | None) -> list[dict]:
             if not number or not year:
                 continue
             search_by = row.get("search_by") or "dno"
-            # `bench` must be a bench city for the search form. An earlier
-            # fetch could write the portal's bench NAME (e.g. "SINGLE MEMBER
-            # SM1") into it and wipe the city, so fall back to bench_label,
-            # which keeps the city the case was searched with.
-            bench = str(row.get("bench") or "").strip()
-            if not _cestat_bench_valid(bench):
-                bench = str(row.get("bench_label") or "").strip() or bench
+            # `bench` must be a bench city and `case_type` a form value; an
+            # earlier fetch could have written the portal's bench NAME
+            # ("SINGLE MEMBER SM1") or case-type text ("SERVICE TAX") there.
+            # cestat_search_params falls back to the labels the case was added
+            # with, so a damaged record keeps refreshing.
+            params = cestat_search_params(row, number, year)
             out.append({
                 "module": "cestat",
                 "id": str(row["id"]),
                 "label": str(row.get("case_no") or number),
                 "params": {
-                    "bench": bench,
-                    "search_by": search_by,
-                    "number": number,
-                    "year": year,
-                    "case_type": row.get("case_type") if search_by == "cno" else None,
+                    **params,
                     "max_attempts": 6,
                     "pace_ms": 3500,
                     "wall_limit_s": 240,
@@ -639,8 +682,12 @@ def apply_litigation_fetch(store, module: str, case_id: str, result: dict) -> bo
                 # Never write the portal's bench NAME into "bench": that field
                 # holds the bench city the next search must submit. Writing the
                 # name there wiped the city and made every later run fail as
-                # "bad_input". The name belongs to the bench type.
+                # "bad_input".
                 "bench_type": str(row.get("bench_type") or row.get("bench") or "").strip(),
+                # The portal's case-type text is display only; "case_type" is
+                # the search value (1-5) and is never overwritten by a fetch.
+                "case_type_text": str(row.get("case_type_text")
+                                      or row.get("case_type_label") or "").strip(),
                 "case_status": status,
                 "diary_no": str(row.get("diary_no") or "").strip(),
                 "case_no": str(row.get("case_no") or "").strip(),
