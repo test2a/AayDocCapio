@@ -80,6 +80,15 @@ CASE_TYPE_OPTIONS = [
 # Party-name and O-I-A/O-I-O searches return a paged list; out of scope (F-59).
 _SUPPORTED_SEARCH = ("dno", "cno")
 
+# Plain-English names for the search inputs, used when a bad value is refused.
+_FIELD_LABELS = {
+    "bench": "bench",
+    "search_by": "search by",
+    "number": "number",
+    "year": "year",
+    "case_type": "case type",
+}
+
 _CAPTCHA_RE = re.compile(r"^[A-Za-z0-9]{4}$")
 # A number cell that is empty apart from dashes/dots reads as blank.
 _BLANK_RE = re.compile(r"^[\s\-.$]*$")
@@ -115,6 +124,25 @@ def _match_option(options: list[tuple[str, str]], value) -> str:
             return val
     for label, val in options:
         if norm and norm in re.sub(r"[^a-z0-9]", "", label.lower()):
+            return val
+    return ""
+
+
+def _form_option(options: list[tuple[str, str]], value) -> str:
+    """The form value for a *stored* value: its value or its label, nothing looser.
+
+    The portal prints its own words for a case type ("SERVICE TAX"), and
+    :func:`_match_option` also accepts a fragment so a label being typed still
+    resolves. A stored value must be judged the way the form judges it: only
+    the value or the label itself count, so a printed name that merely
+    contains a label is not silently turned into a different choice.
+    """
+    v = str(value or "").strip()
+    if not v:
+        return ""
+    norm = re.sub(r"[^a-z0-9]", "", v.lower())
+    for label, val in options:
+        if val == v or re.sub(r"[^a-z0-9]", "", label.lower()) == norm:
             return val
     return ""
 
@@ -425,7 +453,10 @@ def _parse_detail_html(html_text: str) -> dict:
         "diary_no": diary_no,
         "case_no": case["case_no"],
         "case_year": case["year"],
-        "case_type_label": case["type"],
+        # The portal prints the case type as text ("SERVICE TAX"). It is kept
+        # apart from the search value (1-5) so a saved result never becomes the
+        # input of the next search.
+        "case_type_text": case["type"],
         "case_status": status,
         "bench_type": bench_type,
         "bench": bench,
@@ -707,6 +738,30 @@ async def _open_detail(page, index: int,
     return html, url
 
 
+def _bad_input_fields(bench, search_by, number, year, case_type) -> list[str]:
+    """Names of the search inputs the portal form would refuse (empty when all fit).
+
+    The bench must be one of the form's cities, the search key a supported one,
+    the number digits within the form's ``maxlength`` and the year four digits.
+    A case type is required -- and must be a form value -- only for a Case No
+    search. Returning the names lets the caller say which field is wrong.
+    """
+    bad: list[str] = []
+    if not _form_option(BENCH_OPTIONS, bench):
+        bad.append("bench")
+    search_value = _match_option(SEARCH_OPTIONS, search_by)
+    if search_value not in _SUPPORTED_SEARCH:
+        bad.append("search_by")
+    digits = re.sub(r"\D", "", str(number or ""))
+    if not digits or len(digits) > _MAX_NUMBER:
+        bad.append("number")
+    if len(re.sub(r"\D", "", str(year or ""))) != 4:
+        bad.append("year")
+    if search_value == "cno" and not _form_option(CASE_TYPE_OPTIONS, case_type):
+        bad.append("case_type")
+    return bad
+
+
 async def fetch_cestat_case_status(*, bench, search_by, number, year, case_type=None,
                                    max_attempts: int = 6, pace_ms: int = 3500,
                                    wall_limit_s: int = 240, headless: bool = True,
@@ -721,9 +776,12 @@ async def fetch_cestat_case_status(*, bench, search_by, number, year, case_type=
 
     Returns ``{"ok", "reason", "rows", "dialogs"}``. ``reason`` is ``result``
     or ``no_record`` (ok), else ``bad_input``, ``captcha_failed``,
-    ``portal_error`` or ``detail_missing``. Each row is the detail-page shape
-    (see :func:`_parse_detail_html`) with ``details_url`` filled in. The
-    function never raises.
+    ``portal_error`` or ``detail_missing``. A ``bad_input`` result also names
+    the offending inputs in ``field`` (one of ``bench``, ``search_by``,
+    ``number``, ``year``, ``case_type``) and in ``fields`` (all of them), so the
+    caller can say what to fix. Each row is the detail-page shape (see
+    :func:`_parse_detail_html`) with ``details_url`` filled in. The function
+    never raises.
 
     The captcha attempt budget is ``max_attempts`` (<= 6), paced by ``pace_ms``
     (>= 3000), under a wall-clock guard of ``wall_limit_s``. The portal accepts
@@ -742,19 +800,22 @@ async def fetch_cestat_case_status(*, bench, search_by, number, year, case_type=
             out.update(extra)
         return out
 
+    bad = _bad_input_fields(bench, search_by, number, year, case_type)
+    if bad:
+        log(f"[CESTAT] bad input ({', '.join(bad)}): bench={bench!r} "
+            f"search_by={search_by!r} number={number!r} year={year!r} "
+            f"case_type={case_type!r}")
+        return result(False, "bad_input", extra={"field": bad[0], "fields": bad})
+
+    # The values the form is driven with, resolved the same way the guard
+    # checked them, so the drift check below compares like with like.
     bench_value = _match_option(BENCH_OPTIONS, bench)
     search_value = _match_option(SEARCH_OPTIONS, search_by)
     digits = re.sub(r"\D", "", str(number or ""))
     year_value = re.sub(r"\D", "", str(year or ""))
     type_value = ""
     if search_value == "cno":
-        type_value = _match_option(CASE_TYPE_OPTIONS, case_type)
-    if (not bench_value or search_value not in _SUPPORTED_SEARCH or not digits
-            or len(digits) > _MAX_NUMBER or len(year_value) != 4
-            or (search_value == "cno" and not type_value)):
-        log(f"[CESTAT] bad input: bench={bench!r} search_by={search_by!r} "
-            f"number={number!r} year={year!r} case_type={case_type!r}")
-        return result(False, "bad_input")
+        type_value = _form_option(CASE_TYPE_OPTIONS, case_type)
 
     max_attempts = max(1, min(int(max_attempts or 1), 6))
     pace_ms = max(int(pace_ms or 0), 3000)

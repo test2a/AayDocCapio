@@ -143,7 +143,9 @@ def test_detail_page_parses_every_field():
     assert row["diary_no"] == "12345"
     assert row["case_no"] == "SERVICE TAX/0004321/2021"
     assert row["case_year"] == "2021"
-    assert row["case_type_label"] == "SERVICE TAX"
+    # The portal's printed type is display text, never the search value (1-5).
+    assert row["case_type_text"] == "SERVICE TAX"
+    assert "case_type" not in row
     assert row["case_status"] == "Pending"
     assert row["bench_type"] == "DIVISION BENCH"
     # The stage block's Bench is blank; the latest sitting's bench stands in.
@@ -158,7 +160,7 @@ def test_detail_page_parses_every_field():
     assert set(row) == {
         "name", "respondent", "petitioner", "petitioner_advocate",
         "respondent_advocate", "diary_no", "case_no", "case_year",
-        "case_type_label", "case_status", "bench_type", "bench", "court", "filed_on",
+        "case_type_text", "case_status", "bench_type", "bench", "court", "filed_on",
         "impugned_type", "impugned_no", "impugned_date", "next_hearing",
         "proceedings", "details_url",
     }
@@ -264,22 +266,60 @@ def _fetch(**kwargs):
     return asyncio.run(fetch_cestat_case_status(**kwargs))
 
 
-def test_bad_or_blank_input_fails_without_network():
+def test_bad_or_blank_input_fails_without_network(monkeypatch):
+    # The guard must refuse before Playwright is even opened.
+    from automation import cestat_case_status as mod
+
+    def no_browser():
+        raise AssertionError("input was not refused before the browser started")
+
+    monkeypatch.setattr(mod, "async_playwright", no_browser)
     base = dict(bench="delhi", search_by="dno", number="12345", year="2021")
     cases = [
-        dict(base, bench=""),
-        dict(base, bench="Atlantis"),
-        dict(base, search_by="pno"),
-        dict(base, number=""),
-        dict(base, number="1234567"),
-        dict(base, year="24"),
-        dict(base, search_by="cno"),
-        dict(base, search_by="cno", case_type="Atlantis"),
+        (dict(base, bench=""), "bench"),
+        (dict(base, bench="Atlantis"), "bench"),
+        # A bench NAME saved by an earlier fetch is not a bench city.
+        (dict(base, bench="SINGLE MEMBER SM1"), "bench"),
+        (dict(base, search_by="pno"), "search_by"),
+        (dict(base, number=""), "number"),
+        (dict(base, number="1234567"), "number"),
+        (dict(base, year="24"), "year"),
+        (dict(base, search_by="cno"), "case_type"),
+        (dict(base, search_by="cno", case_type="Atlantis"), "case_type"),
+        # Anything that is not one of the form's five choices is refused; the
+        # portal's printed "SERVICE TAX" is the form's "Service Tax" choice and
+        # is accepted (the row keeps it apart from the search value).
+        (dict(base, search_by="cno", case_type="SOMETHING ELSE"), "case_type"),
     ]
-    for kwargs in cases:
+    for kwargs, field in cases:
         out = _fetch(**kwargs)
-        assert out == {"ok": False, "reason": "bad_input", "rows": [],
-                       "dialogs": []}, kwargs
+        assert out["ok"] is False and out["reason"] == "bad_input", kwargs
+        assert out["rows"] == [] and out["dialogs"] == [], kwargs
+        # The refusal names what to fix, so the tab can say it in plain words.
+        assert out["field"] == field, kwargs
+        assert field in out["fields"], kwargs
+
+
+def test_valid_input_passes_the_guard(monkeypatch):
+    """The guard must accept every value the add dialog can save."""
+    from automation import cestat_case_status as mod
+
+    calls = []
+
+    class _StopPlaywright:
+        async def __aenter__(self):
+            calls.append(True)
+            raise RuntimeError("stop before a browser starts")
+
+        async def __aexit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(mod, "async_playwright", lambda: _StopPlaywright())
+    # A Case-No search saved by the dialog, given as a label.
+    out = _fetch(bench="kolkata", search_by="cno",
+                 number="77756", year="2025", case_type="Service Tax")
+    assert out["reason"] == "portal_error"
+    assert calls == [True], "the guard let valid input through to the search"
 
 
 def test_fetcher_searches_with_the_portals_own_button_and_reads_a_fresh_captcha():

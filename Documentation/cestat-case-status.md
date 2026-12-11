@@ -48,6 +48,26 @@ detail page prints it zero-padded (for example a five-digit case number `00432`
 is shown as `0000432`), and the fetcher normalises it so the saved record
 matches what the portal shows.
 
+## What a fetch does and does not change
+
+A fetch fills in the case from the portal: parties, status, bench name, dates,
+hearing history and next hearing. It never rewrites the two things the search
+needs — **the bench city and the case type** — because the next fetch would
+then be sending the portal's own words back to a form that only takes its own
+fixed choices. The portal's printed bench name is kept separately as the bench
+type, and its printed case type as display text.
+
+This matters for a second fetch: a case that fetched once must fetch again
+without being edited. Cases saved before this was fixed may have the portal's
+bench name or case type text stored in those fields; opening the case repairs
+them from the bench and case type it was added with, and the scheduled refresh
+falls back to the same values on its own.
+
+If a case still cannot be searched, the failure message names the field in
+plain words (for example "The case type saved for this case is not one the
+CESTAT portal accepts … Edit the case and pick a case type again") instead of
+a bare `bad_input` code.
+
 ## Benches
 
 CESTAT benches are a fixed, short list, so the tab bundles them instead of
