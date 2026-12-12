@@ -99,7 +99,7 @@ def test_normalise_and_identity_set():
     assert identities.present is True
     assert has_client(identities, PAN.lower()) is True
     assert has_client(identities, PAN) is True
-    assert has_client(identities, "AABCP1234Z") is False
+    assert has_client(identities, "AABCP1239H") is False
     assert has_client(identities, "") is False
 
 
