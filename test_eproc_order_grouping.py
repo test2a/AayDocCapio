@@ -43,6 +43,10 @@ def _make_tree(tmp_path, notices):
     return tmp_path
 
 
+# B-145: a folder's documents show only while its client is in the vault.
+CLIENTS = [{"pan": "AABCP1234F", "name": "Sample Client"}]
+
+
 def _orders(cases):
     return [doc for case in cases for doc in case.docs if doc.kind == "order"]
 
@@ -54,7 +58,7 @@ def test_order_with_multiple_files_is_one_document(tmp_path):
          "responded": True, "section": "143(2)", "viewed_by_ao": "",
          "is_order": False, "files": [], "response_files": []},
     ])
-    cases = build_cases(str(root), [])
+    cases = build_cases(str(root), CLIENTS)
     orders = _orders(cases)
     assert len(orders) == 1
     assert len(orders[0].files) == 3
@@ -62,6 +66,13 @@ def test_order_with_multiple_files_is_one_document(tmp_path):
 
 def test_order_without_notices_is_one_document(tmp_path):
     root = _make_tree(tmp_path, notices=[])
-    orders = _orders(build_cases(str(root), []))
+    orders = _orders(build_cases(str(root), CLIENTS))
     assert len(orders) == 1
     assert len(orders[0].files) == 3
+
+
+def test_orders_of_a_client_not_in_the_vault_are_not_listed(tmp_path):
+    root = _make_tree(tmp_path, notices=[])
+    assert _orders(build_cases(str(root), [])) == []
+    assert _orders(build_cases(str(root), [{"pan": "AABCP1235G",
+                                            "name": "Other"}])) == []

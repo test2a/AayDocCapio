@@ -16,12 +16,17 @@ in:
 Legacy folder names ("Challans", "Tax Challans", "Tax Challans (Generated)")
 are recognised so older installs still show their files.
 
+Since B-145 a challan is listed only while its client is in the vault (see
+:func:`scan_saved_challans`), and the ``_Deleted Clients`` archive is never
+walked.
+
 No Qt, no network, no writes.
 """
 import os
 import re
 from datetime import datetime
 
+from core.client_presence import identities_from_clients
 from vault import identify_type
 
 # Folder name (lower-case) -> display status. Oldest layouts map to Paid
@@ -101,6 +106,20 @@ def parse_identity(folder_name: str, filename: str = "") -> str:
     return _folder_identity(folder_name) or _filename_identity(filename)
 
 
+def _is_hidden_client_tree(root_dir: str, dirpath: str) -> bool:
+    """True when ``dirpath`` sits inside a hidden client folder at the root.
+
+    ``_Deleted Clients`` (B-40 quarantine) and any other folder starting with
+    an underscore are the app's own archives, never a live client: their
+    challans must not be listed (the client is absent, the files survive the
+    quarantine on purpose). A challan folder sitting directly under the root
+    is not affected.
+    """
+    rel_parts = os.path.relpath(dirpath, root_dir).split(os.sep)
+    first = rel_parts[0] if rel_parts and rel_parts[0] not in (".", "") else ""
+    return bool(first) and first.startswith("_")
+
+
 def _pretty_slug(slug: str) -> str:
     text = (slug or "").replace("_", " ").strip()
     return re.sub(r"\s+", " ", text)
@@ -149,25 +168,37 @@ def _doc_type(filename: str) -> str:
 def scan_saved_challans(root_dir: str, clients=None) -> list[dict]:
     """Walk `root_dir` and return saved challan records, newest first.
 
-    `clients` may be a list of vault client dicts ({"pan", "name"}) or a
-    {identity: name} mapping; it is only used to show the current client name.
+    `clients` may be a list of vault client dicts ({"pan", "gst_username",
+    "tds_username", "name"}) or a {identity: name} mapping. It supplies the
+    current client name and, since B-145, decides which files are listed: a
+    challan whose PAN/TAN is in no client was downloaded while that client
+    still existed, so it is hidden until the client is added back — a file
+    that names no client identity at all (legacy loose folder) is still
+    listed.
     """
     if not root_dir or not os.path.isdir(root_dir):
         return []
 
     if isinstance(clients, dict):
+        client_records = [{"pan": key, "name": value}
+                          for key, value in clients.items()]
         name_by_id = {str(k).upper(): v for k, v in clients.items()}
     else:
+        client_records = list(clients or [])
         name_by_id = {
             str(c.get("pan", "")).upper(): c.get("name", "")
-            for c in (clients or [])
+            for c in client_records
         }
+    present = identities_from_clients(client_records)
 
     records: list[dict] = []
     seen_paths: set[str] = set()
 
     for dirpath, dirnames, filenames in os.walk(root_dir):
         dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+        if _is_hidden_client_tree(root_dir, dirpath):
+            dirnames[:] = []
+            continue
         status = classify_status(os.path.basename(dirpath))
         if status is None:
             continue
@@ -200,6 +231,10 @@ def scan_saved_challans(root_dir: str, clients=None) -> list[dict]:
                 continue
 
             client_id = parse_identity(client_folder, filename)
+            # B-145: a challan keyed by a PAN/TAN that is no client's belongs
+            # to a deleted client and stays hidden until it is added back.
+            if client_id and client_id not in present:
+                continue
             display_id = client_id or client_folder.split("-", 1)[0].strip()
             client_name = name_by_id.get(display_id.upper(), "")
             if not client_name and "-" in client_folder:

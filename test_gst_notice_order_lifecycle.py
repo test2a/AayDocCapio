@@ -21,6 +21,11 @@ from ui.gst_proceedings_model import (
 )
 
 
+# B-145: a folder's notices show only while its client is in the vault;
+# the sample folder is keyed by the GST username.
+GST_CLIENTS = [{"pan": "", "name": "Sample Client", "gst_username": "GSTLOGIN01"}]
+
+
 def _write_meta(root, notices, client_folder="GSTLOGIN01-Sample Client",
                 schema=2):
     base = os.path.join(root, client_folder, "GST-Proceedings")
@@ -79,7 +84,7 @@ def test_notice_and_later_order_share_case_id():
                    files=["notice-02/order.pdf"],
                    order_files=["notice-02/order.pdf"]),
         ])
-        cases = build_cases(tmp, [], today=date(2026, 4, 1))
+        cases = build_cases(tmp, GST_CLIENTS, today=date(2026, 4, 1))
         by_ref = {case.ref_id: case for case in cases}
         assert by_ref["N1"].status == "Closed"
         assert by_ref["O1"].status == "Open"
@@ -102,7 +107,7 @@ def test_cnreg_notice_and_order_link_by_filename_arn():
                    files=[f"notice-02/{arn}_order.pdf"],
                    order_files=[f"notice-02/{arn}_order.pdf"]),
         ])
-        cases = build_cases(tmp, [], today=date(2026, 4, 1))
+        cases = build_cases(tmp, GST_CLIENTS, today=date(2026, 4, 1))
         by_ref = {case.ref_id: case for case in cases}
         assert by_ref["N2"].appln_cd == "CNREG"
         assert case_chain_key(by_ref["N2"]) == f"cnreg|{arn}"
@@ -124,7 +129,7 @@ def test_cnreg_legacy_ref_as_case_id_still_links_by_arn():
                    files=[f"notice-02/{arn}.pdf"],
                    order_files=[f"notice-02/{arn}.pdf"]),
         ], schema=1)
-        cases = build_cases(tmp, [], today=date(2026, 4, 1))
+        cases = build_cases(tmp, GST_CLIENTS, today=date(2026, 4, 1))
         by_ref = {case.ref_id: case for case in cases}
         assert case_chain_key(by_ref["LEGACYREF"]) == f"cnreg|{arn}"
         assert by_ref["LEGACYREF"].status == "Closed"
@@ -138,7 +143,7 @@ def test_apl3a_rows_do_not_collapse_into_one_chain():
             _entry(2, "APL3A", "APL2", "01-Feb-2026", appln_cd="APL3A"),
             _entry(3, "APL3A", "APL3", "01-Mar-2026", appln_cd="APL3A"),
         ])
-        cases = build_cases(tmp, [], today=date(2026, 4, 1))
+        cases = build_cases(tmp, GST_CLIENTS, today=date(2026, 4, 1))
         keys = {case_chain_key(case) for case in cases}
         assert len(keys) == 3
         assert len(proceedings_groups(cases)) == 3
@@ -152,7 +157,7 @@ def test_order_without_notice_stays_open():
                    files=["notice-01/order.pdf"],
                    order_files=["notice-01/order.pdf"]),
         ])
-        cases = build_cases(tmp, [], today=date(2026, 4, 1))
+        cases = build_cases(tmp, GST_CLIENTS, today=date(2026, 4, 1))
         assert len(cases) == 1
         assert cases[0].is_order is True
         assert cases[0].status == "Open"
@@ -171,7 +176,7 @@ def test_fresh_notice_after_order_stays_open():
             _entry(3, "DRC-01", "NEW", "01-Mar-2026", case_id="CASE-NEW",
                    due_date="01-May-2026", files=["notice-03/new.pdf"]),
         ])
-        cases = build_cases(tmp, [], today=date(2026, 4, 1))
+        cases = build_cases(tmp, GST_CLIENTS, today=date(2026, 4, 1))
         by_ref = {case.ref_id: case for case in cases}
         assert by_ref["OLD"].status == "Closed"
         assert by_ref["NEW"].status == "Open"
@@ -193,7 +198,7 @@ def test_epoch_ms_and_iso_dates_parse_and_compare():
                    files=["notice-02/order.pdf"],
                    order_files=["notice-02/order.pdf"]),
         ])
-        cases = build_cases(tmp, [], today=date(2026, 4, 1))
+        cases = build_cases(tmp, GST_CLIENTS, today=date(2026, 4, 1))
         by_ref = {case.ref_id: case for case in cases}
         assert by_ref["N4"].status == "Closed"
         # The order is from 2025-01-01 and this run is 2026-04-01, so its
@@ -210,7 +215,7 @@ def test_order_stays_open_when_portal_says_closed():
                    files=["notice-01/order.pdf"],
                    order_files=["notice-01/order.pdf"]),
         ])
-        cases = build_cases(tmp, [], today=date(2026, 4, 1))
+        cases = build_cases(tmp, GST_CLIENTS, today=date(2026, 4, 1))
         assert cases[0].status == "Open"
         assert cases[0].case_open is True
 
@@ -225,15 +230,15 @@ def test_manual_case_state_overrides_order_lifecycle():
                    files=["notice-02/order.pdf"],
                    order_files=["notice-02/order.pdf"]),
         ])
-        base = build_cases(tmp, [], today=date(2026, 4, 1))
+        base = build_cases(tmp, GST_CLIENTS, today=date(2026, 4, 1))
         order = next(case for case in base if case.is_order)
         assert order.status == "Open"
 
-        closed = build_cases(tmp, [], today=date(2026, 4, 1),
+        closed = build_cases(tmp, GST_CLIENTS, today=date(2026, 4, 1),
                              case_state={order.id: {"closed": True}})
         assert next(c for c in closed if c.is_order).status == "Closed"
 
-        reopened = build_cases(tmp, [], today=date(2026, 4, 1),
+        reopened = build_cases(tmp, GST_CLIENTS, today=date(2026, 4, 1),
                                case_state={order.id: {"closed": False}})
         assert next(c for c in reopened if c.is_order).status == "Open"
 
@@ -248,7 +253,7 @@ def test_gst_adapter_maps_order_to_open_case():
         ])
         adapter = GstAdapter()
         unified = adapter.collect_cases(
-            tmp, [], store=_FakeStore(), today=date(2026, 4, 1))
+            tmp, GST_CLIENTS, store=_FakeStore(), today=date(2026, 4, 1))
         assert len(unified) == 1
         assert unified[0].status == "Open"
         assert unified[0].closed is False
@@ -264,7 +269,7 @@ def test_gst_adapter_respects_manual_close_override():
         ])
         adapter = GstAdapter()
         unified = adapter.collect_cases(
-            tmp, [], store=_FakeStore({"gst:GSTLOGIN01:01": True}),
+            tmp, GST_CLIENTS, store=_FakeStore({"gst:GSTLOGIN01:01": True}),
             today=date(2026, 4, 1))
         assert unified[0].status == "Closed"
         assert unified[0].closed is True

@@ -496,7 +496,11 @@ def test_model_builds_other_pan_cases_under_client(tmp_path):
                                    "status": "Open"}, "notices": [],
                     "orders": []}, f)
 
-    cases = build_cases(root, [{"pan": "AABCP1234F", "name": "Sample Pvt Ltd"}])
+    # B-145: the folder is keyed by the representative (the login client), so
+    # that client must be in the vault for its "Of Other PAN/TAN" runs to show.
+    both = [{"pan": "AABCP1234F", "name": "Sample Pvt Ltd"},
+            {"pan": "AABCP1235G", "name": "Representative"}]
+    cases = build_cases(root, both)
     pans = {c.pan for c in cases}
     assert "AABCP1234F" in pans and "AABCP1235G" in pans
     other = [c for c in cases if c.pan == "AABCP1234F"][0]
@@ -510,6 +514,8 @@ def test_model_builds_other_pan_cases_under_client(tmp_path):
     reply = [d for d in other.docs if d.kind == "reply"][0]
     assert reply.issued == "01-Dec-2026"
     assert reply.responded_on == "01-Dec-2026"
+    # Without the representative the whole folder is a deleted client's.
+    assert build_cases(root, [{"pan": "AABCP1234F", "name": "Sample Pvt Ltd"}]) == []
 
 
 # --------------------------------------------------- real captured fixtures
@@ -737,7 +743,10 @@ def test_other_pan_manual_close_state_survives_new_case_id(tmp_path):
                     "notices": [], "orders": []}, f)
     # Closed under the old id scheme (before F-55).
     state = {"AABCP1234F:01:TY_2026_27": {"closed": True}}
-    cases = build_cases(root, [{"pan": "AABCP1234F", "name": "Sample Pvt Ltd"}],
-                        state)
+    # B-145: the folder is keyed by the representative, so it must be one of
+    # the clients for its runs to appear.
+    clients = [{"pan": "AABCP1234F", "name": "Sample Pvt Ltd"},
+               {"pan": "AABCP1235G", "name": "Representative"}]
+    cases = build_cases(root, clients, state)
     assert len(cases) == 1
     assert cases[0].case_open is False

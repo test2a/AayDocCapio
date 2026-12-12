@@ -76,11 +76,16 @@ def _fixture():
     return notices
 
 
+# B-145: a folder's notices show only while its client (the GST username)
+# is in the vault.
+CLIENTS = [{"pan": "", "name": "Sample Client", "gst_username": "GSTLOGIN01"}]
+
+
 def _cases(today=TODAY):
     with tempfile.TemporaryDirectory() as tmp:
         _write_meta(tmp, _fixture())
         from ui.gst_proceedings_model import build_cases
-        return build_cases(tmp, [], today=today)
+        return build_cases(tmp, CLIENTS, today=today)
 
 
 def test_kpi_keys_cover_the_it_contract():
@@ -170,7 +175,7 @@ def test_closed_by_order_bucket_counts_the_notice_not_the_order():
     with tempfile.TemporaryDirectory() as tmp:
         _write_meta(tmp, notices)
         from ui.gst_proceedings_model import build_cases
-        cases = build_cases(tmp, [], today=TODAY)
+        cases = build_cases(tmp, CLIENTS, today=TODAY)
     rows = filter_cases(cases, kpi="closed_by_order", today=TODAY)
     assert [c.ref_id for c in rows] == ["CH-N"]
     order = next(c for c in cases if c.is_order)

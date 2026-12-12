@@ -6,6 +6,7 @@ All notable changes to AayDocCapio are documented here.
 
 ### Bug Fixes
 
+- **Documents of a deleted client no longer show** (B-145, #145) — notices, orders and challans are listed only while their client is in the vault, so files that outlived a delete (keep-folder answer, a folder that could not be moved, folders copied in or restored from a backup) and the `_Deleted Clients` archive stay hidden in e-Proceedings, GST Proceedings, the Litigation hub and View Challans; adding the client back with the same PAN / GST username / TDS login brings them back, with nothing on disk touched
 - **TDS/TCS challan runs now log in with the deductor's own TDS login** (B-140, #140) — a TDS-only client has no Income Tax password, so the earlier login typed a blank password and stopped after four attempts; a client with no stored password now says so straight away
 - **Challan download no longer stops after the first page** (B-141, #141) — a row's menu that stayed open used to block the next-page button and end the scan
 - **View Challans lists every saved challan** (B-142, B-143, #142, #143) — files in the `Tax Challans (Paid)` folder lost their client, and paid TDS challans were filed under Income Tax, so the TDS view showed only one row
