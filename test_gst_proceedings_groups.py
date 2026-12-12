@@ -67,6 +67,11 @@ def test_grouping_is_case_insensitive_but_displays_original():
     assert [c.id for c in group_for_case([a, b], b)["cases"]] == ["2", "1"]
 
 
+# B-145: a folder's notices show only while its client (the GST username)
+# is in the vault.
+CLIENTS = [{"pan": "", "name": "Sample Client", "gst_username": "GSTLOGIN01"}]
+
+
 def test_legacy_rows_group_by_reference():
     from datetime import date
     import tempfile
@@ -79,7 +84,7 @@ def test_legacy_rows_group_by_reference():
         _write_meta(tmp, [dict(entry, index=1),
                           dict(entry, index=2, issued_on="20-Nov-2026")],
                     schema=1)
-        cases = build_cases(tmp, [], today=date(2026, 11, 25))
+        cases = build_cases(tmp, CLIENTS, today=date(2026, 11, 25))
     # The old writer stored case_id == ref_id; the model hides the fake id and
     # the chain still groups by the very same reference string.
     assert [case.case_id for case in cases] == ["", ""]

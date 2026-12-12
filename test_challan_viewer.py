@@ -39,9 +39,13 @@ def _build_tree(root: str):
         _touch(os.path.join(root, rel), mtime)
 
 
+# B-145: a saved challan is listed only while its client is in the vault, so
+# every identity used by the sample tree needs a client record here.
 CLIENTS = [
     {"pan": "AABCP1234F", "name": "Sample Client"},
-    {"pan": "ABCD12345E", "name": "Sample Client"},
+    {"pan": "AABCP1235G", "name": "Legacy"},
+    {"pan": "AABCP1236H", "name": "Old"},
+    {"pan": "AMRA12345D", "name": "Sample Client"},
 ]
 
 
@@ -141,7 +145,12 @@ def test_client_folder_name_with_a_space_still_yields_the_client():
             "ABCD12345E-TDS-Challan-TY_2026_27-222222.pdf"), 2)
         _touch(os.path.join(tmp, "Challans", "AABCP1234F-Challan-2025_26-CIN9-Self.pdf"), 3)
 
-        rows = scan_saved_challans(tmp, [{"pan": "ABCD12345E", "name": "Sample Name"}])
+        # B-145: the loose root-level challan names a client, so that client
+        # has to be in the vault for it to be listed too.
+        rows = scan_saved_challans(tmp, [
+            {"pan": "ABCD12345E", "name": "Sample Name"},
+            {"pan": "AABCP1234F", "name": "Sample Client"},
+        ])
         by_status = {r["status"]: r for r in rows if r["client_id"] == "ABCD12345E"}
         assert set(by_status) == {"Paid", "Unpaid"}
         assert by_status["Paid"]["client_name"] == "Sample Name"
@@ -215,6 +224,8 @@ def test_view_dialog_scoped_by_challan_type():
         _build_tree(tmp)
         clients = [
             {"pan": "AABCP1234F", "name": "Sample Client"},
+            {"pan": "AABCP1235G", "name": "Legacy"},
+            {"pan": "AABCP1236H", "name": "Old"},
             {"pan": "AMRA12345D", "name": "Sample Client"},
         ]
 

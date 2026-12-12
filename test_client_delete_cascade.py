@@ -573,11 +573,14 @@ def test_gst_meta_folder_quarantined_and_no_longer_found(env):
             "status": "Pending", "responded": False, "is_order": False,
             "files": ["notice-01/a.pdf"]}
     _write_meta(root, f"{GST_USER}-Sample Client", [meta])
-    assert len(build_cases(root, [], today=date(2026, 1, 15))) == 1
+    # B-145: the folder shows while its client is in the vault.
+    assert len(build_cases(root, vault.get_all_assessees(),
+                           today=date(2026, 1, 15))) == 1
     reports = delete_clients(vault, [ids["a"]], root=root,
                              now=datetime(2026, 11, 28, 10, 30, 0))
     assert reports[0].folders[0].action == "quarantined"
-    assert build_cases(root, [], today=date(2026, 1, 15)) == []
+    assert build_cases(root, vault.get_all_assessees(),
+                       today=date(2026, 1, 15)) == []
     assert iter_gst_roots(root) == []
     dest = os.path.join(root, "_Deleted Clients",
                         f"{GST_USER}-Sample Client-20261128-103000",

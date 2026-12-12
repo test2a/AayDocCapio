@@ -96,6 +96,7 @@ AayDocCapio/
 - **`asyncio.run()` in a background `QThread`** — keeps the Qt event loop alive during downloads. Never call Qt widgets from the worker thread; use signals.
 - **`selected_ids` set** is the source of truth for client selection state. Checkbox visual state and count label must always be derived from this set, never the other way around.
 - **Theme detection** — use `getattr(_t(), "name", "").lower() != "light"` to check for dark mode. `_t()` returns the active `ThemeColors` instance.
+- **Document lists follow the vault (B-145)** — every view that lists downloaded files (`ui/eproceedings_model.build_cases`, `ui/gst_proceedings_model._scan_cases`, `automation/challan_index.scan_saved_challans`) skips a client folder whose PAN / GST username / TDS login is not in the vault, and never walks an underscore folder such as `_Deleted Clients`. The identities come from `core/client_presence.py`; a new document-list reader must call `identities_from_clients(...)` too. Filtering is read-side only — files are never renamed or erased.
 
 ---
 

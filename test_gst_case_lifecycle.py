@@ -23,6 +23,11 @@ from ui.gst_proceedings_model import (
 TODAY = date(2026, 11, 30)
 
 
+# B-145: a folder's notices show only while its client is in the vault;
+# the sample folder is keyed by the GST username.
+GST_CLIENTS = [{"pan": "", "name": "Sample Client", "gst_username": "GSTLOGIN01"}]
+
+
 def _write_meta(root, notices, schema=2):
     base = os.path.join(root, "GSTLOGIN01-Sample Client", "GST-Proceedings")
     os.makedirs(base, exist_ok=True)
@@ -61,7 +66,7 @@ def test_order_stays_open_even_when_portal_closed():
         _write_meta(tmp, [_notice(1, "DRC-07", is_order=True,
                                   status="Closed", issued_on="17 Nov 2026",
                                   order_files=["order.pdf"])])
-        cases = build_cases(tmp, [], today=TODAY)
+        cases = build_cases(tmp, GST_CLIENTS, today=TODAY)
     assert len(cases) == 1
     case = cases[0]
     assert case.portal_closed is False     # an order is not a closed chain
@@ -76,7 +81,7 @@ def test_manual_close_wins_over_an_order():
         _write_meta(tmp, [_notice(1, "DRC-07", is_order=True,
                                   order_files=["order.pdf"])])
         cases = build_cases(
-            tmp, [], today=TODAY,
+            tmp, GST_CLIENTS, today=TODAY,
             case_state={"GSTLOGIN01:01": {"closed": True}})
     case = cases[0]
     assert case.case_open is False
@@ -89,7 +94,7 @@ def test_manual_close_wins_over_an_open_notice():
     with tempfile.TemporaryDirectory() as tmp:
         _write_meta(tmp, [_notice(1)])
         cases = build_cases(
-            tmp, [], today=TODAY,
+            tmp, GST_CLIENTS, today=TODAY,
             case_state={"GSTLOGIN01:01": {"closed": True}})
     assert cases[0].case_open is False
     assert cases[0].status == "Closed"
@@ -99,7 +104,7 @@ def test_state_entry_without_closed_key_is_ignored():
     with tempfile.TemporaryDirectory() as tmp:
         _write_meta(tmp, [_notice(1)])
         cases = build_cases(
-            tmp, [], today=TODAY,
+            tmp, GST_CLIENTS, today=TODAY,
             case_state={"GSTLOGIN01:01": {"updated": "01-Jan-2026"}})
     assert cases[0].case_open is True
 
@@ -119,7 +124,7 @@ def test_manual_state_survives_renumbering():
              "issued_on": "17 Nov 2025", "due_date": "15-Dec-2026",
              "status": "Pending", "files": []},
         ])
-        cases = build_cases(tmp, [], today=TODAY, case_state=state)
+        cases = build_cases(tmp, GST_CLIENTS, today=TODAY, case_state=state)
     by_ref = {case.ref_id: case for case in cases}
     assert by_ref["AA0000000001"].id == "GSTLOGIN01:02"
     assert by_ref["AA0000000001"].case_open is False
@@ -134,7 +139,7 @@ def test_remanded_chain():
             _notice(1, details=[{"bucket": "remand",
                                  "doc_type": "Remand order"}]),
         ])
-        cases = build_cases(tmp, [], today=TODAY)
+        cases = build_cases(tmp, GST_CLIENTS, today=TODAY)
     case = cases[0]
     assert case.remanded is True
     assert case.case_open is True
@@ -150,7 +155,7 @@ def test_under_appeal_status():
                     case_id="CASE-1", details=[{"bucket": "order",
                                                 "doc_type": "Appeal order"}]),
         ])
-        cases = build_cases(tmp, [], today=TODAY)
+        cases = build_cases(tmp, GST_CLIENTS, today=TODAY)
     by_type = {case.notice_type: case for case in cases}
     assert by_type["APL-04"].detail_kind == "appeal-order"
     assert by_type["DRC-07"].has_appeal_order is True
@@ -203,7 +208,7 @@ def test_chain_siblings_are_attached_to_each_case():
         _write_meta(tmp, [_notice(1, ref_id="REF1"),
                           _notice(2, ref_id="REF1",
                                   issued_on="20-Nov-2025")])
-        cases = build_cases(tmp, [], today=TODAY)
+        cases = build_cases(tmp, GST_CLIENTS, today=TODAY)
     assert {case.id for case in cases[0].chains} == {case.id for case in cases}
     assert cases[0].chain_key == cases[1].chain_key == "GSTLOGIN01|REF1"
 
@@ -220,7 +225,7 @@ def test_every_limitation_row_has_a_basis_and_the_note_exists():
                               "period_from": "01/07/2017",
                               "period_to": "31/03/2018", "section": ["73"]}]),
         ])
-        cases = build_cases(tmp, [], today=TODAY)
+        cases = build_cases(tmp, GST_CLIENTS, today=TODAY)
     for case in cases:
         for row in case.limitations:
             assert row.basis, (case.id, row.provision)
@@ -237,7 +242,7 @@ def test_section_73_clocks():
                     details=[{"bucket": "order", "period_from": "01/07/2017",
                               "period_to": "31/03/2018", "section": ["73"]}]),
         ])
-        cases = build_cases(tmp, [], today=TODAY)
+        cases = build_cases(tmp, GST_CLIENTS, today=TODAY)
     rows = {row.provision: row for row in cases[0].limitations}
     assert rows["s.73(1)"].due_date == "31-Dec-2021"     # FY 2017-18 return
     assert rows["s.73(10)"].due_date == "31-Dec-2027"    # FY 2023-24 return + 3y
@@ -253,7 +258,7 @@ def test_section_74_uses_its_own_provision_label():
                     details=[{"bucket": "order", "period_from": "01/04/2018",
                               "period_to": "31/03/2019", "section": ["74"]}]),
         ])
-        cases = build_cases(tmp, [], today=TODAY)
+        cases = build_cases(tmp, GST_CLIENTS, today=TODAY)
     provisions = {row.provision for row in cases[0].limitations}
     assert "s.74(1)" in provisions and "s.74(10)" in provisions
 
@@ -264,7 +269,7 @@ def test_unparsable_period_is_info_not_a_guess():
             _notice(1, "DRC-07", is_order=True, order_files=["o.pdf"],
                     issued_on="18-Dec-2023", details=[]),
         ])
-        cases = build_cases(tmp, [], today=TODAY)
+        cases = build_cases(tmp, GST_CLIENTS, today=TODAY)
     row = next(r for r in cases[0].limitations if r.provision == "s.73(1)")
     assert row.status == "Info"
     assert row.due_date == ""
@@ -277,7 +282,7 @@ def test_first_appeal_is_strictly_three_months():
             _notice(1, "DRC-07", is_order=True, order_files=["a.pdf"],
                     issued_on="01-Feb-2026", case_id="CASE-1"),
         ])
-        cases = build_cases(tmp, [], today=TODAY)
+        cases = build_cases(tmp, GST_CLIENTS, today=TODAY)
     row = next(r for r in cases[0].limitations if r.provision == "s.107(1)")
     assert row.due_date == "30-Apr-2026"          # 3 months, no condonation
     assert "condonation" not in row.basis.lower()
@@ -297,7 +302,7 @@ def test_order_closes_when_an_appeal_is_filed_and_appeal_is_linked():
                               "order_number": "ZD0112230106652",
                               "appeal_date": "24/01/2024"}]),
         ])
-        cases = build_cases(tmp, [], today=TODAY)
+        cases = build_cases(tmp, GST_CLIENTS, today=TODAY)
     order = next(c for c in cases if c.is_order)
     appeal = next(c for c in cases if c.notice_type == "APPEAL")
     assert len({c.chain_key for c in cases}) == 1      # one chain, not two
@@ -322,7 +327,7 @@ def test_appeal_order_opens_the_second_appeal_clock():
                     ref_id="ZP0101250000001", case_id="1967168",
                     issued_on="10 Jan 2025"),
         ])
-        cases = build_cases(tmp, [], today=TODAY)
+        cases = build_cases(tmp, GST_CLIENTS, today=TODAY)
     appeal_order = next(c for c in cases if c.ref_id == "ZP0101250000001")
     assert appeal_order.detail_kind == "appeal-order"
     row = next(r for r in appeal_order.limitations if r.provision == "s.112(1)")
@@ -338,7 +343,7 @@ def test_appeal_without_its_order_stays_its_own_chain():
                     details=[{"bucket": "appeal",
                               "order_number": "ZD0000000000000"}]),
         ])
-        cases = build_cases(tmp, [], today=TODAY)
+        cases = build_cases(tmp, GST_CLIENTS, today=TODAY)
     assert cases[0].status == "Open"          # an open appeal is never overdue
     assert cases[0].limitations == []         # no order to clock against
 
@@ -355,7 +360,7 @@ def test_due_date_falls_back_to_the_case_folder():
                               "reply_due_date": "16/07/2023",
                               "due_date": "16/07/2023"}]),
         ])
-        cases = build_cases(tmp, [], today=TODAY)
+        cases = build_cases(tmp, GST_CLIENTS, today=TODAY)
     case = cases[0]
     assert case.display_issued == "16-Jun-2023"     # epoch ms, shown as a date
     assert case.display_due == "16-Jul-2023"        # from the case folder
@@ -369,7 +374,7 @@ def test_second_appeal_three_months():
                     section="112", issued_on="01-Feb-2026", case_id="CASE-1",
                     details=[{"bucket": "order", "doc_type": "Appeal order"}]),
         ])
-        cases = build_cases(tmp, [], today=TODAY)
+        cases = build_cases(tmp, GST_CLIENTS, today=TODAY)
     row = next(r for r in cases[0].limitations if r.provision == "s.112(1)")
     assert row.due_date == "30-Apr-2026"           # 3 months
 
@@ -377,7 +382,7 @@ def test_second_appeal_three_months():
 def test_reply_due_clock_uses_the_display_due():
     with tempfile.TemporaryDirectory() as tmp:
         _write_meta(tmp, [_notice(1, due_date="15 Dec 2026")])
-        cases = build_cases(tmp, [], today=date(2026, 11, 30))
+        cases = build_cases(tmp, GST_CLIENTS, today=date(2026, 11, 30))
     row = next(r for r in cases[0].limitations if r.provision == "Notice")
     assert row.due_date == "15-Dec-2026"
     assert row.status == "Open"
@@ -386,9 +391,9 @@ def test_reply_due_clock_uses_the_display_due():
 def test_limitation_status_vocabulary():
     with tempfile.TemporaryDirectory() as tmp:
         _write_meta(tmp, [_notice(1, due_date="15-Dec-2026")])
-        soon = build_cases(tmp, [], today=date(2026, 12, 10))[0]
-        later = build_cases(tmp, [], today=date(2026, 11, 1))[0]
-        over = build_cases(tmp, [], today=date(2027, 1, 5))[0]
+        soon = build_cases(tmp, GST_CLIENTS, today=date(2026, 12, 10))[0]
+        later = build_cases(tmp, GST_CLIENTS, today=date(2026, 11, 1))[0]
+        over = build_cases(tmp, GST_CLIENTS, today=date(2027, 1, 5))[0]
     assert next(r for r in soon.limitations if r.provision == "Notice") \
         .status == "Due soon"
     assert next(r for r in later.limitations if r.provision == "Notice") \
@@ -401,7 +406,7 @@ def test_replied_notice_has_no_reply_clock():
     with tempfile.TemporaryDirectory() as tmp:
         _write_meta(tmp, [_notice(1, responded=True,
                                   reply_files=["reply.pdf"])])
-        cases = build_cases(tmp, [], today=TODAY)
+        cases = build_cases(tmp, GST_CLIENTS, today=TODAY)
     assert not [r for r in cases[0].limitations if r.provision == "Notice"]
     assert cases[0].status == "Replied"
 
@@ -412,7 +417,7 @@ def test_legacy_meta_without_dates_or_details_does_not_raise():
     with tempfile.TemporaryDirectory() as tmp:
         _write_meta(tmp, [{"index": 1, "notice_type": "DRC-01",
                            "ref_id": "OLD1"}], schema=1)
-        cases = build_cases(tmp, [], today=TODAY)
+        cases = build_cases(tmp, GST_CLIENTS, today=TODAY)
     case = cases[0]
     assert case.display_issued == "" and case.display_due == ""
     assert case.details == [] and case.limitations == []
@@ -423,8 +428,8 @@ def test_legacy_meta_without_dates_or_details_does_not_raise():
 def test_garbage_case_state_is_tolerated():
     with tempfile.TemporaryDirectory() as tmp:
         _write_meta(tmp, [_notice(1)])
-        cases = build_cases(tmp, [], today=TODAY, case_state="not-a-dict")
-        cases2 = build_cases(tmp, [], today=TODAY,
+        cases = build_cases(tmp, GST_CLIENTS, today=TODAY, case_state="not-a-dict")
+        cases2 = build_cases(tmp, GST_CLIENTS, today=TODAY,
                              case_state={"GSTLOGIN01:01": "nope"})
     assert cases[0].case_open is True
     assert cases2[0].case_open is True

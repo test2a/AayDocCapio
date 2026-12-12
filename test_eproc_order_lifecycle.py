@@ -46,6 +46,11 @@ def _notice(issued_on="01-Mar-2026", description="Notice u/s 143(2)",
     }
 
 
+# B-145: a folder's notices show only while its client is in the vault;
+# the sample folder is keyed by the GST username.
+OWNER_CLIENTS = [{"pan": "AABCP1234F", "name": "Sample Client"}]
+
+
 def _make_tree(tmp_path, *, proc_name="Assessment Proceeding u/s 147",
                order_title="Order u/s 147", notices=None,
                status="Closed", closed=True):
@@ -76,7 +81,7 @@ def _doc(case, kind):
 
 def test_order_case_stays_open_and_order_shows_appeal_window(tmp_path):
     root = _make_tree(tmp_path)
-    cases = build_cases(str(root), [], today=date(2026, 4, 15))
+    cases = build_cases(str(root), OWNER_CLIENTS, today=date(2026, 4, 15))
 
     assert len(cases) == 1
     case = cases[0]
@@ -87,7 +92,7 @@ def test_order_case_stays_open_and_order_shows_appeal_window(tmp_path):
 
 def test_order_case_stays_open_after_appeal_window(tmp_path):
     root = _make_tree(tmp_path)
-    cases = build_cases(str(root), [], today=date(2027, 6, 1))
+    cases = build_cases(str(root), OWNER_CLIENTS, today=date(2027, 6, 1))
 
     case = cases[0]
     assert case.case_open is True
@@ -97,9 +102,9 @@ def test_order_case_stays_open_after_appeal_window(tmp_path):
 
 def test_manual_close_still_closes_case_and_order(tmp_path):
     root = _make_tree(tmp_path)
-    first = build_cases(str(root), [], today=date(2026, 4, 15))[0]
+    first = build_cases(str(root), OWNER_CLIENTS, today=date(2026, 4, 15))[0]
 
-    cases = build_cases(str(root), [],
+    cases = build_cases(str(root), OWNER_CLIENTS,
                         case_state={first.id: {"closed": True}},
                         today=date(2026, 4, 15))
     case = cases[0]
@@ -117,7 +122,7 @@ def test_appeal_order_case_stays_open_with_its_label(tmp_path):
         notices=[_notice(description="Notice of hearing u/s 253",
                          section="253")],
     )
-    cases = build_cases(str(root), [], today=date(2026, 4, 15))
+    cases = build_cases(str(root), OWNER_CLIENTS, today=date(2026, 4, 15))
 
     case = cases[0]
     assert case.case_open is True
@@ -147,7 +152,7 @@ def test_adapter_keeps_order_case_open_with_order_status(tmp_path):
 
 def test_closed_by_order_kpi_counts_open_order_case(tmp_path):
     root = _make_tree(tmp_path)
-    cases = build_cases(str(root), [], today=date(2026, 4, 15))
+    cases = build_cases(str(root), OWNER_CLIENTS, today=date(2026, 4, 15))
 
     case = cases[0]
     assert case.case_open is True
@@ -160,7 +165,7 @@ def test_ui_closed_by_order_filter_matches_kpi(tmp_path):
     from ui.eproceedings import EProceedingsWorkspace
 
     root = _make_tree(tmp_path)
-    cases = build_cases(str(root), [], today=date(2026, 4, 15))
+    cases = build_cases(str(root), OWNER_CLIENTS, today=date(2026, 4, 15))
     case = cases[0]
 
     assert kpis(cases, today=date(2026, 4, 15))["closed_by_order"] == 1

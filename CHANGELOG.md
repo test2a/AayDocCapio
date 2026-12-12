@@ -4,6 +4,14 @@ All notable changes to AayDocCapio are documented here.
 
 ## [Unreleased]
 
+### Bug Fixes
+
+#### Documents of a deleted client no longer show (B-145, #145)
+- **Notices, orders and challans appear only for clients that are in the app** — a client who was deleted (or was never added on this computer) no longer shows their downloaded files in e-Proceedings, GST Proceedings, the Litigation hub or View Challans
+- **The client's files were shown after a delete when the folder survived it** — the delete dialog's "keep the folder" answer, a folder that could not be moved, folders copied in from another machine or restored from a backup
+- **The `_Deleted Clients` archive is never listed** — the deleted client's folders are still there, untouched, under that name
+- **Adding the client back brings the documents straight back** with the same PAN, GST username or TDS login — nothing is renamed or erased
+
 ### New Features
 
 #### Run the scheduled notice download from the Litigation dashboard (F-139, #139)

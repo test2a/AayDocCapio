@@ -135,6 +135,11 @@ def test_merge_meta_preserves_and_numbers():
     assert meta["downloaded_at"] == "2026-02-02 10:00:00"
 
 
+# B-145: a folder's notices show only while its client (the GST username)
+# is in the vault.
+CLIENTS = [{"pan": "", "name": "Sample Client", "gst_username": "GSTLOGIN01"}]
+
+
 def _write_meta(root, client_folder, notices):
     import json
     base = os.path.join(root, client_folder, "GST-Proceedings")
@@ -158,7 +163,7 @@ def test_model_build_cases_statuses():
              "files": ["notice-02/b.pdf"],
              "order_files": ["notice-02/b.pdf"], "reply_files": []},
         ])
-        cases = build_cases(tmp, [], today=date(2026, 3, 1))
+        cases = build_cases(tmp, CLIENTS, today=date(2026, 3, 1))
         assert len(cases) == 2
         by_ref = {case.ref_id: case for case in cases}
         assert by_ref["A"].status == "Overdue"
@@ -177,7 +182,7 @@ def test_filter_cases_search_and_status():
              "status": "Pending", "responded": False, "is_order": False,
              "files": ["notice-01/a.pdf"]},
         ])
-        cases = build_cases(tmp, [], today=date(2026, 1, 15))
+        cases = build_cases(tmp, CLIENTS, today=date(2026, 1, 15))
         assert len(filter_cases(cases, "sample", "")) == 1
         assert len(filter_cases(cases, "", "Open")) == 1
         assert len(filter_cases(cases, "", "Replied")) == 0
@@ -202,7 +207,7 @@ def test_gst_adapter_builds_case_and_reply_event():
              "files": ["notice-01/a.pdf"]},
         ])
         adapter = GstAdapter()
-        cases = adapter.collect_cases(tmp, [], store=_FakeStore(), today=date(2026, 2, 1))
+        cases = adapter.collect_cases(tmp, CLIENTS, store=_FakeStore(), today=date(2026, 2, 1))
         assert len(cases) == 1
         assert cases[0].module == MODULE_GST
         events = adapter.collect_events(cases, _FakeStore(), today=date(2026, 2, 1))
@@ -361,7 +366,7 @@ def test_space_date_drives_overdue_status():
              "status": "Pending", "responded": False, "is_order": False,
              "files": []},
         ])
-        cases = build_cases(tmp, [], today=date(2025, 12, 1))
+        cases = build_cases(tmp, CLIENTS, today=date(2025, 12, 1))
         assert cases[0].status == "Overdue"
 
 
@@ -373,7 +378,7 @@ def test_display_dates_normalised():
              "status": "Pending", "responded": False, "is_order": False,
              "files": [], "source": "case", "case_id": "9001"},
         ])
-        case = build_cases(tmp, [], today=date(2025, 12, 1))[0]
+        case = build_cases(tmp, CLIENTS, today=date(2025, 12, 1))[0]
         assert case.display_issued == "17-Nov-2025"
         assert case.display_due == ""
         assert case.due == "As Applicable*"
@@ -394,7 +399,7 @@ def test_filter_cases_searches_ids_and_display_dates():
              "files": [], "source": "case", "case_id": "9001",
              "app_def_id": "36856209"},
         ])
-        cases = build_cases(tmp, [], today=date(2025, 12, 1))
+        cases = build_cases(tmp, CLIENTS, today=date(2025, 12, 1))
         assert len(filter_cases(cases, "36856209", "")) == 1
         assert len(filter_cases(cases, "9001", "")) == 1
         assert len(filter_cases(cases, "17-Nov-2025", "")) == 1
@@ -414,7 +419,7 @@ def test_legacy_meta_case_id_equals_ref_is_hidden():
         # Schema-1 writer stored case_id = ref_id for a plain notice.
         _write_meta(tmp, "GSTLOGIN01-Sample Client", [
             _legacy_entry(case_id="REF1", app_def_id="")])
-        case = build_cases(tmp, [], today=date(2026, 1, 15))[0]
+        case = build_cases(tmp, CLIENTS, today=date(2026, 1, 15))[0]
         assert case.case_id == ""
         assert case.display_case_id == ""
         assert case.legacy_ref_id is True
@@ -425,7 +430,7 @@ def test_legacy_meta_case_id_equals_app_def_is_moved():
     with tempfile.TemporaryDirectory() as tmp:
         _write_meta(tmp, "GSTLOGIN01-Sample Client", [
             _legacy_entry(case_id="36856209", app_def_id="36856209")])
-        case = build_cases(tmp, [], today=date(2026, 1, 15))[0]
+        case = build_cases(tmp, CLIENTS, today=date(2026, 1, 15))[0]
         assert case.case_id == ""
         assert case.app_def_id == "36856209"
         assert case.legacy_ref_id is True
@@ -435,7 +440,7 @@ def test_legacy_meta_case_row_keeps_real_case_id():
     with tempfile.TemporaryDirectory() as tmp:
         _write_meta(tmp, "GSTLOGIN01-Sample Client", [
             _legacy_entry(case_id="123", source="case", ref_id="CASE1")])
-        case = build_cases(tmp, [], today=date(2026, 1, 15))[0]
+        case = build_cases(tmp, CLIENTS, today=date(2026, 1, 15))[0]
         assert case.case_id == "123"
         assert case.legacy_ref_id is False
 
@@ -449,7 +454,7 @@ def test_schema2_case_id_equal_to_arn_is_preserved():
             json.dump({"schema": 2, "module": "gst",
                        "downloaded_at": "2026-02-02 10:00:00",
                        "notices": [_legacy_entry(case_id="REF1")]}, handle)
-        case = build_cases(tmp, [], today=date(2026, 1, 15))[0]
+        case = build_cases(tmp, CLIENTS, today=date(2026, 1, 15))[0]
         # The schema-2 writer already rejected copies of the reference, so a
         # stored schema-2 value is kept even when it repeats the ARN.
         assert case.legacy_ref_id is False
@@ -465,7 +470,7 @@ def test_schema2_case_id_equal_to_arn_is_preserved():
                        "notices": [_legacy_entry(case_id="36856209",
                                                  app_def_id="36856209")]},
                       handle)
-        case = build_cases(tmp, [], today=date(2026, 1, 15))[0]
+        case = build_cases(tmp, CLIENTS, today=date(2026, 1, 15))[0]
         assert case.case_id == ""
         assert case.app_def_id == "36856209"
 
@@ -479,7 +484,7 @@ def test_reference_and_case_id_never_identical():
             _legacy_entry(index=4, ref_id="REF4", case_id="",
                           app_def_id="36856209"),
         ])
-        cases = build_cases(tmp, [], today=date(2026, 1, 15))
+        cases = build_cases(tmp, CLIENTS, today=date(2026, 1, 15))
         assert len(cases) == 4
         for case in cases:
             assert not (case.case_id and case.case_id == case.ref_id), case.case_id

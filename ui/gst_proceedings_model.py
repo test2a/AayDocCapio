@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 
 from automation.gst.notices import distinct_id
+from core.client_presence import identities_from_clients
 
 _MONTHS = {
     "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
@@ -264,6 +265,10 @@ def iter_gst_roots(root: str) -> list[str]:
     except OSError:
         return []
     for entry in entries:
+        # B-145: "_Deleted Clients" and other underscore folders are the
+        # app's own archives, never a live client.
+        if entry.startswith("_"):
+            continue
         candidate = os.path.join(root, entry)
         if not os.path.isdir(candidate):
             continue
@@ -337,13 +342,22 @@ def build_cases(root: str, assessees: list[dict] | None = None,
 
 def _scan_cases(root: str, assessees: list[dict] | None = None,
                 today: date | None = None) -> list[GstCase]:
-    """Raw one-row-per-notice scan of every client's ``_meta.json``."""
+    """Raw one-row-per-notice scan of every client's ``_meta.json``.
+
+    B-145: a client folder whose PAN or GST username is not in ``assessees``
+    belongs to a client that was deleted (or never added here), so its
+    notices and orders are skipped. Adding the client back restores them;
+    nothing on disk is touched.
+    """
     current = today or _today()
     assessees = assessees or []
+    present = identities_from_clients(assessees)
     cases: list[GstCase] = []
     for gst_root in iter_gst_roots(root):
         client_folder = os.path.basename(os.path.dirname(gst_root))
         client_key, folder_name = _client_identity(client_folder)
+        if not client_key or client_key not in present:
+            continue
         assessee = _assessee_for(client_key, assessees)
         client_name = (assessee.get("name") or folder_name or client_key).strip()
         meta = _load_meta(gst_root)

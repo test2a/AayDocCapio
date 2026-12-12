@@ -53,6 +53,8 @@ import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
+from core.client_presence import identities_from_clients
+
 __all__ = [
     "Assessee",
     "Doc",
@@ -689,7 +691,9 @@ def _iter_eproc_roots(root: str) -> list[tuple[str, str, str]]:
         return triples
 
     for entry in child_dirs:
-        if "-" not in entry:
+        # B-145: "_Deleted Clients" and other underscore folders are the
+        # app's own archives, never a live client.
+        if "-" not in entry or entry.startswith("_"):
             continue
         _add_years(entry, os.path.join(root, entry))
     return triples
@@ -1127,10 +1131,16 @@ def build_cases(root: str, assessees: list[dict],
     hub is reflected here — a manually replied notice counts as responded and
     an ignored one drops out of the open/overdue set. The uid is read from
     ``doc.inferred["override_uid"]``.
+
+    B-145: a client folder whose PAN is not in ``assessees`` is not this
+    installation's client (deleted, or never added here), so its proceedings,
+    notices and orders are skipped — adding the client back with the same PAN
+    makes them appear again, with nothing on disk touched.
     """
 
     current = today or _today()
     by_pan = _assessee_index(assessees)
+    present = identities_from_clients(assessees)
     state = case_state or {}
     overrides = doc_overrides or {}
     cases: list[Case] = []
@@ -1151,6 +1161,10 @@ def build_cases(root: str, assessees: list[dict],
             pan, folder_name = client_entry, client_entry
         pan = pan.strip().upper()
         folder_name = folder_name.strip()
+
+        # B-145: only a client in the vault may contribute cases.
+        if not pan or pan not in present:
+            continue
 
         match = by_pan.get(pan) or {}
         assessee_name = (match.get("name") or folder_name or pan).strip()
