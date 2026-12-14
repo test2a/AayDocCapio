@@ -39,6 +39,28 @@ If a month is missing, the report still opens, shows the months it can compute,
 and lists the gaps. Press **Download N missing and build** to fetch only those
 reports for only those months, then the report rebuilds itself.
 
+### When the whole year looks empty
+
+The Returns tab opens on the current month, so it is easy to download one month
+and stop. The full-year report then has almost nothing to combine.
+
+To make that obvious instead of silent:
+
+- The subtitle counts what was actually read, for example
+  `4 of 12 months compared · 8 missing · 4 stored`. **Stored** means a return
+  exists for the month, even if the portal answered "no records"; **missing**
+  means the app never downloaded it.
+- If no month is saved, the report replaces its tables with a **What is
+  stored** panel that names the months already saved and the number still
+  missing. Nothing is exported while there is nothing to export.
+- On the Returns tab, the year row reads `4 of 12 period(s) stored`, and
+  **Full Year Report** opens this page with the same client and year already
+  selected.
+
+Double-clicking a row on the Returns tab opens the stored report for reading.
+It never starts a download; only **Download Selected** does, because a
+download contacts the portal and can take a while.
+
 ## Report 1 — GSTR-3B vs GSTR-1 vs GSTR-2B
 
 One row per month: outward taxable value and tax declared in GSTR-1, the same in

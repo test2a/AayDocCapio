@@ -127,8 +127,7 @@ def build(context, spec) -> ReportResult:
             "excess or short claim", "warn" if worst and abs(worst["_gap"]) > MATERIAL_GAP else "good"),
     ]
 
-    subtitle = (f"{len(included)} of {len(coverage)} months compared"
-                + (f" · {len(gaps)} missing" if gaps else " · coverage complete"))
+    subtitle = common.coverage_note(context, spec, len(included), coverage)
     return ReportResult(
         code=spec.code, title=spec.title, sections=sections, kpis=kpis,
         findings=findings, coverage=coverage, subtitle=subtitle,

@@ -18,6 +18,7 @@ from core.gst_returns.model import (
     ReturnRecord,
     SourceFile,
     file_id,
+    period_sort_key,
 )
 
 SCHEMA = 1
@@ -235,6 +236,7 @@ def find_returns(client_dir: str, *, gstin: str | None = None,
                 if report_code and record.report_code != report_code.upper():
                     continue
                 found.append(record)
+    found.sort(key=lambda record: period_sort_key(record.period_key))
     return found
 
 

@@ -17,6 +17,7 @@ from core.gst_returns.model import (
     STATUS_PARTIAL,
     Period,
     iter_periods,
+    period_sort_key,
 )
 from core.gst_returns.query import load_payload
 from core.gst_returns.store import find_returns, record_complete
@@ -90,7 +91,8 @@ class ReportContext:
                 exact = [record for record in found
                          if not record.gstin or record.gstin == self.gstin]
                 found = exact or found
-            self._records[key] = sorted(found, key=lambda record: record.period_key)
+            self._records[key] = sorted(found,
+                                        key=lambda record: period_sort_key(record.period_key))
         return self._records[key]
 
     def record(self, code: str, period_key: str):
@@ -148,6 +150,18 @@ class ReportContext:
             if payload is not None:
                 out.append((record.period_key, payload))
         return out
+
+    def stored_months(self, code: str) -> list[str]:
+        """Months of the selected range that have *any* stored record for a code.
+
+        A month counts as stored even when the portal answered "no records" or
+        "not filed": the app asked and the answer is saved. This is what lets a
+        report tell "never downloaded" apart from "downloaded, portal had
+        nothing", which otherwise both look like an empty full-year view.
+        """
+        wanted = set(self.months)
+        return [record.period_key for record in self.records(code)
+                if record.period_key in wanted]
 
     # ------------------------------------------------------------------
     # Coverage

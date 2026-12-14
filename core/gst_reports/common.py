@@ -32,6 +32,31 @@ _NOISE = re.compile(r"[^0-9A-Z]")
 
 
 # --------------------------------------------------------------------------
+# Coverage wording
+# --------------------------------------------------------------------------
+
+def coverage_note(context, spec, included: int, coverage) -> str:
+    """One line describing how much of the year a report actually covers.
+
+    "Missing" (never downloaded) is counted apart from "no data" (downloaded,
+    portal had nothing), so a full-year view with one month downloaded reads as
+    a gap to fill and never as "no data".
+    """
+    months = list(context.months)
+    gaps = [cell for cell in coverage if cell.is_gap]
+    compared = f"{included} of {len(months)} months compared"
+    if not gaps:
+        return f"{compared} · coverage complete"
+    parts = [compared, f"{len(gaps)} missing"]
+    stored = 0
+    for code in getattr(spec, "needs", ()):
+        stored = max(stored, len(context.stored_months(code)))
+    if stored:
+        parts.append(f"{stored} stored")
+    return " · ".join(parts)
+
+
+# --------------------------------------------------------------------------
 # Numbers
 # --------------------------------------------------------------------------
 

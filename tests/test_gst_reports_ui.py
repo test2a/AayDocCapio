@@ -211,3 +211,51 @@ def test_gap_fill_requests_only_the_missing_reports(qapp, tmp_path, monkeypatch)
         assert "All months included" in page._coverage_badge.text()
     finally:
         page.deleteLater()
+
+
+def test_empty_year_shows_what_is_stored_instead_of_blank_tables(qapp, tmp_path):
+    """Regression: a year with no monthly record read as 'no data'."""
+    page = _page(qapp, tmp_path)          # no years seeded
+    try:
+        page._period_combo.setCurrentIndex(page._period_combo.findData("full"))
+        names = [page._tabs.tabText(i) for i in range(page._tabs.count())]
+        assert names == ["What is stored"]
+        from PyQt6.QtWidgets import QLabel
+        text = " ".join(label.text()
+                        for label in page._tabs.currentWidget().findChildren(QLabel))
+        assert "nothing to combine yet" in text
+        assert "still need a download" in text
+        assert not page._export_btn.isEnabled()
+    finally:
+        page.deleteLater()
+
+
+def test_partial_year_names_the_months_still_missing(qapp, tmp_path):
+    _seed(tmp_path, skip=tuple(MONTHS[4:]))   # four months stored
+    page = _page(qapp, tmp_path)
+    try:
+        page._period_combo.setCurrentIndex(page._period_combo.findData("full"))
+        assert "4 of 12 months compared" in page._subtitle.text()
+        assert "8 missing" in page._subtitle.text()
+        assert "4 stored" in page._subtitle.text()
+        assert "What is stored" not in [page._tabs.tabText(i)
+                                        for i in range(page._tabs.count())]
+    finally:
+        page.deleteLater()
+
+
+def test_stored_months_counts_no_data_records_too(qapp, tmp_path):
+    client_dir = client_folder(str(tmp_path), CLIENT)
+    write_record(client_dir, "GSTR3B", "042025",
+                 gstr3b_payload(), status="not_filed")
+    from core.gst_reports.context import ReportContext
+    context = ReportContext(client_dir, GSTIN, FY, months=["042025", "052025"])
+    assert context.stored_months("GSTR3B") == ["042025"]
+    assert context.payload("GSTR3B", "042025") is None
+
+
+def test_periods_sort_chronologically_not_alphabetically():
+    """Regression: 122025 sorted after 032026, so December looked newest."""
+    from core.gst_returns.model import period_sort_key
+    keys = ["032026", "042025", "122025", "012026"]
+    assert sorted(keys, key=period_sort_key) == ["042025", "122025", "012026", "032026"]

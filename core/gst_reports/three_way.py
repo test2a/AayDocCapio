@@ -110,8 +110,7 @@ def build(context, spec) -> ReportResult:
     findings = _findings(rows, gaps, context)
     kpis = _kpis(included, gaps, coverage)
 
-    subtitle = (f"{len(included)} of {len(coverage)} months compared"
-                + (f" · {len(gaps)} missing" if gaps else " · coverage complete"))
+    subtitle = common.coverage_note(context, spec, len(included), coverage)
     return ReportResult(
         code=spec.code, title=spec.title, sections=sections, kpis=kpis,
         findings=findings, coverage=coverage, subtitle=subtitle,

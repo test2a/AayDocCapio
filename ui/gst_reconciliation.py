@@ -177,6 +177,27 @@ class GstReconciliationPage(QWidget):
         self._load_clients()
         self._load_years()
 
+    def select_client_year(self, client: dict | None, fy: str) -> None:
+        """Show one client and financial year, as picked on the Returns tab."""
+        if not client:
+            return
+        self._load_clients()
+        wanted = str(client.get("id") or "")
+        for index in range(self._client_combo.count()):
+            item = self._client_combo.itemData(index) or {}
+            if str(item.get("id") or "") == wanted:
+                self._client_combo.setCurrentIndex(index)
+                break
+        if fy:
+            self._fy_combo.blockSignals(True)
+            position = self._fy_combo.findText(fy)
+            if position >= 0:
+                self._fy_combo.setCurrentIndex(position)
+            self._fy_combo.blockSignals(False)
+            self._on_fy_changed()
+        else:
+            self._rebuild()
+
     def _load_clients(self) -> None:
         current = self._client_combo.currentData()
         self._client_combo.blockSignals(True)
@@ -282,10 +303,57 @@ class GstReconciliationPage(QWidget):
         self._result = result
         self._render_coverage(result)
         self._render_kpis(result)
+        if self._render_empty_state(result, context, spec):
+            self._export_btn.setEnabled(False)
+            self._subtitle.setText(f"{spec.title} · {result.subtitle}")
+            self._status.setText("")
+            return
         self._render_tabs(result)
         self._export_btn.setEnabled(True)
         self._subtitle.setText(f"{spec.title} · {result.subtitle}")
         self._status.setText("")
+
+    def _render_empty_state(self, result, context, spec=None) -> bool:
+        """Explain an empty year instead of showing blank tables.
+
+        A user who downloaded only the current month sees every other month as
+        a gap and can read the year view as "no data". Say what is stored, what
+        is missing and what to press. Returns True when it took over the tabs.
+        """
+        if any(not cell.is_gap for cell in result.coverage):
+            return False
+        fy = self._fy_combo.currentText() or _current_fy()
+        codes = tuple(getattr(spec, "needs", ()) or ("GSTR1", "GSTR3B", "GSTR2B"))
+        stored: set[str] = set()
+        for code in codes:
+            stored.update(context.stored_months(code))
+        gaps = len([cell for cell in result.coverage if cell.is_gap])
+        lines = [
+            f"No month of FY {fy} is saved for this report, so there is nothing "
+            f"to combine yet.",
+        ]
+        if stored:
+            lines.append(
+                f"{len(stored)} month(s) of returns are stored for the year: "
+                + ", ".join(sorted(context.label(key) for key in stored))
+                + ".")
+        else:
+            lines.append("No returns are stored for this year either.")
+        lines.append(f"{gaps} month(s) still need a download.")
+        lines.append(
+            "Press the download button above to fetch the missing months, or "
+            "run a Full year download on the GST Returns tab.")
+        label = QLabel(" ".join(lines))
+        label.setWordWrap(True)
+        label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        box = QWidget()
+        layout = QVBoxLayout(box)
+        layout.setContentsMargins(0, 6, 0, 0)
+        layout.addWidget(label)
+        layout.addStretch(1)
+        self._tabs.addTab(box, "What is stored")
+        self._tabs.setCurrentWidget(box)
+        return True
 
     def _clear_coverage(self) -> None:
         while self._coverage_grid.count():

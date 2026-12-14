@@ -405,6 +405,11 @@ class GstReportViewer(QDialog):
 class GstReturnsPage(QWidget):
     """GST Returns page: client, year, report list, download and preview."""
 
+    #: Emitted with (client, financial year) when the user asks for the
+    #: full-year reconciliation. The shell connects this to the Reconciliation
+    #: tab; the page itself never reaches across tabs.
+    full_year_requested = pyqtSignal(object, str)
+
     def __init__(self, vault, assessees_provider, log_callback=None, parent=None):
         super().__init__(parent)
         self._vault = vault
@@ -508,6 +513,12 @@ class GstReturnsPage(QWidget):
         self._view_btn = _btn("View Selected", "outline", height=34)
         self._view_btn.clicked.connect(self._view_selected)
         actions.addWidget(self._view_btn)
+        self._full_year_btn = _btn("Full Year Report", "outline", height=34)
+        self._full_year_btn.setToolTip(
+            "Open the full-year reconciliation view for this client and "
+            "financial year, with one button to fetch any missing months.")
+        self._full_year_btn.clicked.connect(self._open_full_year_report)
+        actions.addWidget(self._full_year_btn)
         refresh = _btn("Refresh", "outline", height=34)
         refresh.clicked.connect(self.refresh)
         actions.addWidget(refresh)
@@ -637,8 +648,10 @@ class GstReturnsPage(QWidget):
             else:
                 stored = len(records)
                 expected = 1 if definition.is_ledger else 12
-                badge = (f"{stored} period(s) stored" if stored
-                         else "Not downloaded")
+                if stored:
+                    badge = f"{stored} of {expected} period(s) stored"
+                else:
+                    badge = "Not downloaded"
                 token = ("success" if stored >= expected
                          else ("warning" if stored else "muted"))
                 files = sum(len(record.files) for record in records)
@@ -659,7 +672,8 @@ class GstReturnsPage(QWidget):
             self._summary.setText(
                 f"{count_returns} return(s), {count_ledgers} ledger(s) · "
                 f"{client.get('name', '')} · FY {fy} · {period_label}. "
-                f"Tick rows and press Download Selected, or double-click a row.")
+                f"Tick rows and press Download Selected; press View Selected "
+                f"to read a stored report.")
         self._download_btn.setEnabled(bool(client) and not self._running())
         self._refresh_summary()
 
@@ -682,9 +696,8 @@ class GstReturnsPage(QWidget):
         files_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
         self._table.setItem(row, 4, files_item)
         self._table.setItem(row, 5, QTableWidgetItem(fetched or "—"))
-        hint = "Double-click to download"
-        if latest and files:
-            hint = "Double-click to refresh · View Selected to open"
+        hint = ("Press View Selected to open" if latest and files
+                else "Download first, then View Selected")
         actions = QTableWidgetItem(hint)
         actions.setTextAlignment(Qt.AlignmentFlag.AlignLeft |
                                  Qt.AlignmentFlag.AlignVCenter)
@@ -744,8 +757,8 @@ class GstReturnsPage(QWidget):
         period_label = self._period_combo.currentText()
         self._summary.setText(
             f"{chosen} of {total} selected · {client.get('name', '')} · "
-            f"FY {fy} · {period_label}. Tick rows and press Download Selected, "
-            f"or double-click a row.")
+            f"FY {fy} · {period_label}. Tick rows and press Download Selected; "
+            f"press View Selected to read a stored report.")
         folder = self._client_dir()
         self._destination.setText(
             f"Files are saved under {folder}/GST-Returns and .../GST-Ledgers"
@@ -817,16 +830,31 @@ class GstReturnsPage(QWidget):
         self._preview(record)
 
     def _on_row_double_clicked(self, row: int, _column: int) -> None:
+        """Open the viewer for the row. A double-click never starts a download.
+
+        Downloading talks to the portal and is slow, so it stays a deliberate
+        action on the Download Selected button; double-click only reads what is
+        already stored.
+        """
         item = self._table.item(row, 0)
-        if item:
-            self._download_codes([str(item.data(Qt.ItemDataRole.UserRole) or "")])
+        if item is None:
+            return
+        code = str(item.data(Qt.ItemDataRole.UserRole) or "")
+        record = self._row_record(code)
+        if record is None:
+            QMessageBox.information(
+                self, "Nothing to View",
+                "This report has not been downloaded yet. Tick it and press "
+                "Download Selected first.")
+            return
+        self._preview(record)
 
     def _download_selected(self) -> None:
         codes = self._selected_codes()
         if not codes:
             QMessageBox.information(
                 self, "Select Reports",
-                "Tick at least one report, or double-click a row to download it.")
+                "Tick at least one report, then press Download Selected.")
             return
         self._download_codes(codes)
 
@@ -914,6 +942,18 @@ class GstReturnsPage(QWidget):
             return
         dialog = GstReportViewer(self._client_dir(), record, self)
         dialog.exec()
+
+    def _open_full_year_report(self) -> None:
+        """Hand the current client and year to the Reconciliation tab."""
+        client = self._client()
+        if not client:
+            QMessageBox.information(
+                self, "No Client",
+                "Pick a GST client first. Add a GST username and password "
+                "under Clients if none is listed.")
+            return
+        fy = self._fy_combo.currentText()
+        self.full_year_requested.emit(dict(client), fy)
 
     def _open_client_folder(self) -> None:
         folder = self._client_dir()

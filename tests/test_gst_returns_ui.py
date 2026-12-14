@@ -235,3 +235,99 @@ def test_finished_summary_reports_each_state(qapp, tmp_path, monkeypatch):
         assert "1 saved" in text and "1 generating" in text and "1 not filed" in text
     finally:
         page.deleteLater()
+
+
+# ----------------------------------------------------------------------
+# Double-click opens the viewer and never starts a download
+# ----------------------------------------------------------------------
+
+def _seed_year(tmp_path, *, fy="2025-26", months=12):
+    """Store GSTR-3B JSON for some months of a year, at their own period keys."""
+    client_dir = client_folder(str(tmp_path), CLIENT)
+    keys = ["042025", "052025", "062025", "072025", "082025", "092025",
+            "102025", "112025", "122025", "012026", "022026", "032026"][:months]
+    for period in keys:
+        folder = os.path.join(client_dir, "GST-Returns", fy, "GSTR3B")
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, f"GSTR3B_{CLIENT['gstin']}_{period}.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write('{"data": {"osup_det": {"txval": "1000", "iamt": "180"}}}')
+        record = ReturnRecord(
+            report_uid=f"gstret:{period}", client_key="AABCP1234F-Sample Client",
+            gstin=CLIENT["gstin"], fy_key=fy, period_key=period,
+            report_code="GSTR3B", status="ok", provenance=Provenance())
+        attach_file(client_dir, record.files, path, format="json")
+        upsert_return(client_dir, record)
+    return client_dir, keys
+
+
+def test_double_click_opens_the_viewer_and_never_downloads(qapp, tmp_path):
+    """Regression: a double-click used to start a portal download."""
+    _seed_year(tmp_path)
+    page = _page(qapp, tmp_path)
+    downloads, opened = [], []
+    page._download_codes = lambda codes: downloads.append(list(codes))
+    page._preview = lambda record: opened.append(record.period_key)
+    try:
+        page._fy_combo.setCurrentText("2025-26")
+        page._period_combo.setCurrentIndex(page._period_combo.findData("full"))
+        row = next(row for row in range(page._table.rowCount())
+                   if page._table.item(row, 0).text() == "GSTR-3B")
+        page._on_row_double_clicked(row, 0)
+        assert downloads == [], "double-click must not start a download"
+        assert opened == ["032026"]
+    finally:
+        page.deleteLater()
+
+
+def test_double_click_on_an_unstored_row_only_informs(qapp, tmp_path, monkeypatch):
+    page = _page(qapp, tmp_path)
+    downloads, messages = [], []
+    page._download_codes = lambda codes: downloads.append(list(codes))
+    monkeypatch.setattr(
+        "ui.gst_returns.QMessageBox.information",
+        staticmethod(lambda *args: messages.append(args[2])))
+    try:
+        page._on_row_double_clicked(0, 0)
+        assert downloads == []
+        assert messages and "not been downloaded" in messages[0]
+    finally:
+        page.deleteLater()
+
+
+def test_actions_column_does_not_advertise_double_click_download(qapp, tmp_path):
+    page = _page(qapp, tmp_path)
+    try:
+        hints = [page._table.item(row, 6).text()
+                 for row in range(page._table.rowCount())]
+        assert all("Double-click" not in hint for hint in hints)
+        assert "or double-click" not in page._summary.text()
+    finally:
+        page.deleteLater()
+
+
+def test_full_year_row_shows_stored_against_expected_periods(qapp, tmp_path):
+    _seed_year(tmp_path, months=4)
+    page = _page(qapp, tmp_path)
+    try:
+        page._fy_combo.setCurrentText("2025-26")
+        page._period_combo.setCurrentIndex(page._period_combo.findData("full"))
+        row = next(row for row in range(page._table.rowCount())
+                   if page._table.item(row, 0).text() == "GSTR-3B")
+        assert page._table.item(row, 3).text() == "4 of 12 period(s) stored"
+    finally:
+        page.deleteLater()
+
+
+def test_full_year_report_button_hands_client_and_year_to_reconciliation(
+        qapp, tmp_path):
+    page = _page(qapp, tmp_path)
+    seen = []
+    page.full_year_requested.connect(lambda client, fy: seen.append(
+        (client.get("name"), fy)))
+    try:
+        page._fy_combo.setCurrentText("2024-25")
+        page._open_full_year_report()
+        assert seen == [("Sample Client", "2024-25")]
+    finally:
+        page.deleteLater()

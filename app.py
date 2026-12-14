@@ -3813,7 +3813,28 @@ class AayDocCapioApp(QMainWindow):
             self._gst_stack.addWidget(fallback)
 
         self._switch_gst_tab(0)
+        self._wire_gst_returns_to_reconciliation()
         return page
+
+    def _wire_gst_returns_to_reconciliation(self):
+        """Full Year Report on the Returns tab opens the Reconciliation tab."""
+        returns_page = getattr(self, "_gst_returns", None)
+        recon_page = getattr(self, "_gst_reconciliation", None)
+        if returns_page is None or recon_page is None:
+            return
+
+        def _open(client, fy):
+            try:
+                recon_page.refresh()
+                recon_page.select_client_year(client, fy)
+                self._switch_gst_tab(_GST_TAB_RECONCILIATION)
+            except Exception as exc:
+                self.log(f"[Error] Could not open the full-year report: {exc}")
+
+        try:
+            returns_page.full_year_requested.connect(_open)
+        except Exception as exc:
+            self.log(f"[Error] Full-year report link unavailable: {exc}")
 
     def _mk_gst_download_tab(self):
         """GST-only download screen: pick clients with GST credentials and

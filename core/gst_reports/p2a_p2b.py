@@ -177,8 +177,10 @@ def build(context, spec) -> ReportResult:
     ]
 
     subtitle = (f"{len(two_a_docs)} documents in 2A, {len(two_b)} in 2B · "
-                f"{len(detail)} rows"
-                + (f" · {len(gaps)} months missing" if gaps else ""))
+                f"{len(detail)} rows")
+    if gaps:
+        subtitle += " · " + common.coverage_note(
+            context, spec, len(coverage) - len(gaps), coverage)
     return ReportResult(
         code=spec.code, title=spec.title, sections=sections, kpis=kpis,
         findings=findings, coverage=coverage, subtitle=subtitle,

@@ -6,6 +6,18 @@ All notable changes to AayDocCapio are documented here.
 
 ### Bug Fixes
 
+#### GST Returns: double-click opens, it never downloads
+- **A double-click on a return now opens the stored report for reading** — it no longer starts a portal download, which is slow and contacts the portal without being asked
+- **Downloading stays on the Download Selected button alone**, so a stray double-click costs nothing
+- **The hints say so** — "Download first, then View Selected" for a report that is not saved yet, "Press View Selected to open" for one that is
+- **The newest month is really the newest** — stored periods sorted as text, so December (`122025`) beat March (`032026`); they now sort by date
+
+#### A full year with only some months downloaded no longer reads as "no data"
+- **The report says what it actually has** — `4 of 12 months compared · 8 missing · 4 stored`, counting a month the portal answered "no records" as stored and a month never fetched as missing
+- **An empty year explains itself** — instead of blank tables, the report names the months already saved, the number still needed and what to press; nothing is exported while there is nothing to export
+- **The year row on GST Returns reads `4 of 12 period(s) stored`**, so a shortfall is visible before leaving the page
+- **Full Year Report opens the reconciliation** for the same client and year, with "Download N missing and build" waiting there
+
 #### Documents of a deleted client no longer show (B-145, #145)
 - **Notices, orders and challans appear only for clients that are in the app** — a client who was deleted (or was never added on this computer) no longer shows their downloaded files in e-Proceedings, GST Proceedings, the Litigation hub or View Challans
 - **The client's files were shown after a delete when the folder survived it** — the delete dialog's "keep the folder" answer, a folder that could not be moved, folders copied in from another machine or restored from a backup

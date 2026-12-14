@@ -57,6 +57,23 @@ def _month_end(year: int, month: int) -> date:
     return date(year, month, calendar.monthrange(year, month)[1])
 
 
+def period_sort_key(period_key: str) -> tuple[int, int]:
+    """Chronological sort key for a ``MMYYYY`` period.
+
+    Sorting the raw string puts December before March (``122025`` > ``032026``),
+    so the *newest* stored period of a year came back as December. Anything that
+    cannot be parsed sorts first and keeps its place.
+    """
+    key = str(period_key or "")
+    match = _PERIOD_RE.match(key)
+    if not match:
+        return (0, 0)
+    month, year = int(match.group(1)), int(match.group(2))
+    if not 1 <= month <= 12:
+        return (0, 0)
+    return (year, month)
+
+
 @dataclass(frozen=True)
 class FiscalYear:
     """A GST financial year, 1 April to 31 March."""
