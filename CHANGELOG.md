@@ -18,6 +18,14 @@ All notable changes to AayDocCapio are documented here.
 - **The year row on GST Returns reads `4 of 12 period(s) stored`**, so a shortfall is visible before leaving the page
 - **Full Year Report opens the reconciliation** for the same client and year, with "Download N missing and build" waiting there
 
+#### GSTR-3B reads the whole return and hides the zero boxes
+- **The 3.1 outward figures were missing** — the parser read a flat `osup_det` at the root, but the portal nests every box under `sup_details`, so the largest number on the return never appeared; all five 3.1 boxes (taxable, zero rated, nil/exempt, reverse charge, non-GST) are now read
+- **Payment of tax now appears** — the live portal keeps it under `taxpayble.returnsDbCdredList`, which the parser never looked at; cash, ITC and negative-liability payments, and net tax payable, are all shown
+- **Net ITC, interest and late fee** are read too, with a `4(C) Net ITC Available` and `5.1 Interest and Late Fee` section
+- **Zero boxes are hidden** — IMPG, IMPS and ISD at zero are boxes the client never used, so they no longer crowd the table
+- **A line that is nil stays** — statutory lines such as "3.1(b) zero rated" are kept at zero, because a nil line is itself an answer
+- **Invoices are never hidden** — a document row is a real invoice whatever its value, so GSTR-1 and 2A/2B tables are untouched
+
 #### Full year: the viewer combines every stored month
 - **Double-click or View Selected with Period set to Full year opens the year combined**, not one arbitrary month
 - **A Month column leads every table**, so April to March read in one scroll instead of opening twelve files

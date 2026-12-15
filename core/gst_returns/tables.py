@@ -33,7 +33,72 @@ def _table(name: str, rows: list[dict], headers: list[str] | None = None) -> Rep
             for key in row:
                 if key not in headers:
                     headers.append(key)
+    if str(name).strip().startswith(_STATEMENT_TABLE_PREFIXES):
+        return ReportTable(name=name, headers=headers, rows=_drop_empty_rows(rows))
     return ReportTable(name=name, headers=headers, rows=rows)
+
+
+#: Columns that name a thing rather than measure it.
+_LABEL_COLUMNS = frozenset({
+    "itc type", "paid through", "place of supply", "type", "description",
+    "particulars", "supplier gstin", "document no", "document date",
+    "document value", "document type", "reverse charge", "irn", "month",
+    "table", "rows", "state", "note", "files", "section", "category",
+})
+
+#: Columns whose "0.00" is meaningful and must keep the row alive.
+_KEEP_ZERO_COLUMNS = frozenset({"total"})
+
+#: Only these tables are summary statements whose rows are portal boxes, where
+#: a zero row is a box the client never used. Every other table holds one row
+#: per document, note or ledger entry, and those are never dropped.
+_STATEMENT_TABLE_PREFIXES = ("3.1", "3.2", "4", "5", "6")
+
+
+def _is_zero(value) -> bool:
+    """True for an amount that is exactly zero, in any portal spelling."""
+    text = str(value).replace(",", "").replace("₹", "").strip()
+    if not text:
+        return True
+    try:
+        return float(text) == 0.0
+    except ValueError:
+        return False
+
+
+def _empty_row(row: dict) -> bool:
+    """A row is empty when every figure is zero and its label is only a code.
+
+    The portal sends a row for every box of a statement, most of them zero for
+    a given client, which buries the figures that matter.
+    - Zero figures with a bare code ("IMPG", "ISD", "OTH"): a box never used.
+      Dropped.
+    - Zero figures with a sentence ("3.1(b) Outward taxable supplies (zero
+      rated)"): a statutory line. Kept, because "this line is nil" is an answer.
+    - Any non-zero figure: kept.
+    """
+    for key, value in row.items():
+        if str(key).strip().lower() in _LABEL_COLUMNS:
+            continue
+        if not _is_zero(value):
+            return False
+    labels = [str(value).strip() for key, value in row.items()
+              if str(key).strip().lower() in _LABEL_COLUMNS
+              and str(value).strip() not in {"", "0", "0.00", "—", "-"}]
+    if not labels:
+        return True                      # nothing at all: drop
+    return all(len(label.split()) == 1 for label in labels)
+
+
+def _drop_empty_rows(rows: list[dict]) -> list[dict]:
+    if not rows:
+        return rows
+    kept = [row for row in rows if not _empty_row(row)]
+    if len(kept) == len(rows):
+        return rows
+    # Never hand back a table with nothing in it: an empty result reads as a
+    # broken file, so a wholly-zero statement keeps one row to show the nil.
+    return kept or rows[:1]
 
 
 def _invoice_rows(groups: Iterable[dict], *, supplier_key: str = "ctin",
@@ -252,15 +317,30 @@ def gstr3b_tables(payload: Any) -> list[ReportTable]:
     root = _gstr1_root(payload)
     tables: list[ReportTable] = []
 
-    outward = _dict(root.get("osup_det"))
-    if outward:
-        tables.append(_table("3.1 Outward Supplies", [{
-            "Taxable Value": money(outward.get("txval")),
-            "IGST": money(outward.get("iamt")),
-            "CGST": money(outward.get("camt")),
-            "SGST": money(outward.get("samt")),
-            "Cess": money(outward.get("csamt")),
-        }]))
+    # The portal nests the 3.1 boxes under sup_details; older fixtures put
+    # osup_det at the root, so both shapes are read.
+    sup = _dict(root.get("sup_details")) or root
+    outward_boxes = (
+        ("3.1(a) Outward taxable supplies (other than zero rated, nil rated and exempted)",
+         "osup_det"),
+        ("3.1(b) Outward taxable supplies (zero rated)", "osup_zero"),
+        ("3.1(c) Other outward supplies (nil rated, exempted)", "osup_nil_exmp"),
+        ("3.1(d) Inward supplies (liable to reverse charge)", "isup_rev"),
+        ("3.1(e) Non-GST outward supplies", "osup_nongst"),
+    )
+    rows = []
+    for label, key in outward_boxes:
+        box = _dict(sup.get(key))
+        if not box:
+            continue
+        rows.append({"Particulars": label,
+                     "Taxable Value": money(box.get("txval")),
+                     "IGST": money(box.get("iamt")),
+                     "CGST": money(box.get("camt")),
+                     "SGST": money(box.get("samt")),
+                     "Cess": money(box.get("csamt"))})
+    if rows:
+        tables.append(_table("3.1 Outward Supplies", rows))
 
     inter = _dict(root.get("inter_sup"))
     if inter:
@@ -278,6 +358,15 @@ def gstr3b_tables(payload: Any) -> list[ReportTable]:
     for entry in _list(itc.get("itc_avl")):
         entry = _dict(entry)
         rows.append({"ITC Type": entry.get("ty", ""),
+                     "Taxable Value": "",
+                     "IGST": money(entry.get("iamt")),
+                     "CGST": money(entry.get("camt")),
+                     "SGST": money(entry.get("samt")),
+                     "Cess": money(entry.get("csamt"))})
+    for entry in _list(itc.get("itc_rev")):
+        entry = _dict(entry)
+        rows.append({"ITC Type": f"Reversal: {entry.get('ty', '')}",
+                     "Taxable Value": "",
                      "IGST": money(entry.get("iamt")),
                      "CGST": money(entry.get("camt")),
                      "SGST": money(entry.get("samt")),
@@ -285,35 +374,128 @@ def gstr3b_tables(payload: Any) -> list[ReportTable]:
     if rows:
         tables.append(_table("4 Eligible ITC", rows))
 
-    inward = _dict(root.get("inward_sup"))
-    if inward:
-        tables.append(_table("5 Exempt/Nil/Non-GST", [{
-            "IGST": money(inward.get("iamt")),
-            "CGST": money(inward.get("camt")),
-            "SGST": money(inward.get("samt")),
-            "Cess": money(inward.get("csamt")),
+    net = _dict(itc.get("itc_net"))
+    if net:
+        tables.append(_table("4(C) Net ITC Available", [{
+            "IGST": money(net.get("iamt")),
+            "CGST": money(net.get("camt")),
+            "SGST": money(net.get("samt")),
+            "Cess": money(net.get("csamt")),
         }]))
 
-    payable = _dict(root.get("taxpayble"))
-    if payable:
+    inward = _dict(root.get("inward_sup"))
+    if inward:
+        details = _list(inward.get("isup_details"))
+        if details:
+            rows = [{"Type": _dict(entry).get("ty", ""),
+                     "Inter-State": money(_dict(entry).get("inter")),
+                     "Intra-State": money(_dict(entry).get("intra"))}
+                    for entry in details]
+            tables.append(_table("5 Exempt/Nil/Non-GST", rows))
+        elif any(_dict(inward).get(key) for key in ("iamt", "camt", "samt", "csamt")):
+            tables.append(_table("5 Exempt/Nil/Non-GST", [{
+                "IGST": money(inward.get("iamt")),
+                "CGST": money(inward.get("camt")),
+                "SGST": money(inward.get("samt")),
+                "Cess": money(inward.get("csamt")),
+            }]))
+
+    interest = _dict(root.get("intr_ltfee"))
+    if interest:
         rows = []
-        for entry in _list(payable.get("pdcash")):
-            entry = _dict(entry)
-            rows.append({"Paid Through": "Cash", "IGST": money(entry.get("iamt")),
+        for key, label in (("intr_details", "Interest"), ("ltfee_details", "Late fee")):
+            entry = _dict(interest.get(key))
+            if not entry:
+                continue
+            rows.append({"Particulars": label,
+                         "IGST": money(entry.get("iamt")),
                          "CGST": money(entry.get("camt")),
                          "SGST": money(entry.get("samt")),
-                         "Cess": money(entry.get("csamt")),
-                         "Total": money(entry.get("tot"))})
-        for entry in _list(payable.get("pditc")):
-            entry = _dict(entry)
-            rows.append({"Paid Through": "ITC", "IGST": money(entry.get("iamt")),
-                         "CGST": money(entry.get("camt")),
-                         "SGST": money(entry.get("samt")),
-                         "Cess": money(entry.get("csamt")),
-                         "Total": money(entry.get("tot"))})
+                         "Cess": money(entry.get("csamt"))})
         if rows:
-            tables.append(_table("6 Payment of Tax", rows))
+            tables.append(_table("5.1 Interest and Late Fee", rows))
+
+    tables.extend(_payment_tables(root))
     return tables or [_table("Summary", [])]
+
+
+def _head_row(head: dict) -> dict:
+    """One payment debit, summed across the tax heads it carries.
+
+    A debit carries either flat ``tx``/``intr``/``tot`` keys or one block per
+    tax head (``igst``, ``cgst``, ``sgst``, ``cess``); both are summed.
+    """
+    head = _dict(head)
+    if any(key in head for key in ("tx", "tot", "intr", "fee")):
+        return {
+            "Tax": money(head.get("tx")),
+            "Interest": money(head.get("intr")),
+            "Penalty": money(head.get("pen")),
+            "Late Fee": money(head.get("fee")),
+            "Total": money(head.get("tot")),
+        }
+    totals = {"Tax": 0.0, "Interest": 0.0, "Penalty": 0.0, "Late Fee": 0.0,
+              "Total": 0.0}
+    for name in ("igst", "cgst", "sgst", "cess"):
+        block = _dict(head.get(name))
+        if not block:
+            continue
+        totals["Tax"] += _num(block.get("tx"))
+        totals["Interest"] += _num(block.get("intr"))
+        totals["Penalty"] += _num(block.get("pen"))
+        totals["Late Fee"] += _num(block.get("fee"))
+        totals["Total"] += _num(block.get("tot"))
+    return {key: money(value) for key, value in totals.items()}
+
+
+def _payment_tables(root: dict) -> list[ReportTable]:
+    """6.1 Payment of tax.
+
+    The live portal nests this under ``taxpayble.bal.returnsDbCdredList`` and
+    keys the amounts by tax head; the flat ``pdcash``/``pditc`` lists are the
+    older shape. Both are read so a stored file of either vintage previews.
+    """
+    payable = _dict(root.get("taxpayble"))
+    ledger = _dict(payable.get("returnsDbCdredList"))
+    if not ledger:
+        ledger = _dict(_dict(payable.get("bal")).get("returnsDbCdredList"))
+
+    tables: list[ReportTable] = []
+    paid = _dict(ledger.get("tax_paid"))
+    for key, label in (("pd_by_cash", "6.1 Paid through cash"),
+                       ("pd_by_itc", "6.1 Paid through ITC"),
+                       ("pd_by_nls", "6.1 Paid by negative liability")):
+        rows = [_head_row(entry) for entry in _list(paid.get(key))]
+        if any(any(not _is_zero(value) for value in row.values()) for row in rows):
+            tables.append(_table(label, rows))
+
+    flat = []
+    for key, label in (("pdcash", "Cash"), ("pditc", "ITC"),
+                       ("pdcash_i", "Cash (interest)"), ("pditc_i", "ITC (interest)")):
+        for entry in _list(payable.get(key)):
+            entry = _dict(entry)
+            flat.append({"Paid Through": label,
+                         "IGST": money(entry.get("iamt")),
+                         "CGST": money(entry.get("camt")),
+                         "SGST": money(entry.get("samt")),
+                         "Cess": money(entry.get("csamt")),
+                         "Total": money(entry.get("tot"))})
+    if flat:
+        tables.append(_table("6.1 Payment of Tax", flat))
+
+    net = _list(ledger.get("net_tax_pay"))
+    if net:
+        rows = []
+        for entry in net:
+            entry = _dict(entry)
+            rows.append({"Tax Head": " · ".join(
+                f"{head.upper()} {money(_dict(entry.get(head)).get('tot'))}"
+                for head in ("igst", "cgst", "sgst", "cess")
+                if not _is_zero(_dict(entry.get(head)).get("tot")))})
+        rows = [row for row in rows if row["Tax Head"]]
+        if rows:
+            tables.append(_table("6.1 Net tax payable", rows))
+    return tables
 
 
 def tables_for(report_code: str, payload: Any) -> list[ReportTable]:

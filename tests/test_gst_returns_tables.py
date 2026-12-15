@@ -63,7 +63,7 @@ def test_gstr3b_tables():
     names = [table.name for table in tables]
     assert "3.1 Outward Supplies" in names
     assert "4 Eligible ITC" in names
-    assert "6 Payment of Tax" in names
+    assert "6.1 Payment of Tax" in names
 
 
 def test_unknown_report_falls_back_to_generic_table():
@@ -126,3 +126,61 @@ def test_multi_part_payloads_are_merged_for_preview(tmp_path):
     b2b = next(table for table in tables if table.name == "B2B")
     assert {row["Supplier GSTIN"] for row in b2b.rows} == {
         "11BBBBB1111B1Z1", "22CCCCC2222C2Z2"}
+
+
+def test_zero_itc_boxes_are_dropped_but_lines_with_figures_stay():
+    """Regression: 3B listed IMPG/IMPS/ISD at zero, burying the real figures."""
+    payload = {"data": {
+        "sup_details": {
+            "osup_det": {"txval": 2500000, "iamt": 0, "camt": 200000, "samt": 200000},
+            "osup_zero": {"txval": 0, "iamt": 0, "camt": 0, "samt": 0},
+        },
+        "itc_elg": {"itc_avl": [
+            {"ty": "IMPG", "iamt": 0, "camt": 0, "samt": 0, "csamt": 0},
+            {"ty": "IMPS", "iamt": 0, "camt": 0, "samt": 0, "csamt": 0},
+            {"ty": "ISD", "iamt": 0, "camt": 0, "samt": 0, "csamt": 0},
+            {"ty": "OTH", "iamt": 461477, "camt": 105, "samt": 105, "csamt": 0},
+        ]},
+    }}
+    tables = {table.name: table for table in gstr3b_tables(payload)}
+
+    itc = tables["4 Eligible ITC"]
+    kinds = [row["ITC Type"] for row in itc.rows]
+    assert kinds == ["OTH"], kinds
+
+    # The statutory nil line is kept: "this line is nil" is an answer.
+    outward = tables["3.1 Outward Supplies"]
+    assert len(outward.rows) == 2
+    assert "zero rated" in outward.rows[1]["Particulars"]
+
+
+def test_payment_block_is_read_from_the_live_portal_shape():
+    payload = {"data": {"taxpayble": {"returnsDbCdredList": {
+        "tax_paid": {"pd_by_cash": [
+            {"igst": {"tx": 0, "tot": 0}, "cgst": {"tx": 20000, "tot": 20000},
+             "sgst": {"tx": 20000, "tot": 20000}, "cess": {"tx": 0, "tot": 0}},
+        ], "pd_by_itc": [
+            {"igst": {"tx": 0, "tot": 0}, "cgst": {"tx": 0, "tot": 0},
+             "sgst": {"tx": 0, "tot": 0}, "cess": {"tx": 0, "tot": 0}},
+        ]},
+        "net_tax_pay": [
+            {"igst": {"tot": 49865}, "cgst": {"tot": 200888}, "sgst": {"tot": 200888}},
+        ],
+    }}}}
+    tables = {table.name: table for table in gstr3b_tables(payload)}
+    cash = tables["6.1 Paid through cash"]
+    assert cash.rows[0]["Tax"] == "40000.00"
+    assert cash.rows[0]["Total"] == "40000.00"
+    # An all-zero payment mode is a box not used.
+    assert "6.1 Paid through ITC" not in tables
+    net = tables["6.1 Net tax payable"]
+    assert "IGST 49865.00" in net.rows[0]["Tax Head"]
+
+
+def test_document_tables_are_never_filtered_for_zero_rows():
+    """A tiny or zero-value invoice is still a document: it must not vanish."""
+    from core.gst_returns.tables import _table
+    rows = [{"Supplier GSTIN": "11BBBBB1111B1Z1", "Document No": "B-1",
+             "Document Value": "0.00", "Taxable Value": "0.00", "IGST": "0.00"}]
+    table = _table("B2B", rows)
+    assert len(table.rows) == 1
