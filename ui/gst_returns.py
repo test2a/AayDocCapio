@@ -36,6 +36,7 @@ from core.gst_returns.query import (
     find_record,
     has_preview,
     preview_tables,
+    preview_tables_for_year,
     records_for,
 )
 from core.gst_returns.registry import get_report, ledgers, returns
@@ -309,29 +310,44 @@ class _DownloadWorker(QThread):
 
 
 class GstReportViewer(QDialog):
-    """Read-only preview of one stored return."""
+    """Read-only preview of one stored return, or of a whole year combined."""
 
-    def __init__(self, client_dir: str, record, parent=None):
+    def __init__(self, client_dir: str, record, parent=None, *,
+                 year_records: list | None = None, period_label=None):
         super().__init__(parent)
         self._client_dir = client_dir
         self._record = record
-        self.setWindowTitle(f"{get_report(record.report_code).display} — {record.period_key}")
+        self._year_records = list(year_records or [])
+        self._period_label = period_label
+        is_year = bool(self._year_records)
+        display = get_report(record.report_code).display
+        self.setWindowTitle(f"{display} — {'Full year' if is_year else record.period_key}")
         self.resize(980, 680)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 14, 16, 14)
         layout.setSpacing(10)
 
-        title = _lbl(get_report(record.report_code).display, 15, bold=True)
+        title = _lbl(display, 15, bold=True)
         layout.addWidget(title)
-        meta = " · ".join(item for item in (
-            f"Period {record.period_key}",
-            f"FY {record.fy_key}",
-            f"Status {record.status}",
-            f"ARN {record.arn}" if record.arn else "",
-            f"{len(record.files)} file(s)") if item)
+        if is_year:
+            stored = len(self._year_records)
+            files = sum(len(item.files) for item in self._year_records)
+            meta = (f"Full year {record.fy_key} · {stored} month(s) stored · "
+                    f"{files} file(s) · every month combined below")
+        else:
+            meta = " · ".join(item for item in (
+                f"Period {record.period_key}",
+                f"FY {record.fy_key}",
+                f"Status {record.status}",
+                f"ARN {record.arn}" if record.arn else "",
+                f"{len(record.files)} file(s)") if item)
         layout.addWidget(_muted(meta, 10))
 
-        tables = preview_tables(client_dir, record)
+        if is_year:
+            tables = preview_tables_for_year(
+                client_dir, self._year_records, period_label=self._period_label)
+        else:
+            tables = preview_tables(client_dir, record)
         if tables:
             tabs = QTabWidget()
             for table in tables:
@@ -343,15 +359,26 @@ class GstReportViewer(QDialog):
                 f"QFrame {{ background:{_t().bg_table_alt}; border:1px solid {_t().border};"
                 f" border-radius:8px; }}")
             bv = QVBoxLayout(box)
-            bv.addWidget(_muted(
-                "No table preview is available for this record. Open the saved "
-                "JSON/PDF/Excel file in the system viewer.", 11))
+            if is_year:
+                bv.addWidget(_muted(
+                    "No month of this year has a table to show yet. Download the "
+                    "months you need, then open the year again.", 11))
+            else:
+                bv.addWidget(_muted(
+                    "No table preview is available for this record. Open the saved "
+                    "JSON/PDF/Excel file in the system viewer.", 11))
             layout.addWidget(box, 1)
 
         actions = QHBoxLayout()
-        for item in record.files:
-            if item.format not in ("json", "xlsx", "pdf"):
+        record_files = ([(item, record) for item in record.files]
+                        if not is_year else
+                        [(item, source) for source in self._year_records
+                         for item in source.files])
+        shown_formats = set()
+        for item, _source in record_files:
+            if item.format not in ("json", "xlsx", "pdf") or item.format in shown_formats:
                 continue
+            shown_formats.add(item.format)
             path = os.path.join(client_dir, item.rel_path.replace("/", os.sep))
             if not os.path.isfile(path):
                 continue
@@ -821,6 +848,13 @@ class GstReturnsPage(QWidget):
 
     def _view_selected(self) -> None:
         code = self._selected_code()
+        if not code:
+            QMessageBox.information(self, "Nothing to View",
+                                    "Select a report row first.")
+            return
+        if self._is_full_year():
+            self._preview_year(code)
+            return
         record = self._row_record(code)
         if record is None:
             QMessageBox.information(
@@ -829,17 +863,40 @@ class GstReturnsPage(QWidget):
             return
         self._preview(record)
 
+    def _is_full_year(self) -> bool:
+        return (self._period_combo.currentData() or "") == "full"
+
+    def _row_records(self, code: str) -> list:
+        for entry in self._rows:
+            if entry["definition"].code == code:
+                return list(entry["records"])
+        return []
+
+    def _preview_year(self, code: str) -> None:
+        """Open every stored month of the year in one combined view."""
+        records = self._row_records(code)
+        if not records:
+            QMessageBox.information(
+                self, "Nothing to View",
+                "No month of this year is downloaded yet. Tick the report and "
+                "press Download Selected first.")
+            return
+        self._preview(records[-1], year_records=records)
+
     def _on_row_double_clicked(self, row: int, _column: int) -> None:
         """Open the viewer for the row. A double-click never starts a download.
 
         Downloading talks to the portal and is slow, so it stays a deliberate
         action on the Download Selected button; double-click only reads what is
-        already stored.
+        already stored. In Full year mode every stored month is combined.
         """
         item = self._table.item(row, 0)
         if item is None:
             return
         code = str(item.data(Qt.ItemDataRole.UserRole) or "")
+        if self._is_full_year():
+            self._preview_year(code)
+            return
         record = self._row_record(code)
         if record is None:
             QMessageBox.information(
@@ -937,11 +994,21 @@ class GstReturnsPage(QWidget):
     # ------------------------------------------------------------------
     # View / open
     # ------------------------------------------------------------------
-    def _preview(self, record) -> None:
+    def _preview(self, record, *, year_records=None) -> None:
         if not record:
             return
-        dialog = GstReportViewer(self._client_dir(), record, self)
+        dialog = GstReportViewer(self._client_dir(), record, self,
+                                 year_records=year_records,
+                                 period_label=self._period_label_for)
         dialog.exec()
+
+    def _period_label_for(self, period_key: str) -> str:
+        """A period key as the month name shown in the picker."""
+        try:
+            from core.gst_returns.model import Period
+            return Period.parse(period_key, kind="month").label
+        except ValueError:
+            return period_key
 
     def _open_full_year_report(self) -> None:
         """Hand the current client and year to the Reconciliation tab."""

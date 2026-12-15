@@ -61,6 +61,15 @@ Double-clicking a row on the Returns tab opens the stored report for reading.
 It never starts a download; only **Download Selected** does, because a
 download contacts the portal and can take a while.
 
+### Reading a whole year in the viewer
+
+With Period set to **Full year**, double-click (or **View Selected**) opens the
+year combined rather than a single month. Each table shows one row per document
+or figure with a **Month** column first, so April to March read in one scroll.
+A **Months without data** tab names the months the portal had nothing for, so a
+gap is never silent. With a single month selected, the viewer opens just that
+month as before.
+
 ## Report 1 — GSTR-3B vs GSTR-1 vs GSTR-2B
 
 One row per month: outward taxable value and tax declared in GSTR-1, the same in

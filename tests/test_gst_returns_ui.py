@@ -7,7 +7,7 @@ import os
 import pytest
 
 from core.gst_returns.model import Provenance, ReturnRecord
-from core.gst_returns.query import client_folder, preview_tables
+from core.gst_returns.query import client_folder, preview_tables, records_for
 from core.gst_returns.store import attach_file, upsert_return
 from ui.gst_returns import GstReportViewer, GstReturnsPage
 
@@ -267,7 +267,8 @@ def test_double_click_opens_the_viewer_and_never_downloads(qapp, tmp_path):
     page = _page(qapp, tmp_path)
     downloads, opened = [], []
     page._download_codes = lambda codes: downloads.append(list(codes))
-    page._preview = lambda record: opened.append(record.period_key)
+    page._preview = lambda record, **kw: opened.append(
+        (record.period_key, len(kw.get("year_records") or [])))
     try:
         page._fy_combo.setCurrentText("2025-26")
         page._period_combo.setCurrentIndex(page._period_combo.findData("full"))
@@ -275,7 +276,26 @@ def test_double_click_opens_the_viewer_and_never_downloads(qapp, tmp_path):
                    if page._table.item(row, 0).text() == "GSTR-3B")
         page._on_row_double_clicked(row, 0)
         assert downloads == [], "double-click must not start a download"
-        assert opened == ["032026"]
+        # Full year: the newest record plus every stored month to combine.
+        assert opened == [("032026", 12)]
+    finally:
+        page.deleteLater()
+
+
+def test_double_click_single_month_opens_only_that_record(qapp, tmp_path):
+    _seed_year(tmp_path)
+    page = _page(qapp, tmp_path)
+    opened = []
+    page._preview = lambda record, **kw: opened.append(
+        (record.period_key, kw.get("year_records")))
+    try:
+        page._fy_combo.setCurrentText("2025-26")
+        page._period_combo.setCurrentIndex(
+            page._period_combo.findData("102025"))
+        row = next(row for row in range(page._table.rowCount())
+                   if page._table.item(row, 0).text() == "GSTR-3B")
+        page._on_row_double_clicked(row, 0)
+        assert opened == [("102025", None)]
     finally:
         page.deleteLater()
 
@@ -330,4 +350,76 @@ def test_full_year_report_button_hands_client_and_year_to_reconciliation(
         page._open_full_year_report()
         assert seen == [("Sample Client", "2024-25")]
     finally:
+        page.deleteLater()
+
+
+def test_full_year_view_combines_every_stored_month(tmp_path):
+    """Regression: a full-year row opened one month and said 'no preview'."""
+    from core.gst_returns.query import preview_tables_for_year
+    from tests.gst_report_fixtures import FY, seed_complete_year
+
+    client_dir = client_folder(str(tmp_path), CLIENT)
+    seed_complete_year(client_dir)
+    records = records_for(client_dir, fy=FY, report_code="GSTR1")
+    assert len(records) == 12
+
+    tables = preview_tables_for_year(
+        client_dir, records, period_label=lambda key: f"M{key}")
+    assert tables
+    summary = next(table for table in tables if table.name == "Summary")
+    assert summary.headers[0] == "Month"
+    assert len(summary.rows) == 12
+    assert summary.rows[0]["Month"] == "M042025"
+    assert summary.rows[-1]["Month"] == "M032026"
+
+
+def test_full_year_view_names_months_with_no_data(tmp_path):
+    from core.gst_returns.query import preview_tables_for_year
+    from tests.gst_report_fixtures import FY, MONTHS, write_record, gstr3b_payload
+
+    client_dir = client_folder(str(tmp_path), CLIENT)
+    write_record(client_dir, "GSTR3B", "042025", gstr3b_payload())
+    write_record(client_dir, "GSTR3B", MONTHS[1], gstr3b_payload())
+    write_record(client_dir, "GSTR3B", "062025", gstr3b_payload(), status="not_filed")
+
+    records = records_for(client_dir, fy=FY, report_code="GSTR3B")
+    tables = preview_tables_for_year(client_dir, records)
+    names = [table.name for table in tables]
+    assert names
+    notes = next((table for table in tables
+                  if table.name == "Months without data"), None)
+    assert notes is not None
+    assert len(notes.rows) == 1
+
+
+def test_full_year_replaceable_by_opening_the_viewer(qapp, tmp_path):
+    from tests.gst_report_fixtures import seed_complete_year
+
+    client_dir = client_folder(str(tmp_path), CLIENT)
+    seed_complete_year(client_dir)
+    page = _page(qapp, tmp_path)
+    seen = {}
+
+    class _FakeViewer(GstReportViewer):
+        def __init__(self, client_dir, record, parent=None, **kwargs):
+            seen["year_records"] = len(kwargs.get("year_records") or [])
+            super().__init__(client_dir, record, parent, **kwargs)
+            seen["title"] = self.windowTitle()
+
+        def exec(self):
+            return 0
+
+    import ui.gst_returns as module
+    original = module.GstReportViewer
+    module.GstReportViewer = _FakeViewer
+    try:
+        page._fy_combo.setCurrentText("2025-26")
+        page._period_combo.setCurrentIndex(page._period_combo.findData("full"))
+        row = next(row for row in range(page._table.rowCount())
+                   if page._table.item(row, 0).text() == "GSTR-1")
+        page._on_row_double_clicked(row, 0)
+        assert seen["year_records"] == 12
+        assert seen["title"].endswith("Full year")
+    finally:
+        module.GstReportViewer = original
         page.deleteLater()

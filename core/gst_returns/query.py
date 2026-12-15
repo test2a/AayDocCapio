@@ -129,6 +129,76 @@ def preview_tables(client_dir: str, record: ReturnRecord):
     return tables_for(record.report_code, payload)
 
 
+def preview_tables_for_year(client_dir: str, records: list, *,
+                            period_label=None) -> list[ReportTable]:
+    """Every stored month of a year combined into one set of tables.
+
+    A full-year row has no single file to open, so the viewer builds one table
+    per section, with each month's rows stacked under a Month column. Months
+    that stored no file (portal said "no records") are skipped but named in the
+    Notes table, so a missing month is never silent.
+    """
+    from core.gst_returns.model import ReportTable, period_sort_key
+
+    usable, empty = [], []
+    for record in sorted(records or [],
+                         key=lambda item: period_sort_key(item.period_key)):
+        tables = preview_tables(client_dir, record)
+        populated = [table for table in tables if table.rows]
+        if populated:
+            usable.append((record.period_key, populated))
+        else:
+            empty.append(record)
+
+    if not usable:
+        return []
+
+    order: list[str] = []
+    by_name: dict[str, list[ReportTable]] = {}
+    for _period, tables in usable:
+        for table in tables:
+            if table.name not in by_name:
+                order.append(table.name)
+                by_name[table.name] = []
+            by_name[table.name].append(table)
+
+    combined: list[ReportTable] = []
+    for name in order:
+        headers: list[str] = ["Month"]
+        rows: list[dict] = []
+        for period, table in _iter_named(usable, name):
+            label = period_label(period) if period_label else period
+            for row in table.rows:
+                merged = {"Month": label}
+                merged.update(row)
+                rows.append(merged)
+            for header in table.headers:
+                if header not in headers:
+                    headers.append(header)
+        combined.append(ReportTable(name=name, headers=headers, rows=rows))
+
+    notes = []
+    for record in empty:
+        label = period_label(record.period_key) if period_label else record.period_key
+        notes.append({
+            "Month": label,
+            "Note": record.error_message or record.status.replace("_", " ").title(),
+            "Files": str(len(record.files)),
+        })
+    if notes:
+        combined.append(ReportTable(name="Months without data", headers=["Month", "Note", "Files"],
+                                    rows=notes))
+    return combined
+
+
+def _iter_named(usable, name):
+    """(period_key, table) for each month that has a table called ``name``."""
+    for period, tables in usable:
+        for table in tables:
+            if table.name == name:
+                yield period, table
+
+
 def has_preview(client_dir: str, record: ReturnRecord | None) -> bool:
     if record is None:
         return False

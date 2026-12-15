@@ -18,6 +18,12 @@ All notable changes to AayDocCapio are documented here.
 - **The year row on GST Returns reads `4 of 12 period(s) stored`**, so a shortfall is visible before leaving the page
 - **Full Year Report opens the reconciliation** for the same client and year, with "Download N missing and build" waiting there
 
+#### Full year: the viewer combines every stored month
+- **Double-click or View Selected with Period set to Full year opens the year combined**, not one arbitrary month
+- **A Month column leads every table**, so April to March read in one scroll instead of opening twelve files
+- **A "Months without data" tab names the months the portal had nothing for**, instead of failing silently
+- **The old message is gone** — "No table preview is available for this record" appeared because the viewer opened a single month that happened to hold no table
+
 #### Documents of a deleted client no longer show (B-145, #145)
 - **Notices, orders and challans appear only for clients that are in the app** — a client who was deleted (or was never added on this computer) no longer shows their downloaded files in e-Proceedings, GST Proceedings, the Litigation hub or View Challans
 - **The client's files were shown after a delete when the folder survived it** — the delete dialog's "keep the folder" answer, a folder that could not be moved, folders copied in from another machine or restored from a backup
