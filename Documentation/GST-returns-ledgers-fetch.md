@@ -50,6 +50,13 @@ must run from the matching host so the browser sends that host's cookies and
 the WAF sees a real portal request. The existing B-42 finding applies: do not
 replace this with raw `requests`/`httpx`.
 
+The GSTR-2B host is never navigated to directly: the WAF answers a direct
+`goto` to `gstr2b.gst.gov.in` with its access-denied page. The app reaches it
+the way a user does — on the Returns dashboard it presses **SEARCH** for the
+period (the return tiles render only after that), then clicks the **GSTR-2B**
+tile, which opens `gstr2b.gst.gov.in/gstr2b/auth/gstr2b/summary` in the same
+tab. `GstSession.open_gstr2b()` implements that sequence.
+
 ## Period and filing-status conventions
 
 - `rtn_prd` is `MMYYYY` — October 2024 is `102024`.

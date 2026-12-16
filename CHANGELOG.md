@@ -6,6 +6,12 @@ All notable changes to AayDocCapio are documented here.
 
 ### Bug Fixes
 
+#### GSTR-2B downloads again — the portal's own link is followed
+- **GSTR-2B failed every time with "access denied"** — the app navigated straight to `gstr2b.gst.gov.in`, which the GST WAF answers with its access-denied page
+- **It now goes through the Returns dashboard** — runs the period SEARCH so the return tiles render, then clicks the GSTR-2B tile, which opens the 2B host the way the portal expects
+- **Never a direct navigation to the 2B host**, so a download no longer poisons the rest of the run with a block message
+- **GSTR-2A stays on the returns host**, which is why it worked while 2B did not
+
 #### GST Returns: double-click opens, it never downloads
 - **A double-click on a return now opens the stored report for reading** — it no longer starts a portal download, which is slow and contacts the portal without being asked
 - **Downloading stays on the Download Selected button alone**, so a stray double-click costs nothing

@@ -83,12 +83,103 @@ def test_returns_call_stays_put_when_already_on_host():
 
 
 def test_gstr2b_call_parks_on_its_own_host():
-    session, page = _session(
-        "https://return.gst.gov.in/returns/auth/dashboard")
-    session._host_urls["gstr2b.gst.gov.in"] = GSTR2B_URL
+    page = ClickablePage("https://return.gst.gov.in/returns/auth/dashboard")
+    session = GstSession(page)
 
     asyncio.run(session.get_json(
         "https://gstr2b.gst.gov.in/gstr2b/auth/api/gstr2b/getjson?rtnprd=042026"))
 
-    assert GSTR2B_URL in page.gotos
-    assert page.url.startswith("https://gstr2b.gst.gov.in")
+    # The 2B host is reached by its dashboard link, never by a direct goto.
+    assert session.page.url.startswith("https://gstr2b.gst.gov.in")
+    assert GSTR2B_URL not in page.gotos
+
+
+# ---------------------------------------------------------------------------
+# GSTR-2B is reached through the Returns dashboard link, never by direct goto
+# ---------------------------------------------------------------------------
+
+class ClickablePage(FakePage):
+    """A returns dashboard whose tiles appear only after SEARCH is pressed."""
+
+    def __init__(self, url: str, *, opens_2b: bool = True):
+        super().__init__(url)
+        self.opens_2b = opens_2b
+        self.searched = False
+        self.search_clicks = 0
+
+    async def evaluate(self, script: str, arg=None):
+        self.evaluated.append((script, arg))
+        if "fetch(" in script:
+            return {"status": 200, "body": {"ok": True}, "text": ""}
+        if arg is None and "GSTR-2B" in script:
+            return self.searched          # tiles visible only after SEARCH
+        if arg is None and "search" in script:
+            self.search_clicks += 1
+            self.searched = True
+            return True
+        if arg is None and "querySelectorAll('a,button')" in script:
+            if not self.searched:
+                return False
+            if self.opens_2b:
+                tab = FakePage(GSTR2B_URL)
+                tab.context = self.context
+                self.context.pages.append(tab)
+            return True
+        if isinstance(arg, dict) \
+                and "2b" in str(arg.get("text", "")).lower().replace("-", ""):
+            if not self.searched:
+                return False
+            if self.opens_2b:
+                tab = FakePage(GSTR2B_URL)
+                tab.context = self.context
+                self.context.pages.append(tab)
+            return True
+        return True
+
+
+def test_gstr2b_opens_through_the_returns_dashboard_link():
+    """Regression: GSTR-2B always failed because the app navigated straight
+    to gstr2b.gst.gov.in, which the WAF answers with access denied."""
+    page = ClickablePage("https://services.gst.gov.in/services/auth/dashboard")
+    session = GstSession(page)
+
+    assert asyncio.run(session.open_gstr2b()) is True
+    assert session.page.url.startswith("https://gstr2b.gst.gov.in")
+    # The GSTR-2B host must never be opened by direct navigation.
+    for candidate in page.context.pages:
+        assert GSTR2B_URL not in candidate.gotos
+    # The dashboard was searched first so the GSTR-2B tile existed.
+    assert page.searched is True
+    assert page.search_clicks == 1
+
+
+def test_gstr2b_skips_search_when_the_tiles_are_already_shown():
+    page = ClickablePage("https://return.gst.gov.in/returns/auth/dashboard")
+    page.searched = True
+    session = GstSession(page)
+
+    assert asyncio.run(session.open_gstr2b()) is True
+    assert page.search_clicks == 0
+
+
+def test_gstr2b_returns_false_when_no_link_opens_and_never_navigates_directly():
+    page = ClickablePage("https://services.gst.gov.in/services/auth/dashboard",
+                         opens_2b=False)
+    session = GstSession(page)
+
+    assert asyncio.run(session.open_gstr2b()) is False
+    for candidate in page.context.pages:
+        assert GSTR2B_URL not in candidate.gotos
+        assert not candidate.url.lower().startswith("https://gstr2b.gst.gov.in")
+
+
+def test_gstr2b_reuses_an_already_open_tab():
+    first = FakePage("https://services.gst.gov.in/services/auth/dashboard")
+    two_b = FakePage(GSTR2B_URL)
+    two_b.context = first.context
+    first.context.pages.append(two_b)
+    session = GstSession(first)
+
+    assert asyncio.run(session.open_gstr2b()) is True
+    assert session.page is two_b
+    assert first.gotos == []
