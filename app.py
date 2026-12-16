@@ -2867,6 +2867,10 @@ class AayDocCapioApp(QMainWindow):
             "Convert AIS JSON to Excel",
             "Per-category sheets, capital market consolidation, auto-computed STCG & LTCG.",
             "document", self._convert_ais_json_manual))
+        grid.addWidget(self._mk_action_card(
+            "Generate Computation of Income",
+            "Reads the client's ITR JSON, 26AS/168 and AIS and builds the computation with TDS reconciliation.",
+            "document", self._generate_computation_manual))
         outer.addLayout(grid)
         outer.addStretch(1)
         return page
@@ -8199,6 +8203,16 @@ class AayDocCapioApp(QMainWindow):
             msg += f"\n\n{len(fail_files)} file(s) failed — check PAN / DOB and the log."
             msg += "\n" + "\n".join(f"  • {f}" for f in fail_files)
         QMessageBox.information(self, "AIS Convert Complete", msg)
+
+    def _generate_computation_manual(self):
+        from ui.income_tax_computation import ComputationDialog
+        dlg = ComputationDialog(
+            self,
+            self.vault.get_all_assessees(),
+            self._ay_entries,
+            download_root=self.dir_lbl.text(),
+        )
+        dlg.exec()
 
     def _auto_convert_26as(self, set_status=None):
         from automation.as26_converter import convert_26as_txt
