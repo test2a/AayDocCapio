@@ -12,12 +12,13 @@ async def _dump_inputs(page: Page, log):
             for (const el of document.querySelectorAll('input, button, a, [role="button"]')) {
                 const r = el.getBoundingClientRect();
                 if (r.width === 0 && r.height === 0) continue;
+                const type = el.getAttribute('type') || '';
                 out.push({
                     tag: el.tagName.toLowerCase(),
-                    type: el.getAttribute('type') || '',
+                    type: type,
                     id: el.id || '',
                     placeholder: el.getAttribute('placeholder') || '',
-                    text: (el.innerText || el.value || '').trim().replace(/\\s+/g,' ').slice(0,60),
+                    text: type === 'password' ? '********' : (el.innerText || el.value || '').trim().replace(/\\s+/g,' ').slice(0,60),
                 });
             }
             return { url: location.href, controls: out };
@@ -194,18 +195,26 @@ async def _do_login(page, user_id, uid_masked, password, log_callback, is_runnin
     except Exception:
         pass
 
-    # ── Step 3: Wait for SAM checkbox, tick it, click Continue ───────────────
-    log_callback("[Auth] Waiting for SAM page (Step 2)...")
+    # ── Step 3: Wait for the password/SAM page ───────────────────────────────
+    # Current portal layout shows the Secure Access Message checkbox and the
+    # password field together on #/login/password. Older layout showed only
+    # the checkbox first and moved to method selection after Continue.
+    log_callback("[Auth] Waiting for password page (Step 2)...")
     await update_browser_status(page, "Auth: Waiting for Step 2...")
 
     sam_found = False
+    password_field_ready = False
     for _ in range(200):    # 200 × 300ms = 60s
         await asyncio.sleep(0.3)
         try:
             sam_found = await page.locator("id=passwordCheckBox-input").first.is_visible()
         except Exception:
             sam_found = False
-        if sam_found:
+        try:
+            password_field_ready = await page.locator("id=loginPasswordField").first.is_visible()
+        except Exception:
+            password_field_ready = False
+        if sam_found or password_field_ready:
             break
 
         # Fast-fail if locked account or invalid PAN error appears during the wait
@@ -246,67 +255,88 @@ async def _do_login(page, user_id, uid_masked, password, log_callback, is_runnin
         except Exception:
             pass
 
-    if not sam_found:
+    if not sam_found and not password_field_ready:
         await _dump_inputs(page, log_callback)
         raise RuntimeError("SAM page (Step 2) did not appear after PAN entry.")
 
-    log_callback("[Auth] SAM page ready — ticking checkbox...")
-    try:
-        await page.check("id=passwordCheckBox-input", force=True)
-    except Exception:
-        await page.evaluate("""() => {
-            const cb = document.getElementById('passwordCheckBox-input');
-            if (cb && !cb.checked) cb.click();
-        }""")
-
-    # ── Step 4: Select Password login method ─────────────────────────────────
-    log_callback("[Auth] Clicking Continue on SAM page...")
-    if not await _click_btn(page, log_callback, timeout=15000):
-        log_callback("[Auth] Continue on SAM page not clickable — pressing Enter on checkbox")
+    if sam_found:
+        log_callback("[Auth] SAM page ready — ticking checkbox...")
         try:
-            await page.locator("id=passwordCheckBox-input").first.press("Enter")
+            checkbox = page.locator("id=passwordCheckBox-input").first
+            if not await checkbox.is_checked():
+                # Click the Material wrapper so Angular registers the change.
+                # A forced click on the hidden native input can tick the box
+                # visually without enabling the Continue button.
+                clicked_cb = False
+                for cb_sel in ("mat-checkbox", "label[for='passwordCheckBox-input']"):
+                    try:
+                        cb_el = page.locator(cb_sel).first
+                        if await cb_el.is_visible():
+                            await cb_el.click(timeout=5000)
+                            clicked_cb = True
+                            break
+                    except Exception:
+                        continue
+                if not clicked_cb:
+                    await checkbox.check(force=True)
         except Exception:
-            pass
+            try:
+                await page.evaluate("""() => {
+                    const cb = document.getElementById('passwordCheckBox-input');
+                    if (cb && !cb.checked) cb.click();
+                }""")
+            except Exception:
+                pass
 
-    # After SAM Continue the portal may show a method-selection page
-    # (#/login/otpOptions) with Password and OTP radios, OR may skip straight
-    # to the password field. Wait briefly to see which page we land on.
-    log_callback("[Auth] Waiting for method selection or password field...")
-    await update_browser_status(page, "Auth: Selecting login method...")
-
-    _method_selected = False
-    for _sel in (
-        # Angular Material radio label — portal renders "Password" as label text
-        "xpath=//label[contains(normalize-space(.), 'Password') and not(contains(normalize-space(.), 'OTP'))]",
-        # Fallback: first mat-radio input (Password is always radio 0)
-        "input[type='radio']#mat-radio-0-input",
-        "input[type='radio']:first-of-type",
-    ):
+    if not password_field_ready:
         try:
-            await page.wait_for_selector(_sel, state="visible", timeout=4000)
-            await page.locator(_sel).first.click(force=True)
-            log_callback(f"[Auth] Password method selected via: {_sel}")
-            _method_selected = True
-            break
+            password_field_ready = await page.locator("id=loginPasswordField").first.is_visible()
         except Exception:
-            pass
+            password_field_ready = False
 
-    if _method_selected:
-        # Method selection page needs its own Continue click
-        log_callback("[Auth] Clicking Continue after selecting Password method...")
-        await _click_btn(page, log_callback, timeout=10000)
+    if password_field_ready:
+        # Current single-page layout: checkbox and password are on the same
+        # page; Continue enables only once both are filled.
+        log_callback("[Auth] Password page ready — skipping method selection.")
+        await update_browser_status(page, "Auth: Entering password...")
     else:
-        log_callback("[Auth] Method selection page not seen — assuming password field follows directly.")
+        # ── Older two-step layout: Continue -> method selection -> password ──
+        log_callback("[Auth] Clicking Continue on SAM page...")
+        await _click_btn(page, log_callback, timeout=15000)
 
-    # ── Step 5: Wait for password field, fill it ──────────────────────────────
-    log_callback("[Auth] Waiting for password field...")
-    await update_browser_status(page, "Auth: Entering password...")
+        log_callback("[Auth] Waiting for method selection or password field...")
+        await update_browser_status(page, "Auth: Selecting login method...")
 
-    try:
-        await page.wait_for_selector("id=loginPasswordField", state="visible", timeout=15000)
-    except Exception:
-        await _dump_inputs(page, log_callback)
-        raise RuntimeError("Password field did not appear after selecting login method.")
+        _method_selected = False
+        for _sel in (
+            # Angular Material radio label — portal renders "Password" as label text
+            "xpath=//label[contains(normalize-space(.), 'Password') and not(contains(normalize-space(.), 'OTP'))]",
+            # Fallback: first mat-radio input (Password is always radio 0)
+            "input[type='radio']#mat-radio-0-input",
+            "input[type='radio']:first-of-type",
+        ):
+            try:
+                await page.wait_for_selector(_sel, state="visible", timeout=4000)
+                await page.locator(_sel).first.click(force=True)
+                log_callback(f"[Auth] Password method selected via: {_sel}")
+                _method_selected = True
+                break
+            except Exception:
+                pass
+
+        if _method_selected:
+            log_callback("[Auth] Clicking Continue after selecting Password method...")
+            await _click_btn(page, log_callback, timeout=10000)
+        else:
+            log_callback("[Auth] Method selection page not seen — assuming password field follows directly.")
+
+        log_callback("[Auth] Waiting for password field...")
+        await update_browser_status(page, "Auth: Entering password...")
+        try:
+            await page.wait_for_selector("id=loginPasswordField", state="visible", timeout=15000)
+        except Exception:
+            await _dump_inputs(page, log_callback)
+            raise RuntimeError("Password field did not appear after selecting login method.")
 
     log_callback("[Auth] Entering password...")
     await page.fill("id=loginPasswordField", password)
