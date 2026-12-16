@@ -1360,3 +1360,24 @@ the first fetch worked, every later fetch said `bad_input`.
   keeps the search value apart, saving never overwrites it, two fetches in a
   row stay usable, a damaged record is repaired for both paths, and the failure
   message is plain English). 520 tests pass.
+
+## B-148 — Income Tax login stopped on the PAN screen (2026-12-16)
+
+- **Symptom** — Auto-Fetch logged "Clicking Continue after PAN..." with no
+  "clicking:" line, then waited 60 s and failed with "SAM page (Step 2) did
+  not appear after PAN entry." Diagnostics showed the PAN still filled on
+  the login screen with a visible Continue button.
+- **Root cause** — `automation/auth.py::_click_btn` used
+  `locator(sel).first.is_visible()`. The portal keeps hidden modal-dismiss
+  buttons labelled "Continue" earlier in the DOM, so `.first` matched a
+  hidden one; Playwright's `is_visible()` does not wait and returned False
+  immediately. The caller ignored the False result and waited for a page
+  that was never requested.
+- **Fix** — `_click_btn` now polls all matching Continue/Submit buttons
+  until the timeout and clicks the first visible, enabled match via a new
+  `_click_first_visible` helper (also used for the active-session dialog).
+  When no button can be clicked, the log says so and the flow presses Enter
+  in the User ID field / checkbox as a fallback.
+- **Tests** — `tests/test_auth_click_btn.py` covers hidden-first-match
+  skipping, disabled-match skipping, waiting for a late-rendered button, and
+  the no-clickable-button log. `test_no_real_identifiers.py` passes.

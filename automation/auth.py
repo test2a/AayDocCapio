@@ -31,21 +31,57 @@ async def _dump_inputs(page: Page, log):
         log(f"[Auth] dumpInputs failed: {e}")
 
 
+async def _click_first_visible(page: Page, selectors, log=None, click_timeout=5000) -> bool:
+    """Click the first visible, enabled match among `selectors`.
+
+    The ITD portal keeps hidden modal-dismiss buttons labelled "Continue"
+    mounted before the real button in DOM order. `.first` therefore picks a
+    hidden element, so every match is scanned and only a visible, enabled
+    one is clicked.
+    """
+    for sel in selectors:
+        try:
+            loc = page.locator(sel)
+            count = await loc.count()
+        except Exception:
+            continue
+        for i in range(count):
+            btn = loc.nth(i)
+            try:
+                if not await btn.is_visible():
+                    continue
+                if not await btn.is_enabled():
+                    continue
+                if log:
+                    log(f"[Auth]   clicking: {sel}")
+                await btn.click(timeout=click_timeout)
+                return True
+            except Exception:
+                continue
+    return False
+
+
 async def _click_btn(page: Page, log, timeout=5000) -> bool:
-    """Click the first enabled Continue / Submit button. Returns True if clicked."""
-    for sel in (
+    """Click the first visible, enabled Continue / Submit button.
+
+    Polls until `timeout` ms because Playwright's `is_visible()` does not
+    wait, and the portal can still be rendering the button right after the
+    User ID is filled. Returns True if a button was clicked.
+    """
+    selectors = (
+        "xpath=//button[normalize-space(.)='Continue']",
         "button:has-text('Continue')",
         "button[type='submit']",
-    ):
-        try:
-            btn = page.locator(sel).first
-            if await btn.is_visible(timeout=timeout):
-                log(f"[Auth]   clicking: {sel}")
-                await btn.click(timeout=timeout)
-                return True
-        except Exception:
-            pass
-    return False
+    )
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout / 1000
+    while True:
+        if await _click_first_visible(page, selectors, log):
+            return True
+        if loop.time() >= deadline:
+            log("[Auth]   no clickable Continue/Submit button found")
+            return False
+        await asyncio.sleep(0.3)
 
 
 # ── Main login function ───────────────────────────────────────────────────────
@@ -133,7 +169,13 @@ async def _do_login(page, user_id, uid_masked, password, log_callback, is_runnin
 
     # ── Step 2: Click Continue after PAN ─────────────────────────────────────
     log_callback("[Auth] Clicking Continue after PAN...")
-    await _click_btn(page, log_callback, timeout=20000)
+    clicked = await _click_btn(page, log_callback, timeout=20000)
+    if not clicked:
+        log_callback("[Auth] Continue not clickable — pressing Enter in User ID field")
+        try:
+            await page.locator("id=panAdhaarUserId").first.press("Enter")
+        except Exception:
+            pass
 
     # Check for errors shown inline on the PAN screen after Continue
     await asyncio.sleep(1)
@@ -192,21 +234,15 @@ async def _do_login(page, user_id, uid_masked, password, log_callback, is_runnin
                 return keywords.some(k => body.includes(k));
             }""")
             if active_session:
-                for dismiss_sel in (
+                dismiss_selectors = (
                     "button:has-text('Continue')",
                     "button:has-text('Proceed')",
                     "button:has-text('Yes')",
                     "button:has-text('OK')",
-                ):
-                    try:
-                        btn = page.locator(dismiss_sel).first
-                        if await btn.is_visible(timeout=500):
-                            log_callback("[Auth] Active session dialog detected — dismissing...")
-                            await btn.click()
-                            await asyncio.sleep(1)
-                            break
-                    except Exception:
-                        pass
+                )
+                log_callback("[Auth] Active session dialog detected — dismissing...")
+                if await _click_first_visible(page, dismiss_selectors):
+                    await asyncio.sleep(1)
         except Exception:
             pass
 
@@ -225,7 +261,12 @@ async def _do_login(page, user_id, uid_masked, password, log_callback, is_runnin
 
     # ── Step 4: Select Password login method ─────────────────────────────────
     log_callback("[Auth] Clicking Continue on SAM page...")
-    await _click_btn(page, log_callback, timeout=15000)
+    if not await _click_btn(page, log_callback, timeout=15000):
+        log_callback("[Auth] Continue on SAM page not clickable — pressing Enter on checkbox")
+        try:
+            await page.locator("id=passwordCheckBox-input").first.press("Enter")
+        except Exception:
+            pass
 
     # After SAM Continue the portal may show a method-selection page
     # (#/login/otpOptions) with Password and OTP radios, OR may skip straight
