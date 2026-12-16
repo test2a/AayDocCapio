@@ -1381,3 +1381,19 @@ the first fetch worked, every later fetch said `bad_input`.
 - **Tests** — `tests/test_auth_click_btn.py` covers hidden-first-match
   skipping, disabled-match skipping, waiting for a late-rendered button, and
   the no-clickable-button log. `test_no_real_identifiers.py` passes.
+
+### B-148 follow-up — portal password screen is now a single page (2026-12-16)
+
+- **Finding** — after the hidden-Continue fix, the portal's Step 2 page
+  (`#/login/password`) shows the Secure Access Message checkbox and the
+  password field together. The real Continue button stays disabled until
+  both are filled, so the old flow's "Click Continue on SAM page" step
+  could never succeed; its Enter fallback also disturbed the form.
+- **Fix** — when the password field is already visible alongside the
+  checkbox, tick the checkbox by clicking the Material wrapper (so Angular
+  registers it), fill the password, and submit directly. The older
+  two-step SAM → method selection → password layout is kept as a fallback.
+- **Diagnostics** — `_dump_inputs` masks password field values.
+- **Verified live** — full ITD login reached the dashboard; the first
+  submit hit a transient "Request is not authenticated" from the portal and
+  the retry logged in successfully.
