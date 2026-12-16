@@ -1397,3 +1397,23 @@ the first fetch worked, every later fetch said `bad_input`.
 - **Verified live** — full ITD login reached the dashboard; the first
   submit hit a transient "Request is not authenticated" from the portal and
   the retry logged in successfully.
+
+## B-149 — e-Proceedings: empty Closure Order popup and disabled View button (2026-12-16)
+
+- **Symptom** — Sync logged "No Download button appeared for order
+  'Download Closure Order'" on Issue Letter cards and then spent ~2 minutes
+  retrying a disabled "View Notices/Orders (0)" button before failing that
+  proceeding.
+- **Cause** — Those cards' Closure Order popup opens with no document rows
+  (the portal publishes no order for them), and a disabled/zero View button
+  was still treated as an enabled target.
+- **Fix** — `_wait_visible_download_button` detects an open-but-empty
+  Closure Order popup after two polls and returns early; the caller closes
+  it quietly without a warning. `_view_notices_state` / `_view_notices_button`
+  resolve the View button from the card and report disabled or "(0)" as
+  empty, so `_process_proceeding` saves any order metadata and skips notices
+  without retrying.
+- **Verification** — new tests in
+  `tests/test_eproc_empty_order_and_disabled_view.py`; existing
+  `test_eproc_order_modal_stuck.py` passes; live portal check on Issue Letter
+  logged "No closure order document published" with zero warnings.

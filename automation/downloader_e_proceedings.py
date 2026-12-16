@@ -495,7 +495,52 @@ def _other_pan_merge(download_root: str, client_dirs: list[str], pan: str,
     return downloaded_at
 
 
-async def _open_proceeding_notices(page: Page, index: int, step) -> bool:
+async def _view_notices_button(page: Page, index: int, card_index: int | None = None):
+    """Locator for a card's 'View Notices/Orders' button.
+
+    Prefer the card itself when its index is known: a disabled card (e.g.
+    'View Notices/Orders (0)') is skipped by the reader, so the global
+    enabled-button index can point at a different card after a re-render.
+    """
+    try:
+        if card_index is not None and card_index >= 0:
+            card = page.locator(".card-container").nth(card_index)
+            return card.locator("button:has-text('View Notices/Orders')").first
+        return page.locator("button:has-text('View Notices/Orders')").nth(index)
+    except Exception:
+        return None
+
+
+async def _view_notices_state(page: Page, index: int,
+                              card_index: int | None = None) -> tuple[str, str]:
+    """Return (state, text) for a card's 'View Notices/Orders' button.
+
+    state is 'ready', 'empty' (disabled or '(0)'), 'missing', or 'unknown'.
+    """
+    btn = await _view_notices_button(page, index, card_index)
+    if btn is None:
+        return "unknown", ""
+    try:
+        if await btn.count() == 0:
+            return "missing", ""
+    except Exception:
+        pass
+    try:
+        txt = (await btn.inner_text()).strip()
+    except Exception:
+        txt = ""
+    try:
+        if await btn.is_disabled():
+            return "empty", txt
+    except Exception:
+        pass
+    if "(0)" in txt:
+        return "empty", txt
+    return "ready", txt
+
+
+async def _open_proceeding_notices(page: Page, index: int, step,
+                                   card_index: int | None = None) -> bool:
     """Click the ``index``-th 'View Notices/Orders' button, clearing stuck
     overlays between attempts and falling back to a JS click.
 
@@ -503,11 +548,19 @@ async def _open_proceeding_notices(page: Page, index: int, step) -> bool:
     Bootstrap backdrop that swallows the click — the retry with overlay
     cleanup is what keeps one stuck popup from failing the whole sync.
     Returns True when the notices page opened."""
+    state, txt = await _view_notices_state(page, index, card_index)
+    if state in ("empty", "missing"):
+        step(f"Proceeding {index + 1}: "
+             f"{txt or 'View Notices/Orders unavailable'} — skipping")
+        return False
     selector = "button:has-text('View Notices/Orders')"
     for attempt in range(1, 4):
         await _close_blocking_overlays(page)
         try:
-            await page.locator(selector).nth(index).click(timeout=12000)
+            btn = await _view_notices_button(page, index, card_index)
+            if btn is None:
+                btn = page.locator(selector).nth(index)
+            await btn.click(timeout=12000)
             step(f"Opened proceeding {index + 1} (attempt {attempt})")
             return True
         except Exception as e:
@@ -1793,13 +1846,42 @@ async def _wait_visible_download_button(page: Page, selector: str = "",
         }
         return false;
     }"""
+    empty_js = """() => {
+        const pop = document.getElementById('downloadClosurePopup');
+        if (!pop) return false;
+        const r = pop.getBoundingClientRect();
+        if (!r.width && !r.height) return false;
+        if (pop.querySelector('.row.marginTopModel')) return false;
+        for (const b of pop.querySelectorAll('button')) {
+            const br = b.getBoundingClientRect();
+            if (br.width && /^Download/i.test((b.innerText || '').trim())) return false;
+        }
+        const loader = document.querySelector('.customLoaderBackdrop');
+        if (loader && loader.getBoundingClientRect().width > 0) return false;
+        return true;
+    }"""
     waited = 0.0
+    empty_polls = 0
     while True:
         try:
             if await page.evaluate(js, roots):
                 break
         except Exception:
             pass
+        try:
+            empty = bool(await page.evaluate(empty_js))
+        except Exception:
+            empty = False
+        if empty:
+            empty_polls += 1
+            if empty_polls >= 2:
+                # Portal opened the Closure Order popup with no document
+                # rows (some Issue Letter cards expose the button but publish
+                # no order). Stop waiting for a Download button that will
+                # never render.
+                return None
+        else:
+            empty_polls = 0
         if waited >= timeout:
             return None
         await asyncio.sleep(1.0)
@@ -1944,10 +2026,31 @@ async def _download_proceeding_orders(page: Page, card_index: int, proc_dir: str
         # Poll for the Download button instead of sampling once.
         dl_btn = await _wait_visible_download_button(page, order_modal)
         if dl_btn is None:
-            step(f"[Warning] No Download button appeared for order '{label}'")
-            warns.append(f"{proc_label}: order '{label}' modal did not open")
+            # Distinguish a portal popup that opened but has no documents
+            # (seen on Issue Letter cards) from a modal that failed to open.
+            try:
+                empty_modal = bool(await page.evaluate(
+                    """() => {
+                        const pop = document.getElementById('downloadClosurePopup');
+                        if (!pop) return false;
+                        const r = pop.getBoundingClientRect();
+                        if (!r.width && !r.height) return false;
+                        return !pop.querySelector('.row.marginTopModel')
+                            && ![...pop.querySelectorAll('button')].some(b =>
+                                b.getBoundingClientRect().width
+                                && /^Download/i.test((b.innerText || '').trim()));
+                    }"""))
+            except Exception:
+                empty_modal = False
+            if empty_modal:
+                step(f"No closure order document published for '{label}' "
+                     f"— closing empty popup")
+            else:
+                step(f"[Warning] No Download button appeared for order '{label}'")
+                warns.append(f"{proc_label}: order '{label}' modal did not open")
             await _dismiss_portal_popups(page, step)
             await _close_blocking_overlays(page)
+            await _close_order_modal(page)
             continue
 
         # Overlay text carries the title and full portal filename.
@@ -2133,13 +2236,45 @@ async def _process_proceeding(page: Page, button_index: int, proc_meta: dict,
     if order_entries:
         step(f"Orders on this proceeding: {len(order_entries)}")
 
-    opened = await _open_proceeding_notices(page, button_index, step)
+    # A card can carry an order button while its View Notices/Orders button
+    # is disabled or shows "(0)" (seen on Issue Letter cards). Don't spend
+    # two minutes clicking a disabled button — save any order metadata and
+    # move on quietly.
+    view_state, view_text = await _view_notices_state(
+        page, button_index, card_index)
+    if view_state in ("empty", "missing"):
+        step(f"Proceeding '{proc_label}': "
+             f"{view_text or 'no notices listed'} — skipping notices")
+        if order_entries:
+            try:
+                meta = _diff_build_meta(
+                    proc_meta, [], {}, {}, old_meta,
+                    datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                    orders=order_entries, hearings=[], vc_requestable=False,
+                    responses_by_notice={})
+                meta_path = os.path.join(proc_dir, "_meta.json")
+                with open(meta_path, "w", encoding="utf-8") as f:
+                    json.dump(meta, f, ensure_ascii=False, indent=2)
+                step(f"Saved metadata: {os.path.basename(meta_path)} "
+                     f"({len(saved)} new, {skipped} unchanged)")
+            except Exception as e:
+                step(f"[Warning] Could not write _meta.json for '{proc_label}': {e}")
+                warns.append(f"{proc_label}: metadata save failed")
+        return saved, warns, skipped, {
+            "orders": order_entries, "hearings": [],
+            "vc_requestable": False}
+
+    opened = await _open_proceeding_notices(
+        page, button_index, step, card_index=card_index)
     for attempt in range(1, 4):
         if opened:
             break
         await _close_blocking_overlays(page)
         try:
-            btn = page.locator("button:has-text('View Notices/Orders')").nth(button_index)
+            btn = await _view_notices_button(page, button_index, card_index)
+            if btn is None:
+                btn = page.locator(
+                    "button:has-text('View Notices/Orders')").nth(button_index)
             await btn.click(timeout=15000)
             await asyncio.sleep(4)
             if _VIEW_NOTICES_HASH in page.url:
