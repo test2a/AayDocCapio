@@ -13,6 +13,7 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation
 
 from core.gst_returns.model import money
+from core.gst_returns import gstr2b as _gstr2b
 
 HEADS = ("igst", "cgst", "sgst", "cess")
 HEAD_LABELS = {"igst": "IGST", "cgst": "CGST", "sgst": "SGST", "cess": "Cess"}
@@ -202,16 +203,16 @@ def _item_heads(invoice: dict) -> tuple[Decimal, dict, int]:
         current_rate = _first(entry, "rt")
         taxable += dec(detail.get("txval"))
         for head in HEADS:
-            heads[head] += sum(dec(detail.get(key)) for key in _HEAD_KEYS[head])
+            heads[head] += dec(_gstr2b.head_value(detail, head))
     if not items:
         taxable = dec(invoice.get("txval"))
         for head in HEADS:
-            heads[head] = sum(dec(invoice.get(key)) for key in _HEAD_KEYS[head])
+            heads[head] = dec(_gstr2b.head_value(invoice, head))
     return taxable, heads, {"items": len(items), "rate": current_rate}
 
 
 def _note_type(number: str, invoice: dict) -> str:
-    kind = str(_first(invoice, "inv_typ", "typ", "note_typ") or "").upper()
+    kind = str(_first(invoice, "inv_typ", "ntty", "typ", "note_typ") or "").upper()
     prefix = normalise_number(number)[:1]
     if kind.startswith("C") or prefix == "C":
         return "Credit Note"
@@ -228,6 +229,9 @@ def documents(payload, *, source: str, period_key: str = "") -> list[Document]:
     Amendments are marked so the matcher can fold them into the original.
     """
     root = _root(payload)
+    # GSTR-2B puts b2b/cdnr groups inside ``docdata``; GSTR-1/2A keep them
+    # at the root. Read whichever shape is present.
+    doc_root = _gstr2b.docs_root(root)
     out: list[Document] = []
 
     def _group(groups, invoice_key: str, note: bool, amended: bool) -> None:
@@ -269,11 +273,11 @@ def documents(payload, *, source: str, period_key: str = "") -> list[Document]:
                     row_count=int(meta.get("items") or 0),
                 ))
 
-    _group(root.get("b2b"), "inv", False, False)
-    _group(root.get("b2ba"), "inv", False, True)
+    _group(doc_root.get("b2b"), "inv", False, False)
+    _group(doc_root.get("b2ba"), "inv", False, True)
     for key in ("cdn", "cdnr"):
-        _group(root.get(key), "nt", True, False)
-    _group(root.get("cdnra"), "nt", True, True)
+        _group(doc_root.get(key), "nt", True, False)
+    _group(doc_root.get("cdnra"), "nt", True, True)
     return out
 
 
@@ -352,7 +356,10 @@ def gstr1_totals(payload) -> dict:
 def gstr3b_totals(payload) -> dict:
     """Outward and ITC totals from GSTR-3B, every head, every ITC type."""
     root = _root(payload)
-    outward = root.get("osup_det") if isinstance(root.get("osup_det"), dict) else {}
+    # Live GSTR-3B nests the 3.1 boxes under ``sup_details``; older fixtures
+    # put ``osup_det`` at the root. Read both.
+    sup = root.get("sup_details") if isinstance(root.get("sup_details"), dict) else root
+    outward = sup.get("osup_det") if isinstance(sup.get("osup_det"), dict) else {}
     heads = {head: sum(dec(outward.get(key)) for key in _HEAD_KEYS[head])
              for head in HEADS}
     itc_heads = {head: Decimal("0") for head in HEADS}
@@ -368,8 +375,13 @@ def gstr3b_totals(payload) -> dict:
             itc_heads[head] += amount
             bucket[head] += amount
     reversed_heads = {head: Decimal("0") for head in HEADS}
-    rev = root.get("itc_rev") if isinstance(root.get("itc_rev"), dict) else {}
-    for entry in rev.get("itc_rev_adj") or []:
+    # Reversals live at itc_elg.itc_rev as a list of rows on live GSTR-3B
+    # (older fixtures wrap them under root.itc_rev.itc_rev_adj).
+    rev = elg.get("itc_rev")
+    if not isinstance(rev, (dict, list)):
+        rev = root.get("itc_rev") if isinstance(root.get("itc_rev"), dict) else {}
+    rev_rows = rev.get("itc_rev_adj") if isinstance(rev, dict) else rev
+    for entry in rev_rows or []:
         if isinstance(entry, dict):
             for head in HEADS:
                 reversed_heads[head] += sum(dec(entry.get(key))
@@ -394,8 +406,9 @@ def gstr2_itc_totals(payload, *, source: str) -> dict:
     summary = root.get("itcsumm") if isinstance(root.get("itcsumm"), dict) else {}
     available = summary.get("itcavl") if isinstance(summary.get("itcavl"), dict) else {}
     if available:
-        return {head: sum(dec(available.get(key)) for key in _HEAD_KEYS[head])
-                for head in HEADS}
+        heads = _gstr2b.itc_available(payload)
+        if any(heads.values()):
+            return {head: dec(heads.get(head)) for head in HEADS}
     docs = fold_amendments(documents(payload, source=source))
     return {head: sum((doc.heads[head] for doc in docs), Decimal("0"))
             for head in HEADS}

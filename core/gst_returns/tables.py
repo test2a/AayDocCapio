@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Iterable
 
+from core.gst_returns import gstr2b as _gstr2b
 from core.gst_returns.model import ReportTable, money
 
 
@@ -110,12 +111,15 @@ def _invoice_rows(groups: Iterable[dict], *, supplier_key: str = "ctin",
         for invoice in _list(group.get(invoice_key)):
             invoice = _dict(invoice)
             number_key = "nt_num" if note else "inum"
-            date_key = "nt_dt" if note else "idt"
-            kind = "Credit/Debit Note" if note else invoice.get("inv_typ", "")
+            date_val = invoice.get("nt_dt" if note else "idt")
+            if not date_val and not note:
+                date_val = invoice.get("dt", "")
+            kind = "Credit/Debit Note" if note else (
+                invoice.get("inv_typ") or invoice.get("typ") or "")
             base = _row(
                 **{"Supplier GSTIN": supplier,
                    "Document No": invoice.get(number_key, ""),
-                   "Document Date": invoice.get(date_key, ""),
+                   "Document Date": date_val or "",
                    "Document Value": money(invoice.get("val")),
                    "Document Type": kind,
                    "Place of Supply": invoice.get("pos", ""),
@@ -124,6 +128,17 @@ def _invoice_rows(groups: Iterable[dict], *, supplier_key: str = "ctin",
             )
             items = _list(invoice.get("itms"))
             if not items:
+                if "txval" in invoice or any(
+                        key in invoice for key in (
+                            "igst", "cgst", "sgst", "cess",
+                            "iamt", "camt", "samt", "csamt")):
+                    base.update({
+                        "Taxable Value": money(invoice.get("txval")),
+                        "IGST": money(_gstr2b.head_value(invoice, "igst")),
+                        "CGST": money(_gstr2b.head_value(invoice, "cgst")),
+                        "SGST": money(_gstr2b.head_value(invoice, "sgst")),
+                        "Cess": money(_gstr2b.head_value(invoice, "cess")),
+                    })
                 rows.append(base)
                 continue
             for item in items:
@@ -134,10 +149,10 @@ def _invoice_rows(groups: Iterable[dict], *, supplier_key: str = "ctin",
                     "Item No": item.get("num", ""),
                     "Rate": detail.get("rt", ""),
                     "Taxable Value": money(detail.get("txval")),
-                    "IGST": money(detail.get("iamt")),
-                    "CGST": money(detail.get("camt")),
-                    "SGST": money(detail.get("samt")),
-                    "Cess": money(detail.get("csamt")),
+                    "IGST": money(_gstr2b.head_value(detail, "igst")),
+                    "CGST": money(_gstr2b.head_value(detail, "cgst")),
+                    "SGST": money(_gstr2b.head_value(detail, "sgst")),
+                    "Cess": money(_gstr2b.head_value(detail, "cess")),
                 })
                 rows.append(row)
     return rows
@@ -291,19 +306,20 @@ def _is_amount(key: str) -> bool:
 
 def gstr2b_tables(payload: Any) -> list[ReportTable]:
     root = _gstr1_root(payload)
-    b2b = _invoice_rows(_list(root.get("b2b")))
-    cdn = _invoice_rows(_list(root.get("cdn")), invoice_key="nt", note=True)
-    impg = _table_rows(root.get("impg"), "Import of Goods")
+    doc_root = _gstr2b.docs_root(root)
+    b2b = _invoice_rows(_list(doc_root.get("b2b")))
+    cdn = _invoice_rows(_list(doc_root.get("cdn") or doc_root.get("cdnr")),
+                        invoice_key="nt", note=True)
+    impg = _table_rows(doc_root.get("impg"), "Import of Goods")
     summary = []
-    itc = _dict(root.get("itcsumm"))
-    available = _dict(itc.get("itcavl"))
-    if available:
+    heads = _gstr2b.itc_available(payload)
+    if any(heads.values()):
         summary.append({
             "Head": "ITC Available",
-            "IGST": money(available.get("iamt")),
-            "CGST": money(available.get("camt")),
-            "SGST": money(available.get("samt")),
-            "Cess": money(available.get("csamt")),
+            "IGST": money(heads["igst"]),
+            "CGST": money(heads["cgst"]),
+            "SGST": money(heads["sgst"]),
+            "Cess": money(heads["cess"]),
         })
     return [table for table in (
         _table("Summary", summary),
