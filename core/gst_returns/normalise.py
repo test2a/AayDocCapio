@@ -10,6 +10,7 @@ import csv
 import io
 from typing import Any, Iterable
 
+from core.gst_returns import gstr2b as _gstr2b
 from core.gst_returns.model import (
     STATUS_NO_RECORDS,
     STATUS_OK,
@@ -277,24 +278,24 @@ def normalise_gstr2a(payload: Any) -> dict:
 
 def normalise_gstr2b(payload: Any) -> dict:
     """GSTR-2B returns ``itcsumm`` and invoice tables; counts come from ``fc``."""
-    data = payload.get("data") if isinstance(payload, dict) else None
-    root = data if isinstance(data, dict) else (payload or {})
+    root = _gstr2b.data_root(payload)
+    docs = _gstr2b.docs_root(root)
     counts = {
-        "b2b": len(root.get("b2b") or []),
-        "cdnr": len(root.get("cdnr") or []),
-        "isd": len(root.get("isd") or []),
-        "impg": len(root.get("impg") or []),
+        "b2b": len(docs.get("b2b") or []),
+        "cdnr": len(docs.get("cdnr") or docs.get("cdn") or []),
+        "isd": len(docs.get("isd") or []),
+        "impg": len(docs.get("impg") or []),
         "doc_count": int(_to_float(root.get("fc"))),
     }
     itc = root.get("itcsumm") or {}
-    available = itc.get("itcavl") if isinstance(itc, dict) else {}
     summary = {}
-    if isinstance(available, dict):
+    if isinstance(itc, dict) and itc:
+        heads = _gstr2b.itc_available(payload)
         summary = {
-            "itc_available_igst": money(available.get("iamt")),
-            "itc_available_cgst": money(available.get("camt")),
-            "itc_available_sgst": money(available.get("samt")),
-            "itc_available_cess": money(available.get("csamt")),
+            "itc_available_igst": money(heads["igst"]),
+            "itc_available_cgst": money(heads["cgst"]),
+            "itc_available_sgst": money(heads["sgst"]),
+            "itc_available_cess": money(heads["cess"]),
         }
     return {"summary": summary, "counts": counts}
 

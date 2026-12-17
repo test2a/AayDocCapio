@@ -1417,3 +1417,18 @@ the first fetch worked, every later fetch said `bad_input`.
   `tests/test_eproc_empty_order_and_disabled_view.py`; existing
   `test_eproc_order_modal_stuck.py` passes; live portal check on Issue Letter
   logged "No closure order document published" with zero warnings.
+
+## B-150 — GSTR-2B figures blank in reconciliation reports (2026-12-17)
+
+- **Cause** — Live GSTR-2B JSON keeps documents under `data.docdata.b2b`
+  with invoice-level `igst/cgst/sgst/cess`, and ITC under
+  `data.itcsumm.itcavl.nonrevsup`. The code looked for root `b2b` and
+  `itcavl.iamt/camt/samt/csamt`, so 2B totals came back zero and no 2B
+  documents were read.
+- **Fix** — New `core/gst_returns/gstr2b.py` shape helpers; reconciliation
+  common helpers, return normaliser and return tables now read both shapes.
+  Also fixed GSTR-3B outward totals to read `sup_details.osup_det` and
+  reversals to read `itc_elg.itc_rev`.
+- **Verification** — `tests/test_gstr2b_portal_shape.py` plus 55 related
+  tests pass; live check on stored 2026-27 GSTR-2B data populated 2B ITC
+  and matched 2A/2B documents.
