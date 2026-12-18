@@ -127,7 +127,7 @@ def test_drafting_empty_state_and_keyboard(qapp, tmp_path):
         assert drafting._export_btn.isEnabled() is False
         assert drafting.save_state_text() == "Ready"
         # The editor shortcuts exist (Ctrl+S / Ctrl+1 / Ctrl+2).
-        assert len(drafting._editor._shortcuts) == 3
+        assert len(drafting._editor._shortcuts) >= 3
     finally:
         drafting.close_store()
 

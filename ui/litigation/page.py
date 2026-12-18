@@ -84,7 +84,7 @@ class LitigationPage(QWidget):
         self._itat.reload()
         self._gstat.reload()
         self._cestat.reload()
-        self._drafting.set_cases(self._cases)
+        self._drafting.set_cases(self._cases, matters)
         self.refresh_calendar_status()
         self.refresh_fetch_status()
         self._maybe_auto_sync()

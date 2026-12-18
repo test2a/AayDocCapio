@@ -52,3 +52,9 @@ would materially increase installer size and packaging risk on Windows/Linux. Th
   not the source of truth.
 - Large-document performance must be measured in Phase 1 with tables/images; the Phase 0 PDF
   spike gives a baseline for paged rendering and block iteration.
+
+
+## Phase 1 update (2026-12-18)
+
+- Native Qt rich-text toolbar and bidirectional conversion now live in `ui/drafting/richtext_io.py`: heading levels, paragraphs, bullet/numbered lists, tables, embedded images with captions, page-break marker blocks and inline marks convert to/from `DraftDocument`; block metadata/user-data preserves stable IDs, sections and payloads where possible.
+- Markdown remains first-class; mode switches and toolbar actions go through the model. Find/replace and keyboard shortcuts are implemented in `ui/drafting/editor.py`; tests in `test_drafting_editor.py`.

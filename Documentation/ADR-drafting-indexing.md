@@ -71,3 +71,9 @@ extraction and bounding boxes without shipping poppler or a QtPdf binding.
 - OCR remains behind `index.py` hooks so Phase 1 does not block on choosing a heavy engine.
 - Source documents remain on disk as downloaded; the index/cache can always be rebuilt and the
   scanner never renames or erases files.
+
+
+## Phase 1 update (2026-12-18)
+
+- `ui/drafting/viewer.py` now exposes in-document search via `find_hits` (`search`, `next_hit`, `previous_hit`, `clear_search`), hit count, bbox highlight jumps and text-source/zoom status; preview selection also caches page/chunk rows into the local SQLite store/FTS5 via `documentLoaded`.
+- Shared case scanner additions from Phase 0 were exercised by the page for drag-and-drop/missing/duplicate handling; tests in `test_drafting_viewer.py` and `test_drafting_phase1.py`.

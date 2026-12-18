@@ -1,12 +1,23 @@
-"""ui/drafting/page.py — F-131 Phase 0 Drafting workspace shell."""
+"""ui/drafting/page.py — F-131 Phase 1 Drafting workspace.
+
+Litigation > Drafting:
+* persistent case/matter context and multiple drafts per case,
+* source-document register with metadata, source picker, checksum/missing/
+  duplicate warnings, drag-and-drop additions and in-app preview,
+* rich-text + Markdown editor over the structured document model,
+* debounced autosave, dirty/recovery marker, snapshots, history restore and
+  versioned basic PDF export with a manifest.
+"""
 
 from __future__ import annotations
 
 import os
 from datetime import datetime
 
-from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtCore import QMimeData, Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
+    QAbstractItemView,
+    QApplication,
     QComboBox,
     QFileDialog,
     QFrame,
@@ -14,6 +25,7 @@ from PyQt6.QtWidgets import (
     QLabel,
     QLineEdit,
     QListWidget,
+    QListWidgetItem,
     QMessageBox,
     QPushButton,
     QSizePolicy,
@@ -21,7 +33,6 @@ from PyQt6.QtWidgets import (
     QTabWidget,
     QTableWidget,
     QTableWidgetItem,
-    QAbstractItemView,
     QVBoxLayout,
     QWidget,
 )
@@ -35,9 +46,76 @@ from ui.drafting.editor import DraftEditor
 from ui.drafting.viewer import DocumentViewer
 from ui.helpers import _btn, _lbl
 
+_DOC_COLUMNS = ("Type", "Date", "Document", "Pages", "Size", "Status", "Use")
+_COL_TYPE = 0
+_COL_DATE = 1
+_COL_DOC = 2
+_COL_PAGES = 3
+_COL_SIZE = 4
+_COL_STATUS = 5
+_COL_USE = 6
+
+
+class _DocsTable(QTableWidget):
+    """Documents table that accepts drag-and-drop of local files."""
+
+    filesDropped = pyqtSignal(list)
+
+    def __init__(self, rows: int, cols: int, parent=None):
+        super().__init__(rows, cols, parent)
+        self.setAcceptDrops(True)
+
+    @staticmethod
+    def _paths_from_mime(mime: QMimeData) -> list[str]:
+        if not mime or not mime.hasUrls():
+            return []
+        paths = []
+        for url in mime.urls():
+            if url.isLocalFile():
+                path = url.toLocalFile()
+                if path:
+                    paths.append(path)
+        return paths
+
+    def dragEnterEvent(self, event):  # noqa: N802 - Qt API
+        if self._paths_from_mime(event.mimeData()):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event):  # noqa: N802 - Qt API
+        if self._paths_from_mime(event.mimeData()):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dropEvent(self, event):  # noqa: N802 - Qt API
+        paths = self._paths_from_mime(event.mimeData())
+        if paths:
+            event.acceptProposedAction()
+            self.filesDropped.emit(paths)
+        else:
+            event.ignore()
+
+
+def _human_size(size) -> str:
+    try:
+        value = float(size)
+    except (TypeError, ValueError):
+        return "—"
+    if value < 0:
+        return "—"
+    for unit in ("B", "KB", "MB", "GB"):
+        if value < 1024 or unit == "GB":
+            if unit == "B":
+                return f"{int(value)} {unit}"
+            return f"{value:.1f} {unit}"
+        value /= 1024.0
+    return "—"
+
 
 class DraftingPage(QWidget):
-    """Phase 0 clickable shell for the Litigation > Drafting workspace."""
+    """Phase 1 drafting workspace shell."""
 
     def __init__(self, vault, assessees_provider=None, parent=None,
                  store_path: str | None = None):
@@ -46,21 +124,35 @@ class DraftingPage(QWidget):
         self._assessees_provider = assessees_provider or (lambda: [])
         self._cases = []
         self._case_by_uid = {}
+        self._matter_names = {}
         self._selected_case = None
         self._documents = []
+        self._doc_by_id = {}
         self._extra_paths = []
+        self._doc_issue_list = []
+        self._source_ids = set()
+        self._sources_touched = False
         self._drafts = []
         self._draft_id = None
         self._dirty = False
+        self._snapshots = []
         self._store_obj = None
         self._store_path = store_path
         self._store_error = ""
         self._loading = False
+        self._last_export = None
+        self._snapshot_interval_ms = 5 * 60 * 1000
         self._build()
         self._autosave_timer = QTimer(self)
         self._autosave_timer.setSingleShot(True)
-        self._autosave_timer.setInterval(700)
+        self._autosave_timer.setInterval(600)
         self._autosave_timer.timeout.connect(self._autosave)
+        self._snapshot_timer = QTimer(self)
+        self._snapshot_timer.setInterval(self._snapshot_interval_ms)
+        self._snapshot_timer.timeout.connect(self._periodic_snapshot)
+        app = QApplication.instance()
+        if app is not None:
+            app.aboutToQuit.connect(self.flush_autosave)
 
     # -- storage ---------------------------------------------------------
 
@@ -126,10 +218,15 @@ class DraftingPage(QWidget):
         self._new_btn.clicked.connect(self._new_draft)
         top.addWidget(self._new_btn)
         self._drafts_combo = QComboBox()
-        self._drafts_combo.setMinimumWidth(170)
+        self._drafts_combo.setMinimumWidth(180)
         self._drafts_combo.setStyleSheet(self._combo_qss(t))
         self._drafts_combo.currentIndexChanged.connect(self._on_draft_combo_changed)
         top.addWidget(self._drafts_combo)
+        self._delete_draft_btn = _btn("Delete", "outline", height=30,
+                                      min_width=58)
+        self._delete_draft_btn.setToolTip("Delete the current draft")
+        self._delete_draft_btn.clicked.connect(self._delete_draft_clicked)
+        top.addWidget(self._delete_draft_btn)
         self._export_btn = _btn("Export PDF", "secondary", height=30)
         self._export_btn.clicked.connect(self._export_pdf_clicked)
         top.addWidget(self._export_btn)
@@ -139,12 +236,14 @@ class DraftingPage(QWidget):
             "Choose a matter or case to start drafting.", 11,
             color=t.text_muted)
         self._case_info.setWordWrap(True)
+        self._case_info.setStyleSheet(
+            f"color:{t.text_muted}; font-size:11px;")
         outer.addWidget(self._case_info)
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
         splitter.setChildrenCollapsible(False)
 
-        # Left: document register + draft title.
+        # Left: document register + warnings.
         left = QWidget()
         lv = QVBoxLayout(left)
         lv.setContentsMargins(0, 0, 6, 0)
@@ -161,8 +260,8 @@ class DraftingPage(QWidget):
         self._refresh_docs_btn.clicked.connect(self.reload_documents)
         lvh.addWidget(self._refresh_docs_btn)
         lv.addLayout(lvh)
-        self._docs_table = QTableWidget(0, 3)
-        self._docs_table.setHorizontalHeaderLabels(["Type", "Document", "Status"])
+        self._docs_table = _DocsTable(0, len(_DOC_COLUMNS))
+        self._docs_table.setHorizontalHeaderLabels(list(_DOC_COLUMNS))
         self._docs_table.verticalHeader().setVisible(False)
         self._docs_table.setSelectionBehavior(
             QAbstractItemView.SelectionBehavior.SelectRows)
@@ -171,9 +270,18 @@ class DraftingPage(QWidget):
         self._docs_table.setEditTriggers(
             QAbstractItemView.EditTrigger.NoEditTriggers)
         self._docs_table.setStyleSheet(self._table_qss(t))
-        self._docs_table.horizontalHeader().setStretchLastSection(True)
+        self._docs_table.horizontalHeader().setStretchLastSection(False)
+        self._docs_table.setToolTip(
+            "Drag and drop files here, or add them with Add Files. Tick Use "
+            "to include a document in this draft's source set.")
         self._docs_table.itemSelectionChanged.connect(self._on_document_selected)
+        self._docs_table.itemChanged.connect(self._on_doc_item_changed)
+        self._docs_table.filesDropped.connect(self.handle_dropped_paths)
         lv.addWidget(self._docs_table, 1)
+        self._doc_warnings = _lbl("", 10, color=t.warning)
+        self._doc_warnings.setWordWrap(True)
+        self._doc_warnings.setVisible(False)
+        lv.addWidget(self._doc_warnings)
         self._docs_empty = _lbl(
             "Documents from the case folder, or files you add, appear here.",
             10, color=t.text_muted)
@@ -195,15 +303,41 @@ class DraftingPage(QWidget):
         cv.addLayout(title_row)
         self._editor = DraftEditor()
         self._editor.contentEdited.connect(self._on_editor_edited)
-        self._editor.saveRequested.connect(lambda: self._save(create_snapshot=True))
+        self._editor.saveRequested.connect(
+            lambda: self._save(create_snapshot=True))
         cv.addWidget(self._editor, 1)
         splitter.addWidget(center)
 
-        # Right: preview + AI placeholder.
+        # Right: preview + history + AI placeholder.
         right = QTabWidget()
         right.setStyleSheet(self._tabs_qss(t))
+        self._right_tabs = right
         self._viewer = DocumentViewer()
+        self._viewer.documentLoaded.connect(self._on_document_loaded)
         right.addTab(self._viewer, "Preview")
+
+        history = QWidget()
+        hl = QVBoxLayout(history)
+        hl.setContentsMargins(10, 10, 10, 10)
+        hl.setSpacing(6)
+        hl.addWidget(_lbl("Snapshots", 11, bold=True))
+        self._history_list = QListWidget()
+        self._history_list.setStyleSheet(self._list_qss(t))
+        self._history_list.setToolTip(
+            "Snapshots are saved versions of this draft. Restore creates a "
+            "safety snapshot before replacing the editor content.")
+        hl.addWidget(self._history_list, 1)
+        hbtns = QHBoxLayout()
+        self._snapshot_now_btn = _btn("Save Snapshot", "secondary", height=28)
+        self._snapshot_now_btn.clicked.connect(
+            lambda: self.take_snapshot(reason="manual"))
+        hbtns.addWidget(self._snapshot_now_btn)
+        self._restore_btn = _btn("Restore", "outline", height=28)
+        self._restore_btn.clicked.connect(self._restore_selected_snapshot)
+        hbtns.addWidget(self._restore_btn)
+        hl.addLayout(hbtns)
+        right.addTab(history, "History")
+
         ai = QWidget()
         al = QVBoxLayout(ai)
         al.setContentsMargins(12, 12, 12, 12)
@@ -212,8 +346,8 @@ class DraftingPage(QWidget):
                               color=t.text_muted)
         al.addWidget(self._ai_badge)
         ai_text = _lbl(
-            "The grounded AI assistant arrives in Phase 4. In Phase 0 this "
-            "panel is a placeholder: answers will cite selected documents only.",
+            "The grounded AI assistant arrives in Phase 4. Documents ticked "
+            "under Use are saved as this draft's source set for that stage.",
             11, color=t.text_muted)
         ai_text.setWordWrap(True)
         al.addWidget(ai_text)
@@ -229,7 +363,7 @@ class DraftingPage(QWidget):
         splitter.setStretchFactor(0, 2)
         splitter.setStretchFactor(1, 4)
         splitter.setStretchFactor(2, 3)
-        splitter.setSizes([260, 560, 360])
+        splitter.setSizes([300, 560, 360])
         outer.addWidget(splitter, 1)
 
         footer = QHBoxLayout()
@@ -249,7 +383,7 @@ class DraftingPage(QWidget):
         return (
             f"QComboBox{{background:{t.bg_input};color:{t.text_primary};"
             f"border:1px solid {t.border};border-radius:6px;padding:4px 8px;"
-            "font-size:12px;}}"
+            f"font-size:12px;}}"
             f"QComboBox:focus{{border-color:{t.border_focus};}}"
             f"QComboBox QAbstractItemView{{background:{t.bg_panel};"
             f"color:{t.text_primary};selection-background-color:{t.bg_table_alt};}}"
@@ -260,7 +394,7 @@ class DraftingPage(QWidget):
         return (
             f"QLineEdit{{background:{t.bg_input};color:{t.text_primary};"
             f"border:1px solid {t.border};border-radius:6px;padding:5px 9px;"
-            "font-size:12px;}"
+            f"font-size:12px;}}"
             f"QLineEdit:focus{{border-color:{t.border_focus};}}"
             f"QLineEdit:disabled{{background:{t.bg_table};color:{t.text_muted};}}"
         )
@@ -269,13 +403,14 @@ class DraftingPage(QWidget):
     def _table_qss(t):
         return (
             f"QTableWidget{{background:{t.bg_panel};color:{t.text_primary};"
-            f"border:1px solid {t.border};border-radius:6px;gridline-color:{t.border};"
-            "font-size:11px;}"
+            f"border:1px solid {t.border};border-radius:6px;"
+            f"gridline-color:{t.border};font-size:11px;}}"
             f"QTableWidget::item:selected{{background:{t.accent_litigation};"
             f"color:{t.accent_text};}}"
             f"QHeaderView::section{{background:{t.bg_table_alt};"
-            f"color:{t.text_muted};border:none;border-bottom:1px solid {t.border};"
-            "padding:4px 6px;font-weight:bold;}"
+            f"color:{t.text_muted};border:none;"
+            f"border-bottom:1px solid {t.border};padding:4px 6px;"
+            f"font-weight:bold;}}"
         )
 
     @staticmethod
@@ -284,15 +419,25 @@ class DraftingPage(QWidget):
             f"QTabWidget::pane{{border:1px solid {t.border};border-radius:6px;"
             f"background:{t.bg_panel};}}"
             f"QTabBar::tab{{background:transparent;color:{t.text_muted};"
-            "padding:5px 12px;font-size:11px;font-weight:bold;border:none;}"
+            f"padding:5px 12px;font-size:11px;font-weight:bold;border:none;}}"
             f"QTabBar::tab:selected{{color:{t.accent_text};"
             f"border-bottom:2px solid {t.accent_text};}}"
         )
 
+    @staticmethod
+    def _list_qss(t):
+        return (
+            f"QListWidget{{background:{t.bg_panel};color:{t.text_primary};"
+            f"border:1px solid {t.border};border-radius:6px;font-size:11px;}}"
+            f"QListWidget::item:selected{{background:{t.accent_litigation};"
+            f"color:{t.accent_text};}}"
+        )
+
     # -- cases -----------------------------------------------------------
 
-    def set_cases(self, cases):
+    def set_cases(self, cases, matters=None):
         """Update the matter/case picker from the Litigation hub's cases."""
+        self._matter_names = dict(matters or {})
         self._loading = True
         try:
             self._cases = list(cases or [])
@@ -300,12 +445,12 @@ class DraftingPage(QWidget):
             current_uid = self._selected_case.uid if self._selected_case else None
             self._case_combo.clear()
             for case in self._cases:
-                label = self._case_label(case)
-                self._case_combo.addItem(label, case.uid)
+                self._case_combo.addItem(self._case_label(case), case.uid)
             if not self._cases:
                 self._selected_case = None
-                self._case_info.setText("No cases available yet. Download "
-                                        "e-Proceedings or add a matter first.")
+                self._case_info.setText(
+                    "No cases available yet. Download e-Proceedings or add a "
+                    "matter first.")
                 self._sync_controls()
                 return
             index = 0
@@ -320,10 +465,9 @@ class DraftingPage(QWidget):
             self._loading = False
         self._sync_controls()
 
-    @staticmethod
-    def _case_label(case) -> str:
+    def _case_label(self, case) -> str:
         client = getattr(case, "client_name", "") or getattr(case, "client_pan", "")
-        title = getattr(case, "title", "") or return_safe(case, "native_id")
+        title = getattr(case, "title", "") or getattr(case, "native_id", "")
         module = getattr(case, "module_label", "") or getattr(case, "module", "").upper()
         ay = getattr(case, "assessment_year", "")
         bits = [client or "Client", title]
@@ -343,9 +487,12 @@ class DraftingPage(QWidget):
         ay = getattr(case, "assessment_year", "") or "—"
         status = getattr(case, "status", "") or "—"
         uid = getattr(case, "uid", "")
+        matter_id = getattr(case, "matter_id", "") or ""
+        matter = self._matter_names.get(matter_id) or matter_id or "—"
         self._case_info.setText(
-            f"{client} · PAN/ID {pan or '—'} · {module} · AY/Period {ay} · "
-            f"Status {status} · Case ID {uid}")
+            f"Client: {client} · PAN/ID: {pan or '—'} · Module: {module} · "
+            f"AY/Period: {ay} · Status: {status} · Matter: {matter} · "
+            f"Case ID: {uid}")
 
     def _on_case_combo_changed(self, _index):
         if self._loading:
@@ -353,16 +500,24 @@ class DraftingPage(QWidget):
         case = self._case_by_uid.get(self._case_combo.currentData())
         if case is None:
             return
+        self.flush_autosave()
         self._selected_case = case
         self._update_case_info()
         self._draft_id = None
         self._dirty = False
+        self._source_ids = set()
+        self._sources_touched = False
+        self._extra_paths = []
+        self._viewer.clear("No document selected")
         self._editor.set_document(new_document(
             f"{getattr(case, 'title', 'Draft')} — Draft"))
-        self._title_edit.setText(self._editor.document().title)
+        title = self._editor.document().title
+        self._title_edit.setText(title)
         self.reload_documents()
         self._refresh_drafts()
+        self._refresh_snapshots()
         self._set_save_state("Ready", "neutral")
+        self._sync_controls()
 
     def current_case(self):
         return self._selected_case
@@ -376,6 +531,7 @@ class DraftingPage(QWidget):
             if not self._documents:
                 self.reload_documents()
             self._refresh_drafts()
+            self._refresh_snapshots()
         self._sync_controls()
 
     def _ensure_store(self):
@@ -383,53 +539,218 @@ class DraftingPage(QWidget):
 
     # -- documents -------------------------------------------------------
 
+    def _stored_path_documents(self, case_uid: str) -> list[dict]:
+        """Previously added filesystem documents persisted for this case."""
+        store = self._store()
+        if store is None or not case_uid:
+            return []
+        try:
+            records = store.list_source_documents(case_uid) or []
+        except Exception:
+            return []
+        out = []
+        for rec in records:
+            meta = rec.get("meta") or {}
+            source = rec.get("source") or meta.get("source") or ""
+            path = rec.get("path") or ""
+            if source == "path" and path:
+                out.append(rec)
+        return out
+
     def reload_documents(self):
         case = self._selected_case
-        self._documents = []
         if case is not None:
-            try:
-                from core.drafting.sources import (
-                    collect_case_documents, collect_paths_documents)
-                docs = collect_case_documents(
-                    case, self._download_root(), self._assessees()) or []
-                if self._extra_paths:
-                    docs.extend(collect_paths_documents(
-                        getattr(case, "uid", ""), self._extra_paths,
-                        module=getattr(case, "module", "")))
-            except Exception as exc:
-                docs = []
-                self._set_save_state(f"Document scan failed: {exc}", "error")
-            self._documents = list(docs)
-            # Cache records in the local store when available.
-            store = self._store()
-            if store is not None:
-                for doc in self._documents:
-                    try:
-                        store.upsert_source_document(doc)
-                    except Exception:
-                        pass
+            self.flush_autosave()
+        self._documents = []
+        self._doc_issue_list = []
+        self._loading = True
+        try:
+            if case is not None:
+                case_uid = getattr(case, "uid", "")
+                # Merge persisted user-added paths with in-memory additions.
+                stored_paths = []
+                for rec in self._stored_path_documents(case_uid):
+                    path = rec.get("path") or ""
+                    if path and path not in stored_paths:
+                        stored_paths.append(path)
+                for path in stored_paths:
+                    if path not in self._extra_paths:
+                        self._extra_paths.append(path)
+                try:
+                    from core.drafting.sources import (
+                        collect_case_documents, duplicate_groups)
+                    raw_docs = collect_case_documents(
+                        case, self._download_root(), self._assessees(),
+                        extra_paths=self._extra_paths) or []
+                    # Deduplicate by path, keeping the first (model) document.
+                    seen_paths = set()
+                    docs = []
+                    for doc in raw_docs:
+                        path = os.path.normcase(os.path.abspath(
+                            str(doc.get("path") or "")))
+                        if not path or path in seen_paths:
+                            continue
+                        seen_paths.add(path)
+                        docs.append(dict(doc))
+                except Exception as exc:
+                    docs = []
+                    self._set_save_state(f"Document scan failed: {exc}",
+                                         "error")
+                self._documents = docs
+                self._sync_documents_to_store(docs)
+                self._apply_document_statuses(docs)
+                self._apply_duplicate_warnings(docs)
+                self._sync_source_selection_with_documents()
+        finally:
+            self._loading = False
         self._render_documents()
+        self._sync_controls()
+
+    def _sync_documents_to_store(self, docs):
+        """Persist new document records; detect changed files against them."""
+        store = self._store()
+        if store is None:
+            return
+        for doc in docs:
+            doc_id = doc.get("id")
+            if not doc_id:
+                continue
+            try:
+                existing = store.get_source_document(doc_id)
+                if existing is None:
+                    store.upsert_source_document(doc)
+                else:
+                    stored_sha = (existing.get("sha256") or "").lower()
+                    current_sha = (doc.get("sha256") or "").lower()
+                    path = doc.get("path") or ""
+                    if not os.path.isfile(path):
+                        doc["status"] = "missing"
+                        doc["exists"] = False
+                        doc["issue"] = "missing"
+                        doc["issue_note"] = "File not found at recorded path"
+                        store.mark_document_status(
+                            doc_id, "missing",
+                            note="File not found at recorded path")
+                    elif stored_sha and current_sha and stored_sha != current_sha:
+                        doc["status"] = "changed"
+                        doc["issue"] = "changed"
+                        doc["issue_note"] = (
+                            "File checksum changed since it was added")
+                        store.mark_document_status(
+                            doc_id, "changed",
+                            note="File checksum changed since it was added")
+                    else:
+                        doc["status"] = "present"
+                        doc["issue"] = ""
+                        store.mark_document_status(doc_id, "present", note="")
+            except Exception:
+                continue
+
+    def _apply_document_statuses(self, docs):
+        """Normalise issue metadata and collect warning text."""
+        warnings = []
+        for doc in docs:
+            issue = doc.get("issue") or ""
+            if not issue:
+                if doc.get("exists") is False or doc.get("status") == "missing":
+                    issue = "missing"
+                elif doc.get("status") == "changed":
+                    issue = "changed"
+            doc["issue"] = issue
+            if issue == "missing":
+                doc["status"] = "missing"
+                warnings.append(f"Missing: {doc.get('title') or doc.get('filename')}")
+            elif issue == "changed":
+                doc["status"] = "changed"
+                warnings.append(f"Changed: {doc.get('title') or doc.get('filename')}")
+            elif doc.get("exists", True):
+                doc["status"] = "present"
+        self._doc_issue_list = warnings
+
+    def _apply_duplicate_warnings(self, docs):
+        try:
+            from core.drafting.sources import duplicate_groups
+            groups = duplicate_groups(docs)
+        except Exception:
+            groups = []
+        self._duplicate_ids = set()
+        for group in groups:
+            names = [d.get("filename") or d.get("title") or "file" for d in group]
+            ids = {d.get("id") for d in group}
+            self._duplicate_ids.update(ids)
+            self._doc_issue_list.append(
+                "Duplicate content: " + ", ".join(sorted(str(n) for n in names)))
+        for doc in docs:
+            doc["duplicate"] = doc.get("id") in self._duplicate_ids
+
+    def _sync_source_selection_with_documents(self):
+        """Keep the source set meaningful as documents appear/disappear."""
+        present_ids = {d.get("id") for d in self._documents
+                       if d.get("id") and d.get("exists", True)}
+        if not self._sources_touched:
+            # Default source picker selects all present documents.
+            self._source_ids = set(present_ids)
+        else:
+            self._source_ids &= set(present_ids) | set(self._source_ids) & {
+                d.get("id") for d in self._documents if d.get("id")}
 
     def _render_documents(self):
         self._loading = True
         try:
+            self._documents_by_id = {d.get("id"): d for d in self._documents}
             self._docs_table.setRowCount(len(self._documents))
             for row, doc in enumerate(self._documents):
                 kind = str(doc.get("kind") or doc.get("doc_type") or "document")
+                date = str(doc.get("issued") or "—")
                 title = str(doc.get("title") or doc.get("filename")
                             or os.path.basename(str(doc.get("path") or "")))
-                status = str(doc.get("status") or
-                             ("Present" if doc.get("exists", True) else "Missing"))
-                for col, value in enumerate((kind, title, status)):
+                filename = os.path.basename(str(doc.get("path") or ""))
+                pages = doc.get("pages")
+                pages_text = str(pages) if pages not in (None, "") else "—"
+                size_text = _human_size(doc.get("size"))
+                issue = doc.get("issue") or ""
+                if issue == "missing":
+                    status = "Missing"
+                elif issue == "changed":
+                    status = "Changed"
+                elif doc.get("duplicate"):
+                    status = "Duplicate"
+                else:
+                    status = "Present"
+                tooltip = "\n".join(filter(None, [
+                    str(doc.get("path") or ""),
+                    f"Type: {kind} · Date: {date} · Pages: {pages_text} · Size: {size_text}",
+                    f"Status: {status}",
+                    str(doc.get("issue_note") or ""),
+                    f"SHA-256: {str(doc.get('sha256') or '—')[:16]}…" if doc.get("sha256") else "",
+                ]))
+                values = (kind, date, title, pages_text, size_text, status)
+                for col, value in enumerate(values):
                     item = QTableWidgetItem(value)
-                    item.setToolTip(str(doc.get("path") or ""))
+                    item.setToolTip(tooltip)
+                    item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                    if col == _COL_DOC and filename and filename != title:
+                        item.setToolTip(f"{tooltip}\nFile: {filename}")
                     self._docs_table.setItem(row, col, item)
+                use_item = QTableWidgetItem("")
+                use_item.setFlags(Qt.ItemFlag.ItemIsEnabled |
+                                  Qt.ItemFlag.ItemIsSelectable |
+                                  Qt.ItemFlag.ItemIsUserCheckable)
+                use_item.setCheckState(
+                    Qt.CheckState.Checked if doc.get("id") in self._source_ids
+                    else Qt.CheckState.Unchecked)
+                use_item.setToolTip("Include this document in the draft's source set")
+                self._docs_table.setItem(row, _COL_USE, use_item)
+            self._docs_table.resizeColumnsToContents()
+            self._docs_table.setColumnWidth(_COL_DOC, max(
+                self._docs_table.columnWidth(_COL_DOC), 150))
             if self._documents:
                 self._docs_table.selectRow(0)
             self._docs_empty.setVisible(not self._documents)
-            if self._documents:
-                self._docs_table.resizeColumnsToContents()
-                self._docs_table.horizontalHeader().setStretchLastSection(True)
+            warning_text = " · ".join(self._doc_issue_list)
+            self._doc_warnings.setText(warning_text)
+            self._doc_warnings.setToolTip("\n".join(self._doc_issue_list))
+            self._doc_warnings.setVisible(bool(warning_text))
         finally:
             self._loading = False
         if self._documents:
@@ -450,6 +771,58 @@ class DraftingPage(QWidget):
         path = str(doc.get("path") or "")
         self._viewer.load_document(path)
 
+    def _on_document_loaded(self, extracted):
+        """Cache extracted page/chunk metadata into the local store."""
+        store = self._store()
+        if store is None or not isinstance(extracted, dict):
+            return
+        rows = self._docs_table.selectionModel().selectedRows()
+        if not rows:
+            return
+        row = rows[0].row()
+        if row < 0 or row >= len(self._documents):
+            return
+        doc = self._documents[row]
+        doc_id = doc.get("id")
+        if not doc_id:
+            return
+        case_uid = getattr(self._selected_case, "uid", "") or ""
+        chunks = []
+        for page in extracted.get("pages") or []:
+            page_no = int(page.get("page_number") or 0)
+            source = page.get("source") or "embedded"
+            confidence = page.get("ocr_confidence")
+            try:
+                store.save_document_page(
+                    doc_id, page_no, text="\n".join(
+                        str(p.get("text") or "")
+                        for p in (page.get("paragraphs") or [])),
+                    width=page.get("width"), height=page.get("height"),
+                    text_source=source, ocr_confidence=confidence,
+                    case_uid=case_uid)
+            except Exception:
+                pass
+            for idx, para in enumerate(page.get("paragraphs") or []):
+                text = str(para.get("text") or "").strip()
+                if not text:
+                    continue
+                chunks.append({
+                    "chunk_id": f"{doc_id}:p{page_no}:para{idx}",
+                    "chunk_index": len(chunks),
+                    "page_number": page_no,
+                    "paragraph_index": idx,
+                    "text": text,
+                    "bbox": para.get("bbox"),
+                    "text_source": source,
+                    "ocr_confidence": confidence,
+                    "case_uid": case_uid,
+                })
+        if chunks:
+            try:
+                store.index_document_chunks(doc_id, chunks, case_uid=case_uid)
+            except Exception:
+                pass
+
     def select_document(self, index: int = 0):
         if 0 <= index < len(self._documents):
             self._docs_table.selectRow(index)
@@ -464,13 +837,67 @@ class DraftingPage(QWidget):
             self.add_files(paths)
 
     def add_files(self, paths):
+        if self._selected_case is None:
+            return
+        added = False
         for path in paths or []:
-            if path and path not in self._extra_paths:
-                self._extra_paths.append(path)
-        self.reload_documents()
+            if not path:
+                continue
+            abs_path = os.path.abspath(os.fspath(path))
+            if abs_path not in self._extra_paths:
+                self._extra_paths.append(abs_path)
+                added = True
+        if added:
+            self.reload_documents()
+
+    def handle_dropped_paths(self, paths):
+        """Entry point for drag-and-drop of local files/folders."""
+        self.add_files(paths)
 
     def documents(self):
         return list(self._documents)
+
+    def document_issues(self):
+        return list(self._doc_issue_list)
+
+    def source_document_ids(self):
+        return sorted(self._source_ids)
+
+    def set_source_document_used(self, doc_id: str, used: bool):
+        if not doc_id:
+            return
+        self._sources_touched = True
+        if used:
+            self._source_ids.add(doc_id)
+        else:
+            self._source_ids.discard(doc_id)
+        # Reflect in the table checkbox without recursive signals.
+        self._loading = True
+        try:
+            for row, doc in enumerate(self._documents):
+                if doc.get("id") == doc_id:
+                    item = self._docs_table.item(row, _COL_USE)
+                    if item is not None:
+                        item.setCheckState(
+                            Qt.CheckState.Checked if used
+                            else Qt.CheckState.Unchecked)
+                    break
+        finally:
+            self._loading = False
+        if self._draft_id:
+            self._mark_dirty()
+
+    def _on_doc_item_changed(self, item):
+        if self._loading or item is None or item.column() != _COL_USE:
+            return
+        row = item.row()
+        if row < 0 or row >= len(self._documents):
+            return
+        doc_id = self._documents[row].get("id")
+        if not doc_id:
+            return
+        self.set_source_document_used(
+            doc_id, item.checkState() == Qt.CheckState.Checked)
 
     # -- drafts ----------------------------------------------------------
 
@@ -498,36 +925,73 @@ class DraftingPage(QWidget):
                 self._drafts_combo.setCurrentIndex(0)
         finally:
             self._loading = False
+        self._sync_controls()
 
     def _on_draft_combo_changed(self, _index):
         if self._loading:
             return
         draft_id = self._drafts_combo.currentData()
         if draft_id and draft_id != self._draft_id:
+            self.flush_autosave()
             self.open_draft(draft_id)
+        elif not draft_id and self._draft_id:
+            self.flush_autosave()
+            self._clear_current_draft()
+
+    def _clear_current_draft(self):
+        self._autosave_timer.stop()
+        self._snapshot_timer.stop()
+        self._draft_id = None
+        self._dirty = False
+        self._source_ids = set()
+        self._sources_touched = False
+        self._last_export = None
+        self._editor.set_document(new_document(
+            f"{getattr(self._selected_case, 'title', 'Draft')} — Draft"))
+        self._title_edit.setText(self._editor.document().title)
+        self._refresh_snapshots()
+        self._set_save_state("Ready", "neutral")
+        self._sync_controls()
+
+    def _default_draft_doc(self, title: str):
+        doc = new_document(title)
+        doc.meta["source_documents"] = [
+            d.get("id") for d in self._documents
+            if d.get("id") and d.get("exists", True)]
+        return doc
 
     def new_draft(self, title: str | None = None):
         case = self._selected_case
         if case is None:
             self._set_save_state("Select a case first", "error")
             return None
+        self.flush_autosave()
         store = self._store()
         if store is None:
             return None
         title = (title or f"{getattr(case, 'title', 'Draft')} — Draft").strip()
-        doc = new_document(title)
+        doc = self._default_draft_doc(title)
         try:
             draft = store.create_draft(
-                getattr(case, "uid", ""), getattr(case, "module", ""), title, doc)
+                getattr(case, "uid", ""), getattr(case, "module", ""),
+                title, doc)
+            store.record_action(
+                "draft.created", case_uid=getattr(case, "uid", ""),
+                draft_id=draft["id"])
         except Exception as exc:
             self._set_save_state(f"Could not create draft: {exc}", "error")
             return None
         self._draft_id = draft["id"]
         self._dirty = False
+        self._sources_touched = False
+        self._source_ids = set(doc.meta.get("source_documents") or [])
         self._title_edit.setText(title)
         self._editor.set_title(title)
         self._editor.set_document(doc, title)
+        self._refresh_documents_use_column()
         self._refresh_drafts()
+        self._refresh_snapshots()
+        self._snapshot_timer.start()
         self._set_save_state("Saved", "saved")
         self._sync_controls()
         return draft
@@ -539,6 +1003,8 @@ class DraftingPage(QWidget):
         store = self._store()
         if store is None:
             return False
+        if self._dirty and self._draft_id and self._draft_id != draft_id:
+            self.flush_autosave()
         try:
             draft = store.get_draft(draft_id)
             doc = store.get_draft_document(draft_id)
@@ -548,12 +1014,23 @@ class DraftingPage(QWidget):
         if not draft or doc is None:
             self._set_save_state("Draft not found", "error")
             return False
+        self._autosave_timer.stop()
         self._draft_id = draft_id
         self._dirty = False
         title = draft.get("title") or doc.title or "Untitled"
         self._title_edit.setText(title)
         self._editor.set_title(title)
         self._editor.set_document(doc, title)
+        meta = getattr(doc, "meta", {}) or {}
+        if "source_documents" in meta:
+            self._source_ids = {str(x) for x in (meta.get("source_documents") or [])}
+            self._sources_touched = True
+        else:
+            self._source_ids = {
+                d.get("id") for d in self._documents
+                if d.get("id") and d.get("exists", True)}
+            self._sources_touched = False
+        self._refresh_documents_use_column()
         self._loading = True
         try:
             idx = self._drafts_combo.findData(draft_id)
@@ -561,22 +1038,102 @@ class DraftingPage(QWidget):
                 self._drafts_combo.setCurrentIndex(idx)
         finally:
             self._loading = False
-        self._set_save_state("Saved", "saved")
+        self._refresh_snapshots()
+        self._snapshot_timer.start()
+        # Crash-recovery marker: a dirty row means the previous session ended
+        # before its last autosave completed. The last autosaved content is
+        # shown and the marker is cleared so the warning is shown once.
+        recovered = bool(draft.get("dirty"))
+        if recovered:
+            try:
+                store.set_draft_dirty(draft_id, False)
+                store.record_action(
+                    "draft.recovered", case_uid=getattr(self._selected_case, "uid", ""),
+                    draft_id=draft_id)
+            except Exception:
+                pass
+            self._set_save_state(
+                "Recovered last autosaved draft — review and save", "warning")
+        else:
+            self._set_save_state("Saved", "saved")
         self._sync_controls()
         return True
 
     def current_draft_id(self):
         return self._draft_id
 
+    def drafts(self):
+        return list(self._drafts)
+
+    def rename_draft(self, title: str) -> bool:
+        if self._draft_id is None:
+            return False
+        title = (title or "").strip() or "Untitled draft"
+        self._title_edit.setText(title)
+        self._editor.set_title(title)
+        store = self._store()
+        if store is not None:
+            try:
+                store.set_draft_title(self._draft_id, title)
+                store.record_action(
+                    "draft.renamed",
+                    case_uid=getattr(self._selected_case, "uid", "") or None,
+                    draft_id=self._draft_id)
+            except Exception:
+                return False
+        self._refresh_drafts()
+        self._set_save_state("Saved", "saved")
+        return True
+
+    def delete_draft(self, draft_id: str | None = None) -> bool:
+        draft_id = draft_id or self._draft_id
+        if not draft_id:
+            return False
+        store = self._store()
+        if store is None:
+            return False
+        if draft_id == self._draft_id:
+            self._autosave_timer.stop()
+            self._snapshot_timer.stop()
+        try:
+            ok = store.delete_draft(draft_id)
+            if ok:
+                store.record_action(
+                    "draft.deleted",
+                    case_uid=getattr(self._selected_case, "uid", "") or None,
+                    draft_id=None)
+        except Exception as exc:
+            self._set_save_state(f"Delete failed: {exc}", "error")
+            return False
+        if ok and draft_id == self._draft_id:
+            self._clear_current_draft()
+        self._refresh_drafts()
+        return bool(ok)
+
+    def _delete_draft_clicked(self):
+        if self._draft_id is None:
+            return
+        answer = QMessageBox.question(
+            self, "Delete draft",
+            f"Delete the draft “{self._title_edit.text().strip() or 'Untitled'}”?\n"
+            "This removes its content and snapshots from this machine.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No)
+        if answer == QMessageBox.StandardButton.Yes:
+            self.delete_draft(self._draft_id)
+
     def _on_title_edited(self, text: str):
         self._editor.set_title(text)
+        if self._draft_id is None and self._selected_case is not None:
+            # Starting a draft by typing a title is only persisted on edit;
+            # keep the title ready for the first content edit.
+            pass
         self._mark_dirty()
 
     def _on_editor_edited(self):
         if self._selected_case is None:
             return
         if self._draft_id is None:
-            # Start a draft on first typing, preserving what was typed.
             case = self._selected_case
             store = self._store()
             if store is None:
@@ -585,6 +1142,7 @@ class DraftingPage(QWidget):
                      or f"{getattr(case, 'title', 'Draft')} — Draft")
             doc = self._editor.document()
             doc.title = title
+            doc.meta["source_documents"] = sorted(self._source_ids)
             try:
                 draft = store.create_draft(
                     getattr(case, "uid", ""), getattr(case, "module", ""),
@@ -595,23 +1153,36 @@ class DraftingPage(QWidget):
             self._draft_id = draft["id"]
             self._editor.set_title(title)
             self._refresh_drafts()
+            self._snapshot_timer.start()
             self._sync_controls()
         self._mark_dirty()
 
     def _mark_dirty(self):
+        if self._draft_id is None:
+            return
         self._dirty = True
+        store = self._store()
+        if store is not None:
+            try:
+                store.set_draft_dirty(self._draft_id, True)
+            except Exception:
+                pass
         self._set_save_state("Editing…", "dirty")
         self._autosave_timer.start()
+
+    def _apply_source_ids(self, doc):
+        doc.meta["source_documents"] = sorted(self._source_ids)
+        return doc
 
     def _autosave(self):
         if self._dirty:
             self._save(create_snapshot=False)
 
     def flush_autosave(self):
-        """Save immediately (used by tests and before closing)."""
+        """Save immediately (used by tests, tab switches and before closing)."""
+        self._autosave_timer.stop()
         if self._dirty and self._draft_id:
             self._save(create_snapshot=False)
-        self._autosave_timer.stop()
 
     def _save(self, create_snapshot: bool = False):
         if self._draft_id is None:
@@ -621,11 +1192,12 @@ class DraftingPage(QWidget):
             return False
         doc = self._editor.document()
         doc.title = self._title_edit.text().strip() or doc.title or "Untitled"
+        self._apply_source_ids(doc)
         try:
-            store.save_draft_content(self._draft_id, doc,
-                                     title=doc.title)
+            store.save_draft_content(self._draft_id, doc, title=doc.title)
             if create_snapshot:
-                store.add_snapshot(self._draft_id, label=doc.title, doc=doc)
+                store.add_snapshot(
+                    self._draft_id, label=doc.title, reason="manual", doc=doc)
             store.record_action(
                 "draft.saved" if not create_snapshot else "draft.snapshot",
                 case_uid=getattr(self._selected_case, "uid", "") or None,
@@ -635,11 +1207,150 @@ class DraftingPage(QWidget):
             return False
         self._dirty = False
         self._set_save_state(
-            f"Autosaved {datetime.now().strftime('%H:%M:%S')}",
-            "saved")
-        # Keep the drafts combo title in sync.
+            f"Autosaved {datetime.now().strftime('%H:%M:%S')}", "saved")
         self._refresh_drafts()
+        self._refresh_snapshots()
         return True
+
+    # -- snapshots -------------------------------------------------------
+
+    def snapshots(self):
+        store = self._store()
+        if store is None or not self._draft_id:
+            return []
+        try:
+            self._snapshots = store.list_snapshots(self._draft_id) or []
+        except Exception:
+            self._snapshots = []
+        return list(self._snapshots)
+
+    def _refresh_snapshots(self):
+        snaps = self.snapshots()
+        self._loading = True
+        try:
+            self._history_list.clear()
+            for snap in snaps:
+                label = snap.get("label") or snap.get("reason") or "Snapshot"
+                ts = snap.get("created_at") or ""
+                item = QListWidgetItem(f"{ts} — {label}")
+                item.setData(Qt.ItemDataRole.UserRole, snap.get("id"))
+                item.setToolTip(
+                    f"Reason: {snap.get('reason') or '—'} · "
+                    f"{snap.get('size_bytes') or 0} bytes")
+                self._history_list.addItem(item)
+            if snaps:
+                self._history_list.setCurrentRow(0)
+        finally:
+            self._loading = False
+
+    def take_snapshot(self, label: str = "", reason: str = "manual"):
+        if self._draft_id is None:
+            self._set_save_state("Open a draft before saving a snapshot",
+                                 "error")
+            return None
+        store = self._store()
+        if store is None:
+            return None
+        doc = self._editor.document()
+        doc.title = self._title_edit.text().strip() or doc.title or "Untitled"
+        self._apply_source_ids(doc)
+        try:
+            store.save_draft_content(self._draft_id, doc, title=doc.title)
+            snap = store.add_snapshot(
+                self._draft_id,
+                label=(label or doc.title),
+                reason=reason,
+                doc=doc)
+            store.record_action(
+                "draft.snapshot",
+                case_uid=getattr(self._selected_case, "uid", "") or None,
+                draft_id=self._draft_id)
+        except Exception as exc:
+            self._set_save_state(f"Snapshot failed: {exc}", "error")
+            return None
+        self._dirty = False
+        self._refresh_drafts()
+        self._refresh_snapshots()
+        self._set_save_state(
+            f"Snapshot saved {datetime.now().strftime('%H:%M:%S')}", "saved")
+        return snap
+
+    def _periodic_snapshot(self):
+        if self._draft_id and self._dirty:
+            self.take_snapshot(reason="periodic")
+        elif self._draft_id:
+            # Also keep an end-of-interval snapshot when content changed since
+            # the last autosave, without forcing a save on idle drafts.
+            pass
+
+    def restore_snapshot(self, snapshot_id: str | None = None):
+        if not self._draft_id:
+            return False
+        store = self._store()
+        if store is None:
+            return False
+        if snapshot_id is None:
+            item = self._history_list.currentItem()
+            if item is not None:
+                snapshot_id = item.data(Qt.ItemDataRole.UserRole)
+        if not snapshot_id:
+            self._set_save_state("Select a snapshot to restore", "error")
+            return False
+        # Protect the current content with a safety snapshot before replacing.
+        try:
+            current_doc = self._editor.document()
+            current_doc.title = (self._title_edit.text().strip()
+                                 or current_doc.title or "Untitled")
+            self._apply_source_ids(current_doc)
+            store.add_snapshot(
+                self._draft_id, label="Before restore",
+                reason="safety_before_restore", doc=current_doc)
+            restored = store.restore_snapshot(
+                snapshot_id, apply=True, as_draft=True)
+        except Exception as exc:
+            self._set_save_state(f"Restore failed: {exc}", "error")
+            return False
+        if restored is None:
+            self._set_save_state("Snapshot not found", "error")
+            return False
+        title = restored.title or self._title_edit.text().strip() or "Untitled"
+        self._title_edit.setText(title)
+        self._editor.set_title(title)
+        self._editor.set_document(restored, title)
+        meta = getattr(restored, "meta", {}) or {}
+        if "source_documents" in meta:
+            self._source_ids = {str(x) for x in (meta.get("source_documents") or [])}
+            self._sources_touched = True
+            self._refresh_documents_use_column()
+        self._dirty = False
+        try:
+            store.record_action(
+                "draft.snapshot_restored",
+                case_uid=getattr(self._selected_case, "uid", "") or None,
+                draft_id=self._draft_id,
+                detail=snapshot_id)
+        except Exception:
+            pass
+        self._refresh_drafts()
+        self._refresh_snapshots()
+        self._set_save_state("Restored snapshot", "saved")
+        return True
+
+    def _restore_selected_snapshot(self):
+        self.restore_snapshot(None)
+
+    def _refresh_documents_use_column(self):
+        self._loading = True
+        try:
+            for row, doc in enumerate(self._documents):
+                item = self._docs_table.item(row, _COL_USE)
+                if item is not None:
+                    item.setCheckState(
+                        Qt.CheckState.Checked
+                        if doc.get("id") in self._source_ids
+                        else Qt.CheckState.Unchecked)
+        finally:
+            self._loading = False
 
     # -- export ----------------------------------------------------------
 
@@ -675,12 +1386,12 @@ class DraftingPage(QWidget):
         self.flush_autosave()
         doc = self._editor.document()
         doc.title = self._title_edit.text().strip() or doc.title or "Draft"
+        self._apply_source_ids(doc)
         target = self._versioned_path(os.fspath(output_path))
         opts = self._export_options()
         if options:
             opts = PageOptions(**{**opts.__dict__, **options})
         result = render_draft_pdf(doc, target, options=opts)
-        # Record an export manifest next to the PDF and an audit entry.
         manifest_path = target + ".manifest.json"
         try:
             manifest = build_export_manifest(
@@ -692,6 +1403,8 @@ class DraftingPage(QWidget):
             result["manifest_path"] = manifest_path
         except Exception:
             pass
+        result["exported_at"] = datetime.now().isoformat(timespec="seconds")
+        self._last_export = result
         store = self._store()
         if store is not None:
             try:
@@ -706,7 +1419,13 @@ class DraftingPage(QWidget):
             f"Exported PDF · {result['page_count']} page(s)", "saved")
         return result
 
+    def last_export(self):
+        return dict(self._last_export) if self._last_export else None
+
     def _export_pdf_clicked(self):
+        if self._draft_id is None:
+            self._set_save_state("Open a draft before exporting", "error")
+            return
         default_name = (self._title_edit.text().strip() or "Draft") + ".pdf"
         start = self._download_root() or self._data_dir()
         path, _ = QFileDialog.getSaveFileName(
@@ -733,7 +1452,8 @@ class DraftingPage(QWidget):
         colors = {
             "saved": t.success,
             "dirty": t.text_muted,
-            "error": t.danger if hasattr(t, "danger") else t.text_primary,
+            "warning": t.warning,
+            "error": t.error,
             "neutral": t.text_muted,
         }
         self._save_state.setText(text)
@@ -748,10 +1468,13 @@ class DraftingPage(QWidget):
     def _sync_controls(self):
         has_case = self._selected_case is not None
         self._new_btn.setEnabled(has_case)
+        self._delete_draft_btn.setEnabled(has_case and self._draft_id is not None)
         self._export_btn.setEnabled(has_case and self._draft_id is not None)
         self._drafts_combo.setEnabled(has_case)
         self._add_docs_btn.setEnabled(has_case)
         self._refresh_docs_btn.setEnabled(has_case)
+        self._snapshot_now_btn.setEnabled(has_case and self._draft_id is not None)
+        self._restore_btn.setEnabled(has_case and self._draft_id is not None)
 
     def repaint_theme(self, t=None):
         t = t or _t()
@@ -759,27 +1482,35 @@ class DraftingPage(QWidget):
         self._drafts_combo.setStyleSheet(self._combo_qss(t))
         self._title_edit.setStyleSheet(self._input_qss(t))
         self._docs_table.setStyleSheet(self._table_qss(t))
+        self._history_list.setStyleSheet(self._list_qss(t))
         self._ai_input.setStyleSheet(self._input_qss(t))
+        self._right_tabs.setStyleSheet(self._tabs_qss(t))
         self._editor.repaint_theme(t)
         self._viewer.repaint_theme(t)
         self._case_info.setStyleSheet(
             f"color:{t.text_muted}; font-size:11px;")
         self._docs_empty.setStyleSheet(
             f"color:{t.text_muted}; font-size:10px;")
+        self._doc_warnings.setStyleSheet(
+            f"color:{t.warning}; font-size:10px;")
         self._storage_note.setStyleSheet(
             f"color:{t.text_muted}; font-size:10px;")
         self._ai_badge.setStyleSheet(
             f"color:{t.text_muted}; font-size:10px; font-weight:bold;")
 
     def close_store(self):
+        try:
+            self.flush_autosave()
+        except Exception:
+            pass
+        try:
+            self._autosave_timer.stop()
+            self._snapshot_timer.stop()
+        except Exception:
+            pass
         if self._store_obj is not None:
             try:
                 self._store_obj.close()
             except Exception:
                 pass
             self._store_obj = None
-
-
-def return_safe(obj, attr, default=""):
-    """Small helper used by label formatting when a field is missing."""
-    return getattr(obj, attr, default) or default

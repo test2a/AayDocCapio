@@ -1,6 +1,9 @@
 # Vault — contains encrypted credentials, never commit
 tax_vault.json
 
+# Runtime drafting workspace data (SQLite DB/cache) — local only, never commit
+/drafting/
+
 # Runtime log history — user data, never commit
 log_history.json
 

@@ -1442,3 +1442,12 @@ the first fetch worked, every later fetch said `bad_input`.
   `-ai.md` (ADR-11…15) and summaries in `Documentation/ADRs.md`; added `pymupdf` to requirements.
 - **Verification** — 93 targeted tests pass (including 68 new drafting tests + existing litigation
   dashboard tests + theme/identifier guards). All fixtures use invented placeholders only.
+
+## F-131 Phase 1 — Drafting shell, documents, editor, autosave and snapshots (2026-12-18)
+
+- **Shell** — Drafting tab now shows persistent client/module/AY/status/matter/case header; multiple drafts per case with create/open/rename/delete and pending-edit flush on draft or case switch; runtime `drafting/` data is gitignored; fixed combo/table/tab stylesheet parse warnings.
+- **Documents** — Register has Type, Date, Document, Pages, Size, Status and Use (source picker) columns; ticked document IDs persist in draft metadata; added filesystem paths are persisted in the local store and restored per case; drag-and-drop import; checksum changed/missing warnings; duplicate-content warnings; page/chunk extraction cached on preview.
+- **Viewer** — Search within a document (`find_hits`), hit counter, next/previous hit navigation and bbox highlight jump; Ctrl+F/Enter/Esc/zoom shortcuts; text-source and zoom status; graceful image/missing/corrupt handling.
+- **Editor** — Native rich-text toolbar (undo/redo, bold/italic/code, headings/paragraph, bullet/numbered lists, table/image/link/page-break insertion), bidirectional rich-text <-> DraftDocument conversion via `ui/drafting/richtext_io.py` preserving stable IDs/tables/images/page breaks/inline marks, first-class Markdown mode, find/replace bar and shortcuts.
+- **Autosave/snapshots/export** — Debounced autosave with visible state, SQLite dirty marker and crash-recovery notice, manual and periodic snapshots, History tab with restore (safety snapshot first), versioned PDF export with manifest and audit entry.
+- **Verification** — new tests: `test_drafting_phase1.py`, `test_drafting_editor.py`, `test_drafting_viewer.py`; full suite `pytest -q` -> 1325 passed; guard tests green; no real client data.
