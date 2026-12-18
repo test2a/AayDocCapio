@@ -1417,3 +1417,28 @@ the first fetch worked, every later fetch said `bad_input`.
   `tests/test_eproc_empty_order_and_disabled_view.py`; existing
   `test_eproc_order_modal_stuck.py` passes; live portal check on Issue Letter
   logged "No closure order document published" with zero warnings.
+
+## F-131 Phase 0 — Drafting workspace decisions and spikes (2026-12-18)
+
+- **Scope** — Phase 0 of epic #131 / sub-issue #151: lock foundational decisions and prove them with
+  synthetic spikes before Phase 1 feature work.
+- **Storage/editor** — Added Qt-free `core/drafting/document.py` (stable-ID structured model with
+  JSON/Markdown/HTML serialization) and `core/drafting/store.py` (SQLite WAL + FTS5 with draft CRUD,
+  compressed snapshots, source docs, audit/consent).
+- **Documents** — Added `core/drafting/index.py` (PyMuPDF extraction/render, bbox/paragraph anchors,
+  SHA-256 cache, FTS5 search, injectable OCR hook) and `core/drafting/sources.py` (case-folder +
+  filesystem scanner reusing e-Proceedings/GST models with B-145 presence filter).
+- **Export** — Added `core/drafting/export/` (native Qt paged PDF with header/footer, "Page X of Y",
+  two-pass TOC, tables/images/page breaks; pikepdf merge/bookmarks + PyMuPDF Bates/page stamps;
+  atomic export manifest with checksums).
+- **AI contract** — Added `core/drafting/ai/` (plain-HTTP adapters for Ollama/OpenAI-compatible/
+  OpenAI/DeepSeek/Anthropic/Gemini with retries/fallback/streaming/offline guard; grounded chunk
+  selection, untrusted-data prompt delimiting, citation validation/anchors, allowlisted audit and
+  per-matter consent). Verified only against local fakes/mock server.
+- **UI** — Added `ui/drafting/` shell with matter picker, document register + in-app PDF/image viewer
+  with bbox highlight, rich/Markdown editor prototype, autosave state, PDF export, AI placeholder,
+  and wired it as the seventh `Litigation > Drafting` tab with light/dark repaint.
+- **ADRs** — `Documentation/ADR-drafting-storage.md`, `-editor.md`, `-export.md`, `-indexing.md`,
+  `-ai.md` (ADR-11…15) and summaries in `Documentation/ADRs.md`; added `pymupdf` to requirements.
+- **Verification** — 93 targeted tests pass (including 68 new drafting tests + existing litigation
+  dashboard tests + theme/identifier guards). All fixtures use invented placeholders only.

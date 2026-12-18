@@ -255,3 +255,125 @@ copying everything each run is impractical.
 - Large document sets will trigger compaction rather than endless incrementals under the 10 GB cap.
 - Scheduled runs of an encrypted repository require the user to be present.
 - An unencrypted repository is as sensitive as the app-data folder itself.
+
+---
+
+## ADR-11 — Drafting workspace storage: SQLite + rebuildable cache (F-131)
+
+**Date:** 2026-12-18  
+**Status:** Accepted (Phase 0)  
+**Full record:** `Documentation/ADR-drafting-storage.md`
+
+### Context
+Draft bodies, snapshots, document indexes, citations and audit rows are too large and too
+query-heavy for the single JSON vault file.
+
+### Decision
+1. SQLite database at `<app data dir>/drafting/drafting.db` (WAL, foreign keys, `user_version`
+   migrations) behind Qt-free `core/drafting/store.py`.
+2. Rebuildable extraction/render cache in `drafting/cache/` keyed by SHA-256.
+3. Vault keeps only settings and encrypted provider keys; drafts/snapshots/indexes/audit live in
+   SQLite; FTS5 virtual tables for document and draft search.
+4. Structured document JSON with stable IDs; compressed snapshots; OS-permission encryption at
+   rest (secrets in encrypted vault), SQLCipher deferred unless required later.
+
+### Implications
+- Backup/restore must be extended to include `drafting/`.
+- Migrations are additive and tested; synthetic data only in tests.
+
+---
+
+## ADR-12 — Drafting editor: structured model first, native Qt views in Phase 1 (F-131)
+
+**Date:** 2026-12-18  
+**Status:** Accepted (Phase 0)  
+**Full record:** `Documentation/ADR-drafting-editor.md`
+
+### Context
+A rich-text + Markdown editor must share one document with stable anchors, tables, images,
+cross-references and large-document performance; PyQt6-WebEngine is not a current dependency.
+
+### Decision
+1. Qt-free structured model in `core/drafting/document.py` with stable IDs and JSON/Markdown/HTML
+   serialization; Markdown is first-class.
+2. Phase 1 uses native Qt WYSIWYG (`QTextEdit`/`QTextDocument`) + plain Markdown mode over the
+   model; an embedded web editor is revisited only if the PDF spike proves native insufficient.
+
+### Implications
+- The model, not the Qt widget, is the source of truth; renderers stay swappable.
+
+---
+
+## ADR-13 — Draft PDF export: native Qt paged layout, pikepdf bundle mechanics (F-131)
+
+**Date:** 2026-12-18  
+**Status:** Accepted (Phase 0)  
+**Full record:** `Documentation/ADR-drafting-export.md`
+
+### Context
+Drafts need filing-style A4 PDFs with headers/footers, "Page X of Y", TOC page numbers, tables,
+images and later annexure merge/bookmarks/Bates, without mandating LibreOffice.
+
+### Decision
+1. Render the structured model with Qt `QTextDocument`/`QPdfWriter` two-pass pagination; draw
+   header/footer/page numbers and compute TOC pages from laid-out blocks; Chromium print-to-PDF
+   is the fallback only if measured fidelity/performance fails.
+2. Use `pikepdf` for merge/outlines/metadata and PyMuPDF for page-number/Bates stamps; write a
+   JSON export manifest with checksums and page ranges atomically.
+3. PDF is v1 canonical; DOCX is deferred to Phase 6.
+
+### Implications
+- Header/footer/TOC layout code is ours and must keep regression tests.
+- Stamping relies on PyMuPDF packaging already verified by ADR-14.
+
+---
+
+## ADR-14 — Document indexing, preview and OCR: PyMuPDF + FTS5 (F-131)
+
+**Date:** 2026-12-18  
+**Status:** Accepted (Phase 0)  
+**Full record:** `Documentation/ADR-drafting-indexing.md`
+
+### Context
+The drafting Documents tab needs in-app PDF rendering, extraction, search and citation anchors;
+`QtPdf` is absent and `QDesktopServices` cannot jump to a cited page.
+
+### Decision
+1. Add PyMuPDF (AGPL-3.0) for rendering, text extraction and bbox anchors; cache by SHA-256.
+2. Index pages/chunks in SQLite FTS5 scoped by matter; citations anchor at page + paragraph +
+   highlighted text (bbox), with line numbers only when the text layer really has lines.
+3. Shared case-document scanner in `core/drafting/sources.py` reuses existing e-Proceedings/GST
+   models (B-145 presence filter) plus explicit filesystem paths; stable IDs + checksums.
+4. OCR sits behind an injected hook for low-text pages; Phase 0 evaluates RapidOCR on existing
+   ONNX Runtime vs Tesseract and defers shipping OCR if accuracy/footprint is not proven.
+
+### Implications
+- Verify PyMuPDF packaging hooks for Windows in Phase 1.
+- Index/cache is rebuildable; source documents are never renamed or erased.
+
+---
+
+## ADR-15 — AI provider abstraction and grounded-answer contract (F-131)
+
+**Date:** 2026-12-18  
+**Status:** Accepted (Phase 0)  
+**Full record:** `Documentation/ADR-drafting-ai.md`
+
+### Context
+The assistant must be source-only, traceable to page/paragraph/highlight, private by default and
+capable of local or opt-in cloud providers without vendor SDK lock-in.
+
+### Decision
+1. Plain HTTP adapters via `requests` for Ollama (native), OpenAI-compatible endpoints, OpenAI,
+   DeepSeek, Anthropic Messages and Google Gemini; injectable transport; retries/fallback;
+   streaming parsing; offline mode hard-refuses remote calls; API keys `repr=False`, redacted
+   errors, stored encrypted via vault.
+2. Grounding contract: strict chunk selection by selected document IDs; untrusted document text
+   delimited in prompts; structured `chunk_id` + quote citations validated server-side and mapped
+   to anchors; "not found"/conflict handling; no tools/web or docs outside matter.
+3. Allowlisted audit entries in SQLite + per-matter cloud consent; Phase 0 verifies against a
+   local mock server only with synthetic data.
+
+### Implications
+- Phase 4 UI/retrieval builds on these adapters/validators; embeddings can plug in behind chunk
+  selection without changing the citation contract.

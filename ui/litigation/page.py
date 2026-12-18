@@ -29,8 +29,9 @@ from ui.litigation.matters import LitigationMatters
 from ui.litigation.itat_view import ITATCasesView
 from ui.litigation.gstat_view import GSTATCasesView
 from ui.litigation.cestat_view import CESTATCasesView
+from ui.drafting.page import DraftingPage
 
-_TABS = ("Dashboard", "Calendar", "Matters", "ITAT", "GSTAT", "CESTAT")
+_TABS = ("Dashboard", "Calendar", "Matters", "ITAT", "GSTAT", "CESTAT", "Drafting")
 
 
 class LitigationPage(QWidget):
@@ -83,6 +84,7 @@ class LitigationPage(QWidget):
         self._itat.reload()
         self._gstat.reload()
         self._cestat.reload()
+        self._drafting.set_cases(self._cases)
         self.refresh_calendar_status()
         self.refresh_fetch_status()
         self._maybe_auto_sync()
@@ -382,6 +384,8 @@ class LitigationPage(QWidget):
         self._itat = ITATCasesView(self._store, handlers)
         self._gstat = GSTATCasesView(self._store, handlers)
         self._cestat = CESTATCasesView(self._store, handlers)
+        self._drafting = DraftingPage(
+            self._vault, self._assessees_provider, self)
 
         self._stack.addWidget(self._dashboard)
         self._stack.addWidget(self._calendar)
@@ -389,6 +393,7 @@ class LitigationPage(QWidget):
         self._stack.addWidget(self._itat)
         self._stack.addWidget(self._gstat)
         self._stack.addWidget(self._cestat)
+        self._stack.addWidget(self._drafting)
         self._switch(0)
 
     @staticmethod
@@ -418,6 +423,8 @@ class LitigationPage(QWidget):
             btn.setChecked(i == idx)
         if idx == 1:
             self._calendar.build_month()
+        elif idx == 6:
+            self._drafting.on_shown()
 
     # -- action plumbing ------------------------------------------------
 
@@ -472,6 +479,7 @@ class LitigationPage(QWidget):
         self._itat.repaint_theme(t)
         self._gstat.repaint_theme(t)
         self._cestat.repaint_theme(t)
+        self._drafting.repaint_theme(t)
 
 
 class _SyncBridge(QObject):
