@@ -146,6 +146,9 @@ class DraftingPage(QWidget):
         self._snapshot_interval_ms = 5 * 60 * 1000
         self._sections_loading = False
         self._validation_report = None
+        self._profile_mgr = None
+        self._ai_transport = None
+        self._ai_session = None
         self._build()
         self._autosave_timer = QTimer(self)
         self._autosave_timer.setSingleShot(True)
@@ -421,26 +424,19 @@ class DraftingPage(QWidget):
         hl.addLayout(hbtns)
         right.addTab(history, "History")
 
-        ai = QWidget()
-        al = QVBoxLayout(ai)
-        al.setContentsMargins(12, 12, 12, 12)
-        al.setSpacing(8)
-        self._ai_badge = _lbl("Local only · Phase 4", 10, bold=True,
-                              color=t.text_muted)
-        al.addWidget(self._ai_badge)
-        ai_text = _lbl(
-            "The grounded AI assistant arrives in Phase 4. Documents ticked "
-            "under Use are saved as this draft's source set for that stage.",
-            11, color=t.text_muted)
-        ai_text.setWordWrap(True)
-        al.addWidget(ai_text)
-        self._ai_input = QLineEdit()
-        self._ai_input.setPlaceholderText("Ask about the selected documents…")
-        self._ai_input.setEnabled(False)
-        self._ai_input.setStyleSheet(self._input_qss(t))
-        al.addWidget(self._ai_input)
-        al.addStretch(1)
-        right.addTab(ai, "Assistant")
+        from ui.drafting.ai_chat import AssistantPanel
+        self._assistant = AssistantPanel(
+            self._profile_manager(), self.ask_assistant,
+            context_provider=self._assistant_context,
+            consent_handler=self._prompt_cloud_consent,
+            settings_opener=self._open_ai_settings,
+            audit_opener=self._open_ai_audit,
+            parent=self)
+        self._assistant.openSourceRequested.connect(
+            self._open_assistant_source)
+        right.addTab(self._assistant, "Assistant")
+        self._ai_badge = self._assistant._offline_badge
+        self._ai_input = self._assistant._input_edit
         splitter.addWidget(right)
 
         splitter.setStretchFactor(0, 2)
@@ -592,6 +588,8 @@ class DraftingPage(QWidget):
         self._sources_touched = False
         self._extra_paths = []
         self._viewer.clear("No document selected")
+        if hasattr(self, "_assistant"):
+            self._assistant.clear_chat()
         self._editor.set_document(new_document(
             f"{getattr(case, 'title', 'Draft')} — Draft"))
         title = self._editor.document().title
@@ -1328,6 +1326,181 @@ class DraftingPage(QWidget):
             pass
         return report
 
+
+    # -- Phase 4: grounded AI assistant, settings, consent, audit ---------
+
+    def _profile_manager(self):
+        from core.drafting.ai.settings import ProfileManager
+        if self._profile_mgr is None:
+            self._profile_mgr = ProfileManager(self._vault)
+        return self._profile_mgr
+
+    def profile_manager(self):
+        return self._profile_manager()
+
+    def assistant_panel(self):
+        return self._assistant
+
+    def _assistant_context(self) -> dict:
+        case = self._selected_case
+        return {
+            "case_uid": getattr(case, "uid", "") if case is not None else "",
+            "draft_id": self._draft_id,
+            "selected_doc_ids": self.source_document_ids(),
+            "documents": list(self._documents),
+        }
+
+    def ask_assistant(self, question: str, profile=None,
+                      allow_cloud: bool = False, stream_callback=None,
+                      transport=None, session=None):
+        """Ask the grounded assistant synchronously.
+
+        Returns a ``ChatAnswer``; remote providers require per-matter consent
+        (or ``allow_cloud=True`` after the user accepted the consent dialog).
+        """
+        from core.drafting.ai.chat import (
+            ChatAnswer, GroundedChatService, grant_matter_consent,
+            has_matter_consent,
+        )
+        from core.drafting.ai.providers import is_local_profile
+        question = str(question or "").strip()
+        case = self._selected_case
+        if case is None:
+            return ChatAnswer(question=question, status="error",
+                              answer_text="Select a case first.",
+                              error="no_case")
+        manager = self._profile_manager()
+        if profile is None:
+            profile = manager.task_profile("chat") or manager.active_profile()
+        if profile is None:
+            return ChatAnswer(question=question, status="error",
+                              answer_text="No AI provider profile is configured.",
+                              error="no_profile")
+        if isinstance(profile, str):
+            profile = manager.get(profile)
+        if profile is None:
+            return ChatAnswer(question=question, status="error",
+                              answer_text="Unknown AI provider profile.",
+                              error="unknown_profile")
+        store = self._store()
+        case_uid = getattr(case, "uid", "")
+        consent = None
+        if not is_local_profile(profile):
+            if allow_cloud:
+                grant_matter_consent(store, case_uid, profile,
+                                     note="Consent granted in assistant")
+            consent = has_matter_consent(store, case_uid, profile)
+        service = GroundedChatService(
+            profile_manager=manager, store=store, case_uid=case_uid,
+            draft_id=self._draft_id, documents=list(self._documents),
+            cache_dir=os.path.join(self._data_dir(), "cache"),
+            session=session if session is not None else self._ai_session,
+            transport=transport if transport is not None else self._ai_transport)
+        return service.ask(
+            question, profile=profile,
+            selected_doc_ids=self.source_document_ids(),
+            consent=consent, stream_callback=stream_callback)
+
+    def grant_cloud_consent(self, profile=None, note: str = ""):
+        from core.drafting.ai.chat import grant_matter_consent
+        case = self._selected_case
+        if case is None:
+            return {}
+        if profile is None:
+            try:
+                profile = self._profile_manager().task_profile("chat")
+            except Exception:
+                profile = None
+        return grant_matter_consent(
+            self._store(), getattr(case, "uid", ""), profile, note=note)
+
+    def revoke_cloud_consent(self, profile=None):
+        from core.drafting.ai.chat import revoke_matter_consent
+        case = self._selected_case
+        if case is None:
+            return {}
+        return revoke_matter_consent(
+            self._store(), getattr(case, "uid", ""), profile)
+
+    def has_cloud_consent(self, profile=None) -> bool:
+        from core.drafting.ai.chat import has_matter_consent
+        case = self._selected_case
+        if case is None:
+            return False
+        if profile is None:
+            try:
+                profile = self._profile_manager().task_profile("chat")
+            except Exception:
+                profile = None
+        return bool(has_matter_consent(
+            self._store(), getattr(case, "uid", ""), profile))
+
+    def _prompt_cloud_consent(self, profile) -> bool:
+        if profile is None:
+            return False
+        from core.drafting.ai.providers import is_local_profile
+        if is_local_profile(profile):
+            return True
+        from ui.drafting.ai_chat import CloudConsentDialog
+        dlg = CloudConsentDialog(
+            profile, len(self.source_document_ids()), self)
+        if dlg.exec() == QDialog.DialogCode.Accepted and dlg.allowed:
+            self.grant_cloud_consent(profile)
+            return True
+        return False
+
+    def ai_audit_log(self, limit: int = 200):
+        store = self._store()
+        if store is None:
+            return []
+        case = self._selected_case
+        case_uid = getattr(case, "uid", "") if case is not None else None
+        try:
+            rows = store.list_ai_audit(
+                case_uid=case_uid, draft_id=self._draft_id, limit=limit)
+        except Exception:
+            try:
+                rows = store.list_ai_audit(case_uid=case_uid, limit=limit)
+            except Exception:
+                rows = []
+        return rows
+
+    def _open_ai_settings(self):
+        from ui.drafting.ai_settings_ui import ProviderSettingsDialog
+        dlg = ProviderSettingsDialog(self._profile_manager(), self)
+        dlg.exec()
+        if hasattr(self, "_assistant"):
+            self._assistant.refresh_profiles()
+            self._assistant.refresh_context()
+            self._assistant.repaint_theme(_t())
+
+    def _open_ai_audit(self):
+        from ui.drafting.ai_chat import AuditLogDialog
+        store = self._store()
+        if store is None:
+            return
+        case = self._selected_case
+        dlg = AuditLogDialog(
+            store, case_uid=getattr(case, "uid", "") if case is not None else None,
+            draft_id=self._draft_id, parent=self)
+        dlg.exec()
+
+    def _open_assistant_source(self, citation: dict) -> bool:
+        if not isinstance(citation, dict):
+            return False
+        doc_id = str(citation.get("doc_id") or "")
+        doc = next((d for d in self._documents if d.get("id") == doc_id), None)
+        if doc is None:
+            return False
+        path = str(doc.get("path") or "")
+        if not path:
+            return False
+        page = int(citation.get("page") or 1)
+        bbox = citation.get("bbox")
+        self._viewer.load_document(path, page=page, highlight_bbox=bbox)
+        self._right_tabs.setCurrentWidget(self._viewer)
+        return True
+
     # -- lifecycle from Litigation tab ------------------------------------
 
     def on_shown(self):
@@ -1757,6 +1930,8 @@ class DraftingPage(QWidget):
         self._editor.set_document(new_document(
             f"{getattr(self._selected_case, 'title', 'Draft')} — Draft"))
         self._title_edit.setText(self._editor.document().title)
+        if hasattr(self, "_assistant"):
+            self._assistant.clear_chat()
         self._refresh_snapshots()
         self._render_sections()
         self._refresh_template_ui()
@@ -1795,6 +1970,8 @@ class DraftingPage(QWidget):
         self._dirty = False
         self._sources_touched = False
         self._source_ids = set(doc.meta.get("source_documents") or [])
+        if hasattr(self, "_assistant"):
+            self._assistant.clear_chat()
         self._title_edit.setText(title)
         self._editor.set_title(title)
         self._editor.set_document(doc, title)
@@ -1829,6 +2006,8 @@ class DraftingPage(QWidget):
         self._autosave_timer.stop()
         self._draft_id = draft_id
         self._dirty = False
+        if hasattr(self, "_assistant"):
+            self._assistant.clear_chat()
         title = draft.get("title") or doc.title or "Untitled"
         self._title_edit.setText(title)
         self._editor.set_title(title)
@@ -2361,6 +2540,8 @@ class DraftingPage(QWidget):
         self._cover_btn.setEnabled(has_draft)
         self._section_add_btn.setEnabled(has_draft or has_case)
         self._update_section_buttons()
+        if hasattr(self, "_assistant"):
+            self._assistant.refresh_context()
 
     def repaint_theme(self, t=None):
         t = t or _t()
@@ -2369,7 +2550,7 @@ class DraftingPage(QWidget):
         self._title_edit.setStyleSheet(self._input_qss(t))
         self._docs_table.setStyleSheet(self._table_qss(t))
         self._history_list.setStyleSheet(self._list_qss(t))
-        self._ai_input.setStyleSheet(self._input_qss(t))
+        self._assistant.repaint_theme(t)
         self._right_tabs.setStyleSheet(self._tabs_qss(t))
         self._left_tabs.setStyleSheet(self._tabs_qss(t))
         self._sections_list.setStyleSheet(self._list_qss(t))
@@ -2383,8 +2564,6 @@ class DraftingPage(QWidget):
             f"color:{t.warning}; font-size:10px;")
         self._storage_note.setStyleSheet(
             f"color:{t.text_muted}; font-size:10px;")
-        self._ai_badge.setStyleSheet(
-            f"color:{t.text_muted}; font-size:10px; font-weight:bold;")
         self._template_info.setStyleSheet(
             f"color:{t.text_muted}; font-size:10px;")
         self._checklist_label.setStyleSheet(

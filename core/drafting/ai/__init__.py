@@ -107,3 +107,21 @@ __all__ = [
     "check_consent",
     "list_consents",
 ]
+
+from .settings import (  # noqa: E402,F401
+    AI_SETTINGS_KEY,
+    DEFAULT_PROFILE_ID,
+    ProfileManager,
+    default_profile,
+)
+from .chat import (  # noqa: E402,F401
+    ChatAnswer,
+    GroundedChatService,
+    ask_grounded,
+    extract_marker_citations,
+    grant_matter_consent,
+    has_matter_consent,
+    load_case_chunks,
+    record_chat_audit,
+    revoke_matter_consent,
+)
