@@ -35,6 +35,7 @@ from PyQt6.QtGui import (
     QTextDocument,
     QTextFormat,
     QTextImageFormat,
+    QTextLength,
     QTextTableFormat,
 )
 
@@ -342,7 +343,8 @@ def _build_document(blocks: list[dict], opts: PageOptions,
             table_fmt.setBorderStyle(QTextTableFormat.BorderStyle.BorderStyle_Solid)
             table_fmt.setCellPadding(4)
             table_fmt.setCellSpacing(0)
-            table_fmt.setWidth(100)
+            table_fmt.setWidth(QTextLength(
+                QTextLength.Type.PercentageLength, 100))
             table_fmt.setAlignment(Qt.AlignmentFlag.AlignCenter)
             table = cursor.insertTable(len(rows), cols, table_fmt)
             for r, row in enumerate(rows):

@@ -63,3 +63,8 @@ automation). PyMuPDF is being added for document indexing/preview in ADR-14.
   Chromium fallback before changing the document model.
 - Stamping uses PyMuPDF in Phase 0; Phase 6 should package/verify it alongside indexing and
   benchmark large bundles.
+
+
+## Phase 3 update (2026-12-21)
+
+- PDF export resolves `[[para|ground|annexure|authority:id]]` references before layout and optionally prefixes body paragraphs with continuous numbers (`doc.meta["number_paragraphs"]`). Tables now use percentage width so cells fill the content width instead of wrapping at ~100px. Excluded cover/sections continue to be filtered before render.

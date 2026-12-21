@@ -253,6 +253,16 @@ class DraftingPage(QWidget):
             "Insert a standard prayer or ground into this draft")
         self._standards_btn.clicked.connect(self._standards_clicked)
         tools.addWidget(self._standards_btn)
+        self._registry_btn = _btn("Registries…", "outline", height=28)
+        self._registry_btn.setToolTip(
+            "Manage annexures, grounds, authorities and view the index")
+        self._registry_btn.clicked.connect(self._registry_clicked)
+        tools.addWidget(self._registry_btn)
+        self._cover_btn = _btn("Cover Page…", "outline", height=28)
+        self._cover_btn.setToolTip(
+            "Design the cover page for this draft")
+        self._cover_btn.clicked.connect(self._cover_page_clicked)
+        tools.addWidget(self._cover_btn)
         self._template_info = _lbl("Blank draft (no template)", 10,
                                    color=t.text_muted)
         tools.addWidget(self._template_info)
@@ -858,8 +868,7 @@ class DraftingPage(QWidget):
             self._set_save_state("Case details applied", "saved")
 
     def validation_report(self) -> dict:
-        templates = self._templates_mod()
-        report = templates.validate_draft(self._editor.document())
+        report = self._combined_validation()
         self._validation_report = report
         self._update_validation_ui(report)
         return report
@@ -869,20 +878,14 @@ class DraftingPage(QWidget):
             return
         if report is None:
             try:
-                templates = self._templates_mod()
-                report = templates.validate_draft(self._editor.document())
+                report = self._combined_validation()
             except Exception:
                 report = {"ok": True, "missing_fields": [],
                           "unresolved_fields": [], "missing_sections": [],
+                          "unresolved_references": [], "registry_issues": [],
                           "items": []}
         self._validation_report = report
         t = _t()
-        if report.get("ok"):
-            self._checklist_label.setText("Checklist: ready")
-            self._checklist_label.setStyleSheet(
-                f"color:{t.success}; font-size:10px; font-weight:bold;")
-            self._checklist_label.setToolTip("All required fields are filled.")
-            return
         problems = []
         for item in report.get("missing_fields") or []:
             problems.append(f"Missing required field: {item.get('label')}")
@@ -890,11 +893,28 @@ class DraftingPage(QWidget):
             problems.append(f"Unresolved merge field: {token}")
         for sec in report.get("missing_sections") or []:
             problems.append(f"Required section needs content: {sec.get('title')}")
+        for ref in report.get("unresolved_references") or []:
+            problems.append(f"Unresolved reference: {ref.get('token')}")
+        warnings = list(report.get("registry_issues") or [])
+        if report.get("ok"):
+            if warnings:
+                self._checklist_label.setText(
+                    f"Checklist: ready · {len(warnings)} warning(s)")
+                self._checklist_label.setStyleSheet(
+                    f"color:{t.warning}; font-size:10px; font-weight:bold;")
+                self._checklist_label.setToolTip("\n".join(warnings))
+            else:
+                self._checklist_label.setText("Checklist: ready")
+                self._checklist_label.setStyleSheet(
+                    f"color:{t.success}; font-size:10px; font-weight:bold;")
+                self._checklist_label.setToolTip("All required fields are filled.")
+            return
+        all_lines = problems + warnings
         self._checklist_label.setText(
             f"Checklist: {len(problems)} item(s) need attention")
         self._checklist_label.setStyleSheet(
             f"color:{t.warning}; font-size:10px; font-weight:bold;")
-        self._checklist_label.setToolTip("\n".join(problems))
+        self._checklist_label.setToolTip("\n".join(all_lines))
 
     def _refresh_template_ui(self):
         if not hasattr(self, "_template_info"):
@@ -1011,6 +1031,302 @@ class DraftingPage(QWidget):
         dlg = StandardLibraryDialog(parent=self)
         dlg.insertRequested.connect(self.insert_standard_item)
         dlg.exec()
+
+
+    # -- Phase 3: registries, references, cover page, index ---------------
+
+    def _numbering(self):
+        import core.drafting.numbering as numbering
+        return numbering
+
+    def _cover_mod(self):
+        import core.drafting.cover as cover
+        return cover
+
+    def _apply_edited_document(self, doc, message: str | None = None):
+        title = self._title_edit.text().strip() or doc.title or "Untitled"
+        self._sections_loading = True
+        try:
+            self._editor.set_document(doc, title)
+        finally:
+            self._sections_loading = False
+        self._mark_dirty()
+        self._render_sections()
+        self._refresh_template_ui()
+        if message:
+            self._set_save_state(message, "dirty")
+
+    # -- annexures -------------------------------------------------------
+
+    def annexures(self):
+        return self._numbering().list_annexures(self._editor.document())
+
+    def add_annexure(self, title: str, prefix: str = "A",
+                     source_document_id: str = "", notes: str = ""):
+        if self._draft_id is None:
+            return None
+        numbering = self._numbering()
+        doc, aid = numbering.add_annexure(
+            self._editor.document(), title, prefix=prefix,
+            source_document_id=source_document_id, notes=notes)
+        doc = numbering.sync_annexure_section(doc)
+        self._apply_edited_document(doc, "Annexure added")
+        return aid
+
+    def update_annexure(self, annexure_id: str, **fields) -> bool:
+        if self._draft_id is None:
+            return False
+        numbering = self._numbering()
+        try:
+            doc = numbering.update_annexure(
+                self._editor.document(), annexure_id, **fields)
+        except KeyError:
+            return False
+        doc = numbering.sync_annexure_section(doc)
+        self._apply_edited_document(doc, "Annexure updated")
+        return True
+
+    def remove_annexure(self, annexure_id: str) -> bool:
+        if self._draft_id is None:
+            return False
+        numbering = self._numbering()
+        try:
+            doc = numbering.delete_annexure(self._editor.document(), annexure_id)
+        except KeyError:
+            return False
+        doc = numbering.sync_annexure_section(doc)
+        self._apply_edited_document(doc, "Annexure removed")
+        return True
+
+    def move_annexure(self, annexure_id: str, delta: int) -> bool:
+        if self._draft_id is None:
+            return False
+        numbering = self._numbering()
+        try:
+            doc = numbering.move_annexure(
+                self._editor.document(), annexure_id, delta)
+        except KeyError:
+            return False
+        doc = numbering.sync_annexure_section(doc)
+        self._apply_edited_document(doc, "Annexures renumbered")
+        return True
+
+    def reorder_annexures(self, order_ids: list[str]) -> bool:
+        if self._draft_id is None:
+            return False
+        numbering = self._numbering()
+        doc = numbering.reorder_annexures(self._editor.document(), order_ids)
+        doc = numbering.sync_annexure_section(doc)
+        self._apply_edited_document(doc, "Annexures renumbered")
+        return True
+
+    # -- grounds ---------------------------------------------------------
+
+    def grounds(self):
+        return self._numbering().list_grounds(self._editor.document())
+
+    def add_ground(self, text: str, title: str = ""):
+        if self._draft_id is None:
+            return None
+        numbering = self._numbering()
+        doc, gid = numbering.add_ground(
+            self._editor.document(), text, title=title)
+        self._apply_edited_document(doc, "Ground added")
+        return gid
+
+    def update_ground(self, ground_id: str, text: str | None = None,
+                      title: str | None = None) -> bool:
+        if self._draft_id is None:
+            return False
+        try:
+            doc = self._numbering().update_ground(
+                self._editor.document(), ground_id, text=text, title=title)
+        except KeyError:
+            return False
+        self._apply_edited_document(doc, "Ground updated")
+        return True
+
+    def remove_ground(self, ground_id: str) -> bool:
+        if self._draft_id is None:
+            return False
+        try:
+            doc = self._numbering().delete_ground(
+                self._editor.document(), ground_id)
+        except KeyError:
+            return False
+        self._apply_edited_document(doc, "Ground removed")
+        return True
+
+    def move_ground(self, ground_id: str, delta: int) -> bool:
+        if self._draft_id is None:
+            return False
+        try:
+            doc = self._numbering().move_ground(
+                self._editor.document(), ground_id, delta)
+        except KeyError:
+            return False
+        self._apply_edited_document(doc, "Grounds renumbered")
+        return True
+
+    def reorder_grounds(self, order_ids: list[str]) -> bool:
+        if self._draft_id is None:
+            return False
+        doc = self._numbering().reorder_grounds(
+            self._editor.document(), order_ids)
+        self._apply_edited_document(doc, "Grounds renumbered")
+        return True
+
+    # -- authorities -----------------------------------------------------
+
+    def authorities(self):
+        return self._numbering().list_authorities(self._editor.document())
+
+    def add_authority(self, citation: str, title: str = "", forum: str = "",
+                      year=None):
+        if self._draft_id is None:
+            return None
+        doc, aid = self._numbering().add_authority(
+            self._editor.document(), citation, title=title,
+            forum=forum, year=year)
+        self._apply_edited_document(doc, "Authority added")
+        return aid
+
+    def update_authority(self, authority_id: str, **fields) -> bool:
+        if self._draft_id is None:
+            return False
+        try:
+            doc = self._numbering().update_authority(
+                self._editor.document(), authority_id, **fields)
+        except KeyError:
+            return False
+        self._apply_edited_document(doc, "Authority updated")
+        return True
+
+    def remove_authority(self, authority_id: str) -> bool:
+        if self._draft_id is None:
+            return False
+        try:
+            doc = self._numbering().delete_authority(
+                self._editor.document(), authority_id)
+        except KeyError:
+            return False
+        self._apply_edited_document(doc, "Authority removed")
+        return True
+
+    # -- cross references -------------------------------------------------
+
+    def insert_reference(self, kind: str, ref_id: str,
+                         section_key: str | None = None) -> bool:
+        if self._draft_id is None:
+            return False
+        doc = self._numbering().insert_reference(
+            self._editor.document(), kind, ref_id, section_key=section_key)
+        self._apply_edited_document(doc, "Reference inserted")
+        return True
+
+    def reference_report(self):
+        return self._numbering().validate_references(self._editor.document())
+
+    def registry_report(self):
+        return self._numbering().validate_registries(
+            self._editor.document(), self._documents)
+
+    def index_data(self):
+        return self._numbering().build_index(self._editor.document())
+
+    def set_paragraph_numbering(self, enabled: bool) -> bool:
+        if self._draft_id is None:
+            return False
+        doc = self._editor.document()
+        doc.meta["number_paragraphs"] = bool(enabled)
+        self._apply_edited_document(
+            doc, "Paragraph numbering on" if enabled
+            else "Paragraph numbering off")
+        return True
+
+    def paragraph_numbering_enabled(self) -> bool:
+        return bool((self._editor.document().meta or {}).get(
+            "number_paragraphs"))
+
+    def _registry_clicked(self):
+        if self._draft_id is None:
+            self._set_save_state("Open a draft first", "error")
+            return
+        from ui.drafting.registry_ui import RegistryIndexDialog
+        dlg = RegistryIndexDialog(self._editor.document(),
+                                  self._documents, self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self._apply_edited_document(dlg.result_document(),
+                                        "Registries updated")
+            self.flush_autosave()
+            self._set_save_state("Registries updated", "saved")
+
+    # -- cover page -------------------------------------------------------
+
+    def cover_info(self):
+        return self._cover_mod().cover_page_info(self._editor.document())
+
+    def set_cover_page(self, template: str = "default",
+                       fields: dict | None = None,
+                       included: bool = True) -> bool:
+        if self._draft_id is None:
+            return False
+        doc = self._cover_mod().apply_cover_page(
+            self._editor.document(), template, fields, included)
+        self._apply_edited_document(doc, "Cover page updated")
+        return True
+
+    def _cover_page_clicked(self):
+        if self._draft_id is None:
+            self._set_save_state("Open a draft first", "error")
+            return
+        from ui.drafting.cover_ui import CoverPageDialog
+        cover_mod = self._cover_mod()
+        info = cover_mod.cover_page_info(self._editor.document())
+        fields = dict(info.get("fields") or {})
+        if not fields and self._selected_case is not None:
+            fields = cover_mod.case_cover_values(self._selected_case)
+        dlg = CoverPageDialog(fields, info.get("template") or "default",
+                              info.get("included", True), self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.set_cover_page(dlg.template(), dlg.values(), dlg.included())
+            self.flush_autosave()
+            self._set_save_state("Cover page updated", "saved")
+
+    def _combined_validation(self, doc=None):
+        templates = self._templates_mod()
+        if doc is None:
+            doc = self._editor.document()
+        report = templates.validate_draft(doc)
+        report.setdefault("unresolved_references", [])
+        report.setdefault("registry_issues", [])
+        try:
+            numbering = self._numbering()
+            refs = numbering.validate_references(doc)
+            report["unresolved_references"] = refs["unresolved"]
+            if refs["unresolved"]:
+                report["ok"] = False
+            regs = numbering.validate_registries(doc, self._documents)
+            report["registry_report"] = regs
+            issues = []
+            ax = regs["annexures"]
+            for item in ax["unused"]:
+                issues.append(f"Unused annexure: {item['label']} {item.get('title', '')}".strip())
+            for item in ax["missing"]:
+                issues.append(f"Annexure missing document: {item['label']} {item.get('title', '')}".strip())
+            for item in ax["duplicate"]:
+                issues.append(f"Duplicate annexure: {item['label']} {item.get('title', '')}".strip())
+            auth = regs["authorities"]
+            for item in auth["invalid_format"]:
+                issues.append(f"Invalid citation format: {item.get('citation', '')}")
+            for citation in auth["missing_from_library"]:
+                issues.append(f"Citation not in library: {citation}")
+            for item in auth["not_cited"]:
+                issues.append(f"Authority not cited: {item.get('citation', '')}")
+            report["registry_issues"] = issues
+        except Exception:
+            pass
+        return report
 
     # -- lifecycle from Litigation tab ------------------------------------
 
@@ -1895,12 +2211,13 @@ class DraftingPage(QWidget):
         self._apply_source_ids(doc)
         try:
             templates = self._templates_mod()
-            report = templates.validate_draft(doc)
+            report = self._combined_validation(doc)
             self._validation_report = report
             self._update_validation_ui(report)
         except Exception:
             report = {"ok": True, "missing_fields": [],
                       "unresolved_fields": [], "missing_sections": [],
+                      "unresolved_references": [], "registry_issues": [],
                       "items": []}
         if not report.get("ok") and not allow_unresolved:
             problems = []
@@ -1910,7 +2227,16 @@ class DraftingPage(QWidget):
                 problems.append(f"Unresolved merge field: {token}")
             for sec in report.get("missing_sections") or []:
                 problems.append(f"Required section needs content: {sec.get('title')}")
+            for ref in report.get("unresolved_references") or []:
+                problems.append(f"Unresolved reference: {ref.get('token')}")
             raise ValueError("Checklist incomplete — " + "; ".join(problems))
+        try:
+            numbering = self._numbering()
+            doc = numbering.resolve_references(doc)
+            if (doc.meta or {}).get("number_paragraphs"):
+                doc = numbering.number_paragraphs_for_export(doc)
+        except Exception:
+            pass
         try:
             doc = templates.visible_document(doc)
         except Exception:
@@ -1974,6 +2300,10 @@ class DraftingPage(QWidget):
                 details.append(f"- Unresolved merge field: {token}")
             for sec in report.get("missing_sections") or []:
                 details.append(f"- Required section needs content: {sec.get('title')}")
+            for ref in report.get("unresolved_references") or []:
+                details.append(f"- Unresolved reference: {ref.get('token')}")
+            for issue in report.get("registry_issues") or []:
+                details.append(f"- {issue}")
             answer = QMessageBox.question(
                 self, "Checklist incomplete",
                 "The draft is not checklist-ready:\n\n" + "\n".join(details[:10])
@@ -2027,6 +2357,8 @@ class DraftingPage(QWidget):
         self._template_btn.setEnabled(has_case)
         self._case_details_btn.setEnabled(has_draft)
         self._standards_btn.setEnabled(has_draft)
+        self._registry_btn.setEnabled(has_draft)
+        self._cover_btn.setEnabled(has_draft)
         self._section_add_btn.setEnabled(has_draft or has_case)
         self._update_section_buttons()
 
