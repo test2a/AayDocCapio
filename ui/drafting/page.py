@@ -19,9 +19,11 @@ from PyQt6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QComboBox,
+    QDialog,
     QFileDialog,
     QFrame,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -37,7 +39,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from core.drafting.document import new_document
+from core.drafting.document import Section, new_document
 from core.drafting.export.manifest import build_export_manifest, write_manifest
 from core.drafting.export.pdf import PageOptions, render_draft_pdf
 from core.drafting.store import DraftStore
@@ -142,6 +144,8 @@ class DraftingPage(QWidget):
         self._loading = False
         self._last_export = None
         self._snapshot_interval_ms = 5 * 60 * 1000
+        self._sections_loading = False
+        self._validation_report = None
         self._build()
         self._autosave_timer = QTimer(self)
         self._autosave_timer.setSingleShot(True)
@@ -232,6 +236,33 @@ class DraftingPage(QWidget):
         top.addWidget(self._export_btn)
         outer.addLayout(top)
 
+        tools = QHBoxLayout()
+        tools.setSpacing(6)
+        self._template_btn = _btn("New from Template…", "secondary", height=28)
+        self._template_btn.setToolTip(
+            "Create a draft from a built-in or custom forum template")
+        self._template_btn.clicked.connect(self._template_gallery_clicked)
+        tools.addWidget(self._template_btn)
+        self._case_details_btn = _btn("Case Details…", "outline", height=28)
+        self._case_details_btn.setToolTip(
+            "Edit case details and merge fields for this draft")
+        self._case_details_btn.clicked.connect(self._case_details_clicked)
+        tools.addWidget(self._case_details_btn)
+        self._standards_btn = _btn("Standards…", "outline", height=28)
+        self._standards_btn.setToolTip(
+            "Insert a standard prayer or ground into this draft")
+        self._standards_btn.clicked.connect(self._standards_clicked)
+        tools.addWidget(self._standards_btn)
+        self._template_info = _lbl("Blank draft (no template)", 10,
+                                   color=t.text_muted)
+        tools.addWidget(self._template_info)
+        tools.addStretch(1)
+        self._checklist_label = _lbl("Checklist: ready", 10,
+                                     color=t.text_muted)
+        self._checklist_label.setWordWrap(False)
+        tools.addWidget(self._checklist_label)
+        outer.addLayout(tools)
+
         self._case_info = _lbl(
             "Choose a matter or case to start drafting.", 11,
             color=t.text_muted)
@@ -243,10 +274,16 @@ class DraftingPage(QWidget):
         splitter = QSplitter(Qt.Orientation.Horizontal)
         splitter.setChildrenCollapsible(False)
 
-        # Left: document register + warnings.
+        # Left: Documents + Sections tabs.
         left = QWidget()
-        lv = QVBoxLayout(left)
-        lv.setContentsMargins(0, 0, 6, 0)
+        left_outer = QVBoxLayout(left)
+        left_outer.setContentsMargins(0, 0, 6, 0)
+        left_outer.setSpacing(0)
+        self._left_tabs = QTabWidget()
+        self._left_tabs.setStyleSheet(self._tabs_qss(t))
+        docs_panel = QWidget()
+        lv = QVBoxLayout(docs_panel)
+        lv.setContentsMargins(8, 8, 8, 8)
         lv.setSpacing(6)
         lvh = QHBoxLayout()
         lvh.addWidget(_lbl("Documents", 12, bold=True))
@@ -287,6 +324,42 @@ class DraftingPage(QWidget):
             10, color=t.text_muted)
         self._docs_empty.setWordWrap(True)
         lv.addWidget(self._docs_empty)
+        self._left_tabs.addTab(docs_panel, "Documents")
+
+        sections_panel = QWidget()
+        sv = QVBoxLayout(sections_panel)
+        sv.setContentsMargins(8, 8, 8, 8)
+        sv.setSpacing(6)
+        sh = QHBoxLayout()
+        sh.addWidget(_lbl("Sections", 12, bold=True))
+        sh.addStretch(1)
+        self._section_up_btn = _btn("Up", "outline", height=24, min_width=34)
+        self._section_up_btn.clicked.connect(lambda: self._move_selected_section(-1))
+        sh.addWidget(self._section_up_btn)
+        self._section_down_btn = _btn("Down", "outline", height=24, min_width=42)
+        self._section_down_btn.clicked.connect(lambda: self._move_selected_section(1))
+        sh.addWidget(self._section_down_btn)
+        self._section_add_btn = _btn("+ Add", "outline", height=24, min_width=48)
+        self._section_add_btn.clicked.connect(self._add_section_clicked)
+        sh.addWidget(self._section_add_btn)
+        self._section_remove_btn = _btn("−", "outline", height=24, min_width=30)
+        self._section_remove_btn.setToolTip("Remove selected section")
+        self._section_remove_btn.clicked.connect(self._remove_section_clicked)
+        sh.addWidget(self._section_remove_btn)
+        sv.addLayout(sh)
+        self._sections_list = QListWidget()
+        self._sections_list.setStyleSheet(self._list_qss(t))
+        self._sections_list.itemChanged.connect(self._on_section_item_changed)
+        self._sections_list.currentRowChanged.connect(
+            lambda _r: self._update_section_buttons())
+        sv.addWidget(self._sections_list, 1)
+        sec_hint = _lbl(
+            "Tick a section to include it in the export; reorder with Up/Down.",
+            10, color=t.text_muted)
+        sec_hint.setWordWrap(True)
+        sv.addWidget(sec_hint)
+        self._left_tabs.addTab(sections_panel, "Sections")
+        left_outer.addWidget(self._left_tabs)
         splitter.addWidget(left)
 
         # Centre: draft title + editor.
@@ -516,11 +589,428 @@ class DraftingPage(QWidget):
         self.reload_documents()
         self._refresh_drafts()
         self._refresh_snapshots()
+        self._render_sections()
+        self._refresh_template_ui()
         self._set_save_state("Ready", "neutral")
         self._sync_controls()
 
     def current_case(self):
         return self._selected_case
+
+
+    # -- templates, sections, case details and validation ----------------
+
+    def _templates_mod(self):
+        import core.drafting.templates as templates
+        return templates
+
+    def _template_library(self):
+        templates = self._templates_mod()
+        return templates.TemplateLibrary(self._store())
+
+    def _selected_section_id(self):
+        item = self._sections_list.currentItem() if hasattr(
+            self, "_sections_list") else None
+        return item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+
+    def _update_section_buttons(self):
+        if not hasattr(self, "_section_up_btn"):
+            return
+        count = self._sections_list.count()
+        row = self._sections_list.currentRow()
+        has_draft = self._draft_id is not None
+        self._section_up_btn.setEnabled(has_draft and row > 0)
+        self._section_down_btn.setEnabled(has_draft and 0 <= row < count - 1)
+        self._section_add_btn.setEnabled(has_draft or self._selected_case is not None)
+        self._section_remove_btn.setEnabled(has_draft and count > 1 and row >= 0)
+
+    def sections(self):
+        """Return the current draft's sections in display order."""
+        doc = self._editor.document()
+        out = []
+        for idx, section in enumerate(doc.sections):
+            meta = section.meta or {}
+            out.append({
+                "index": idx,
+                "id": section.id,
+                "title": section.title,
+                "key": meta.get("section_key") or "",
+                "included": meta.get("included", True) is not False,
+                "required": bool(meta.get("required")),
+            })
+        return out
+
+    def _render_sections(self):
+        if not hasattr(self, "_sections_list"):
+            return
+        self._sections_loading = True
+        try:
+            current_id = self._selected_section_id()
+            self._sections_list.clear()
+            doc = self._editor.document()
+            selected_row = 0
+            for idx, section in enumerate(doc.sections):
+                meta = section.meta or {}
+                title = section.title or meta.get("section_key") or "Untitled section"
+                item = QListWidgetItem(title)
+                item.setFlags(Qt.ItemFlag.ItemIsEnabled |
+                              Qt.ItemFlag.ItemIsSelectable |
+                              Qt.ItemFlag.ItemIsUserCheckable)
+                item.setCheckState(
+                    Qt.CheckState.Checked
+                    if meta.get("included", True) is not False
+                    else Qt.CheckState.Unchecked)
+                item.setData(Qt.ItemDataRole.UserRole, section.id)
+                tip = [f"Key: {meta.get('section_key') or '—'}"]
+                if meta.get("required"):
+                    tip.append("Required section")
+                if meta.get("included", True) is False:
+                    tip.append("Excluded from export")
+                item.setToolTip(" · ".join(tip))
+                self._sections_list.addItem(item)
+                if current_id and section.id == current_id:
+                    selected_row = idx
+            if self._sections_list.count():
+                self._sections_list.setCurrentRow(selected_row)
+        finally:
+            self._sections_loading = False
+        self._update_section_buttons()
+
+    def _apply_section_change(self, doc, rerender: bool = True):
+        title = self._title_edit.text().strip() or doc.title or "Untitled"
+        self._sections_loading = True
+        try:
+            self._editor.set_document(doc, title)
+        finally:
+            self._sections_loading = False
+        self._mark_dirty()
+        if rerender:
+            self._render_sections()
+        self._update_validation_ui()
+
+    def _on_section_item_changed(self, item):
+        if self._sections_loading or self._loading or item is None:
+            return
+        section_id = item.data(Qt.ItemDataRole.UserRole)
+        if not section_id:
+            return
+        included = item.checkState() == Qt.CheckState.Checked
+        self.set_section_included(section_id, included, rerender=False)
+
+    def set_section_included(self, section_id: str, included: bool,
+                             rerender: bool = True) -> bool:
+        if self._draft_id is None:
+            return False
+        doc = self._editor.document()
+        section = next((s for s in doc.sections if s.id == section_id), None)
+        if section is None:
+            return False
+        section.meta["included"] = bool(included)
+        self._apply_section_change(doc, rerender=rerender)
+        return True
+
+    def reorder_sections(self, order_ids: list[str]) -> bool:
+        if self._draft_id is None:
+            return False
+        doc = self._editor.document()
+        by_id = {s.id: s for s in doc.sections}
+        ordered = [by_id[sid] for sid in order_ids if sid in by_id]
+        ordered.extend(s for s in doc.sections if s not in ordered)
+        if [s.id for s in ordered] == [s.id for s in doc.sections]:
+            return True
+        doc.sections = ordered
+        self._apply_section_change(doc)
+        return True
+
+    def move_section(self, section_id: str, delta: int) -> bool:
+        if self._draft_id is None:
+            return False
+        doc = self._editor.document()
+        ids = [s.id for s in doc.sections]
+        if section_id not in ids:
+            return False
+        idx = ids.index(section_id)
+        new_idx = max(0, min(len(ids) - 1, idx + int(delta)))
+        if new_idx == idx:
+            return False
+        ids.pop(idx)
+        ids.insert(new_idx, section_id)
+        return self.reorder_sections(ids)
+
+    def _move_selected_section(self, delta: int):
+        sid = self._selected_section_id()
+        if not sid:
+            return
+        self.move_section(sid, delta)
+
+    def add_section(self, title: str = "New Section", *, required: bool = False,
+                    included: bool = True) -> str | None:
+        if self._draft_id is None:
+            return None
+        doc = self._editor.document()
+        section = Section(
+            title=(title or "New Section").strip(),
+            meta={"section_key": f"custom_{datetime.now().strftime('%H%M%S%f')}",
+                  "included": bool(included), "required": bool(required)},
+        )
+        doc.sections.append(section)
+        self._apply_section_change(doc)
+        for row in range(self._sections_list.count()):
+            item = self._sections_list.item(row)
+            if item.data(Qt.ItemDataRole.UserRole) == section.id:
+                self._sections_list.setCurrentRow(row)
+                break
+        return section.id
+
+    def _add_section_clicked(self):
+        if self._draft_id is None:
+            return
+        title, ok = QInputDialog.getText(self, "Add section", "Section title:",
+                                         text="New Section")
+        if ok and title.strip():
+            self.add_section(title.strip())
+
+    def remove_section(self, section_id: str) -> bool:
+        if self._draft_id is None:
+            return False
+        doc = self._editor.document()
+        if len(doc.sections) <= 1:
+            return False
+        remaining = [s for s in doc.sections if s.id != section_id]
+        if len(remaining) == len(doc.sections):
+            return False
+        doc.sections = remaining
+        self._apply_section_change(doc)
+        return True
+
+    def _remove_section_clicked(self):
+        sid = self._selected_section_id()
+        if sid:
+            self.remove_section(sid)
+
+    def rename_section(self, section_id: str, title: str) -> bool:
+        if self._draft_id is None:
+            return False
+        doc = self._editor.document()
+        section = next((s for s in doc.sections if s.id == section_id), None)
+        if section is None:
+            return False
+        section.title = (title or "").strip() or section.title
+        self._apply_section_change(doc)
+        return True
+
+    def case_detail_fields(self) -> list[dict]:
+        doc = self._editor.document()
+        fields = (doc.meta or {}).get("template_fields") or []
+        if fields:
+            out = []
+            for fld in fields:
+                out.append(fld.to_dict() if hasattr(fld, "to_dict") else dict(fld))
+            return out
+        templates = self._templates_mod()
+        return [f.to_dict() for f in templates.DEFAULT_CASE_FIELDS]
+
+    def case_details(self) -> dict:
+        doc = self._editor.document()
+        details = (doc.meta or {}).get("case_details") or {}
+        return {
+            "values": dict(details.get("values") or {}),
+            "locked": list(details.get("locked") or []),
+            "approved": list(details.get("approved") or []),
+        }
+
+    def set_case_details(self, values: dict, locked=None, approved=None,
+                         apply: bool = True) -> bool:
+        if self._draft_id is None:
+            return False
+        templates = self._templates_mod()
+        doc = self._editor.document()
+        fields = self.case_detail_fields()
+        updated = templates.apply_case_details(
+            doc, fields, values, locked=locked, approved=approved)
+        if apply:
+            self._sections_loading = True
+            try:
+                self._editor.set_document(
+                    updated,
+                    self._title_edit.text().strip() or updated.title or "Untitled")
+            finally:
+                self._sections_loading = False
+            self._mark_dirty()
+            self._render_sections()
+            self._refresh_template_ui()
+        return True
+
+    def _case_details_clicked(self):
+        if self._draft_id is None:
+            self._set_save_state("Open a draft before editing case details",
+                                 "error")
+            return
+        from ui.drafting.template_ui import CaseDetailsDialog
+        details = self.case_details()
+        dlg = CaseDetailsDialog(
+            self.case_detail_fields(), details.get("values") or {},
+            details.get("locked") or [], details.get("approved") or [], self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.set_case_details(dlg.values(), dlg.locked_keys(),
+                                  dlg.approved_keys())
+            self.flush_autosave()
+            self._set_save_state("Case details applied", "saved")
+
+    def validation_report(self) -> dict:
+        templates = self._templates_mod()
+        report = templates.validate_draft(self._editor.document())
+        self._validation_report = report
+        self._update_validation_ui(report)
+        return report
+
+    def _update_validation_ui(self, report: dict | None = None):
+        if not hasattr(self, "_checklist_label"):
+            return
+        if report is None:
+            try:
+                templates = self._templates_mod()
+                report = templates.validate_draft(self._editor.document())
+            except Exception:
+                report = {"ok": True, "missing_fields": [],
+                          "unresolved_fields": [], "missing_sections": [],
+                          "items": []}
+        self._validation_report = report
+        t = _t()
+        if report.get("ok"):
+            self._checklist_label.setText("Checklist: ready")
+            self._checklist_label.setStyleSheet(
+                f"color:{t.success}; font-size:10px; font-weight:bold;")
+            self._checklist_label.setToolTip("All required fields are filled.")
+            return
+        problems = []
+        for item in report.get("missing_fields") or []:
+            problems.append(f"Missing required field: {item.get('label')}")
+        for token in report.get("unresolved_fields") or []:
+            problems.append(f"Unresolved merge field: {token}")
+        for sec in report.get("missing_sections") or []:
+            problems.append(f"Required section needs content: {sec.get('title')}")
+        self._checklist_label.setText(
+            f"Checklist: {len(problems)} item(s) need attention")
+        self._checklist_label.setStyleSheet(
+            f"color:{t.warning}; font-size:10px; font-weight:bold;")
+        self._checklist_label.setToolTip("\n".join(problems))
+
+    def _refresh_template_ui(self):
+        if not hasattr(self, "_template_info"):
+            return
+        doc = self._editor.document()
+        meta = doc.meta or {}
+        tid = meta.get("template_id") or ""
+        if tid:
+            name = meta.get("template_name") or tid
+            version = meta.get("template_version") or 1
+            forum = meta.get("forum") or ""
+            text = f"Template: {name} v{version}"
+            if forum:
+                text += f" · {forum}"
+            self._template_info.setText(text)
+            self._template_info.setToolTip(
+                f"Template ID: {tid}\nUse Case Details… to edit merge fields.")
+        else:
+            self._template_info.setText("Blank draft (no template)")
+            self._template_info.setToolTip("")
+        self._update_validation_ui()
+
+    def new_draft_from_template(self, template_id: str,
+                                values: dict | None = None,
+                                title: str | None = None,
+                                extra_fields: dict | None = None):
+        case = self._selected_case
+        if case is None:
+            self._set_save_state("Select a case first", "error")
+            return None
+        self.flush_autosave()
+        store = self._store()
+        if store is None:
+            return None
+        templates = self._templates_mod()
+        library = templates.TemplateLibrary(store)
+        try:
+            template = library.get(template_id)
+            if template is None:
+                raise KeyError(f"Unknown template: {template_id}")
+            merged = dict(extra_fields or {})
+            merged.update(values or {})
+            full_values = templates.case_field_values(case, merged)
+            draft_title = title or (
+                f"{getattr(case, 'title', 'Draft')} — {template.name}")
+            doc = library.instantiate(template, case, full_values,
+                                      title=draft_title)
+            doc.meta["source_documents"] = [
+                d.get("id") for d in self._documents
+                if d.get("id") and d.get("exists", True)]
+            draft = store.create_draft(
+                getattr(case, "uid", ""), getattr(case, "module", ""),
+                draft_title, doc)
+            store.record_action(
+                "draft.created_from_template",
+                case_uid=getattr(case, "uid", ""),
+                draft_id=draft["id"], detail=template.id)
+        except Exception as exc:
+            self._set_save_state(f"Could not create draft from template: {exc}",
+                                 "error")
+            return None
+        self._draft_id = draft["id"]
+        self._dirty = False
+        self._sources_touched = False
+        self._source_ids = set(doc.meta.get("source_documents") or [])
+        self._title_edit.setText(draft_title)
+        self._editor.set_title(draft_title)
+        self._editor.set_document(doc, draft_title)
+        self._refresh_documents_use_column()
+        self._refresh_drafts()
+        self._refresh_snapshots()
+        self._render_sections()
+        self._refresh_template_ui()
+        self._snapshot_timer.start()
+        self._set_save_state("Created from template", "saved")
+        self._sync_controls()
+        return draft
+
+    def _template_gallery_clicked(self):
+        if self._selected_case is None:
+            self._set_save_state("Select a case first", "error")
+            return
+        from ui.drafting.template_ui import TemplateGalleryDialog
+        dlg = TemplateGalleryDialog(self._template_library(),
+                                    self._selected_case, self)
+        dlg.templateChosen.connect(
+            lambda template: self.new_draft_from_template(template.id))
+        dlg.exec()
+
+    def insert_standard_item(self, kind: str, item) -> bool:
+        if self._draft_id is None:
+            self._set_save_state("Open a draft first", "error")
+            return False
+        templates = self._templates_mod()
+        if isinstance(item, dict):
+            key = item.get("id") or item.get("title") or item.get("text") or ""
+        else:
+            key = str(item or "")
+        try:
+            doc = templates.insert_standard_item(
+                self._editor.document(), key, kind=kind)
+        except Exception as exc:
+            self._set_save_state(f"Could not insert standard item: {exc}", "error")
+            return False
+        self._apply_section_change(doc)
+        return True
+
+    def _standards_clicked(self):
+        if self._draft_id is None:
+            self._set_save_state("Open a draft before inserting standards",
+                                 "error")
+            return
+        from ui.drafting.template_ui import StandardLibraryDialog
+        dlg = StandardLibraryDialog(parent=self)
+        dlg.insertRequested.connect(self.insert_standard_item)
+        dlg.exec()
 
     # -- lifecycle from Litigation tab ------------------------------------
 
@@ -532,6 +1022,8 @@ class DraftingPage(QWidget):
                 self.reload_documents()
             self._refresh_drafts()
             self._refresh_snapshots()
+        self._render_sections()
+        self._refresh_template_ui()
         self._sync_controls()
 
     def _ensure_store(self):
@@ -950,6 +1442,8 @@ class DraftingPage(QWidget):
             f"{getattr(self._selected_case, 'title', 'Draft')} — Draft"))
         self._title_edit.setText(self._editor.document().title)
         self._refresh_snapshots()
+        self._render_sections()
+        self._refresh_template_ui()
         self._set_save_state("Ready", "neutral")
         self._sync_controls()
 
@@ -991,6 +1485,8 @@ class DraftingPage(QWidget):
         self._refresh_documents_use_column()
         self._refresh_drafts()
         self._refresh_snapshots()
+        self._render_sections()
+        self._refresh_template_ui()
         self._snapshot_timer.start()
         self._set_save_state("Saved", "saved")
         self._sync_controls()
@@ -1039,6 +1535,8 @@ class DraftingPage(QWidget):
         finally:
             self._loading = False
         self._refresh_snapshots()
+        self._render_sections()
+        self._refresh_template_ui()
         self._snapshot_timer.start()
         # Crash-recovery marker: a dirty row means the previous session ended
         # before its last autosave completed. The last autosaved content is
@@ -1210,6 +1708,7 @@ class DraftingPage(QWidget):
             f"Autosaved {datetime.now().strftime('%H:%M:%S')}", "saved")
         self._refresh_drafts()
         self._refresh_snapshots()
+        self._update_validation_ui()
         return True
 
     # -- snapshots -------------------------------------------------------
@@ -1333,6 +1832,8 @@ class DraftingPage(QWidget):
             pass
         self._refresh_drafts()
         self._refresh_snapshots()
+        self._render_sections()
+        self._refresh_template_ui()
         self._set_save_state("Restored snapshot", "saved")
         return True
 
@@ -1379,19 +1880,47 @@ class DraftingPage(QWidget):
             n += 1
         return f"{base}-v{n}{ext}"
 
-    def export_pdf(self, output_path: str | None = None, **options):
-        """Export the current draft. Returns the render result dict or None."""
+    def export_pdf(self, output_path: str | None = None,
+                   allow_unresolved: bool = False, **options):
+        """Export the current draft. Returns the render result dict or None.
+
+        Excluded sections are omitted and unresolved required fields block the
+        export unless ``allow_unresolved=True`` is passed explicitly.
+        """
         if output_path is None:
             return None
         self.flush_autosave()
         doc = self._editor.document()
         doc.title = self._title_edit.text().strip() or doc.title or "Draft"
         self._apply_source_ids(doc)
+        try:
+            templates = self._templates_mod()
+            report = templates.validate_draft(doc)
+            self._validation_report = report
+            self._update_validation_ui(report)
+        except Exception:
+            report = {"ok": True, "missing_fields": [],
+                      "unresolved_fields": [], "missing_sections": [],
+                      "items": []}
+        if not report.get("ok") and not allow_unresolved:
+            problems = []
+            for item in report.get("missing_fields") or []:
+                problems.append(f"Missing required field: {item.get('label')}")
+            for token in report.get("unresolved_fields") or []:
+                problems.append(f"Unresolved merge field: {token}")
+            for sec in report.get("missing_sections") or []:
+                problems.append(f"Required section needs content: {sec.get('title')}")
+            raise ValueError("Checklist incomplete — " + "; ".join(problems))
+        try:
+            doc = templates.visible_document(doc)
+        except Exception:
+            pass
         target = self._versioned_path(os.fspath(output_path))
         opts = self._export_options()
         if options:
             opts = PageOptions(**{**opts.__dict__, **options})
         result = render_draft_pdf(doc, target, options=opts)
+        result["validation"] = report
         manifest_path = target + ".manifest.json"
         try:
             manifest = build_export_manifest(
@@ -1435,8 +1964,27 @@ class DraftingPage(QWidget):
             return
         if not path.lower().endswith(".pdf"):
             path += ".pdf"
+        report = self.validation_report()
+        allow_unresolved = False
+        if not report.get("ok"):
+            details = []
+            for item in report.get("missing_fields") or []:
+                details.append(f"- Missing required field: {item.get('label')}")
+            for token in report.get("unresolved_fields") or []:
+                details.append(f"- Unresolved merge field: {token}")
+            for sec in report.get("missing_sections") or []:
+                details.append(f"- Required section needs content: {sec.get('title')}")
+            answer = QMessageBox.question(
+                self, "Checklist incomplete",
+                "The draft is not checklist-ready:\n\n" + "\n".join(details[:10])
+                + "\n\nExport anyway?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No)
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+            allow_unresolved = True
         try:
-            result = self.export_pdf(path)
+            result = self.export_pdf(path, allow_unresolved=allow_unresolved)
         except Exception as exc:
             QMessageBox.warning(self, "Export failed", str(exc))
             return
@@ -1475,6 +2023,12 @@ class DraftingPage(QWidget):
         self._refresh_docs_btn.setEnabled(has_case)
         self._snapshot_now_btn.setEnabled(has_case and self._draft_id is not None)
         self._restore_btn.setEnabled(has_case and self._draft_id is not None)
+        has_draft = has_case and self._draft_id is not None
+        self._template_btn.setEnabled(has_case)
+        self._case_details_btn.setEnabled(has_draft)
+        self._standards_btn.setEnabled(has_draft)
+        self._section_add_btn.setEnabled(has_draft or has_case)
+        self._update_section_buttons()
 
     def repaint_theme(self, t=None):
         t = t or _t()
@@ -1485,6 +2039,8 @@ class DraftingPage(QWidget):
         self._history_list.setStyleSheet(self._list_qss(t))
         self._ai_input.setStyleSheet(self._input_qss(t))
         self._right_tabs.setStyleSheet(self._tabs_qss(t))
+        self._left_tabs.setStyleSheet(self._tabs_qss(t))
+        self._sections_list.setStyleSheet(self._list_qss(t))
         self._editor.repaint_theme(t)
         self._viewer.repaint_theme(t)
         self._case_info.setStyleSheet(
@@ -1496,6 +2052,10 @@ class DraftingPage(QWidget):
         self._storage_note.setStyleSheet(
             f"color:{t.text_muted}; font-size:10px;")
         self._ai_badge.setStyleSheet(
+            f"color:{t.text_muted}; font-size:10px; font-weight:bold;")
+        self._template_info.setStyleSheet(
+            f"color:{t.text_muted}; font-size:10px;")
+        self._checklist_label.setStyleSheet(
             f"color:{t.text_muted}; font-size:10px; font-weight:bold;")
 
     def close_store(self):

@@ -139,6 +139,9 @@ def normalise_blocks(document) -> list[dict]:
     if sections is not None:
         out = []
         for section in sections:
+            meta = _attr(section, "meta", default=None)
+            if isinstance(meta, dict) and meta.get("included") is False:
+                continue
             title = _attr(section, "title", "heading", default=None)
             blocks = _attr(section, "blocks", "items", default=[]) or []
             # A section title is rendered as a level-1 heading unless the

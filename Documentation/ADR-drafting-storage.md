@@ -69,3 +69,8 @@ existing vault must keep storing credentials encrypted with Fernet.
   drafts become user-critical.
 - SQLite migrations must remain additive and tested; never write real client data into tests.
 - Draft search remains available offline because FTS5 is local and rebuildable from source files.
+
+
+## Phase 2 update (2026-12-21)
+
+- The existing `templates` table is now used by `core/drafting/templates.py::TemplateLibrary` for custom templates (built-ins stay in code). Additive `DraftStore` methods save/get/list/delete template records; schema version stays 1 and template JSON includes version history metadata.

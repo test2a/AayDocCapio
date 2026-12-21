@@ -1896,3 +1896,90 @@ class DraftStore:
         with self._lock:
             rows = self._conn.execute(sql, params).fetchall()
         return [self._consent_row(r) for r in rows]
+
+    # -- templates ----------------------------------------------------
+    @staticmethod
+    def _template_row(row: sqlite3.Row) -> dict[str, Any]:
+        template = _json_input(row["doc_json"], {})
+        if not isinstance(template, dict):
+            template = {}
+        meta = _loads(row["meta_json"], {})
+        if not isinstance(meta, dict):
+            meta = {}
+        return {
+            "id": row["id"],
+            "name": row["name"],
+            "description": row["description"],
+            "template": template,
+            "meta": meta,
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+        }
+
+    def save_template(self, record: dict[str, Any]) -> dict[str, Any]:
+        """Insert/update a custom template record in the ``templates`` table."""
+        if not isinstance(record, dict):
+            raise TypeError("save_template expects a dict")
+        template_id = str(record.get("id") or new_id("tpl"))
+        name = str(record.get("name") or "")
+        description = str(record.get("description") or "")
+        template = record.get("template")
+        if template is None:
+            template = record.get("doc", record.get("doc_json", {}))
+        if isinstance(template, str):
+            template = _json_input(template, {})
+        if not isinstance(template, dict):
+            template = {}
+        if not name:
+            name = str(template.get("name") or "")
+        if not description:
+            description = str(template.get("description") or "")
+        meta = record.get("meta")
+        if meta is None:
+            meta = record.get("meta_json", {})
+        if isinstance(meta, str):
+            meta = _json_input(meta, {})
+        if not isinstance(meta, dict):
+            meta = {}
+        doc_json = _dumps(template, {})
+        meta_json = _dumps(meta, {})
+        now = _now()
+        with self._lock:
+            existing = self._conn.execute(
+                "SELECT created_at FROM templates WHERE id = ?", (template_id,)
+            ).fetchone()
+            created_at = existing["created_at"] if existing else now
+            with self._conn:
+                self._conn.execute(
+                    "INSERT INTO templates (id, name, description, doc_json, "
+                    "meta_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT(id) DO UPDATE SET name = excluded.name, "
+                    "description = excluded.description, doc_json = excluded.doc_json, "
+                    "meta_json = excluded.meta_json, updated_at = excluded.updated_at",
+                    (template_id, name, description, doc_json, meta_json,
+                     created_at, now),
+                )
+        result = self.get_template(template_id)
+        assert result is not None
+        return result
+
+    def get_template(self, template_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM templates WHERE id = ?", (template_id,)
+            ).fetchone()
+        return self._template_row(row) if row else None
+
+    def list_templates(self) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM templates ORDER BY name COLLATE NOCASE ASC, id ASC"
+            ).fetchall()
+        return [self._template_row(r) for r in rows]
+
+    def delete_template(self, template_id: str) -> bool:
+        with self._lock, self._conn:
+            cur = self._conn.execute(
+                "DELETE FROM templates WHERE id = ?", (template_id,)
+            )
+            return cur.rowcount > 0

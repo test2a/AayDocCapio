@@ -58,3 +58,8 @@ would materially increase installer size and packaging risk on Windows/Linux. Th
 
 - Native Qt rich-text toolbar and bidirectional conversion now live in `ui/drafting/richtext_io.py`: heading levels, paragraphs, bullet/numbered lists, tables, embedded images with captions, page-break marker blocks and inline marks convert to/from `DraftDocument`; block metadata/user-data preserves stable IDs, sections and payloads where possible.
 - Markdown remains first-class; mode switches and toolbar actions go through the model. Find/replace and keyboard shortcuts are implemented in `ui/drafting/editor.py`; tests in `test_drafting_editor.py`.
+
+
+## Phase 2 update (2026-12-21)
+
+- Structured sections now carry `meta` keys `section_key`, `included` and `required`; the rich-text conversion preserves section metadata while reordering/including/excluding sections in `DraftingPage`. Excluded sections are filtered from PDF export; required merge fields and unresolved tokens are checked before export.
