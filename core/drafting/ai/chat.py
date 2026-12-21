@@ -373,7 +373,8 @@ def _audit_doc_meta(doc_ids: Iterable[str], doc_map: dict[str, dict]) -> list[di
 def record_chat_audit(store, entry: Mapping[str, Any], *, case_uid: str = "",
                       draft_id: str | None = None, status: str = "",
                       request: Mapping[str, Any] | None = None,
-                      response: Mapping[str, Any] | None = None) -> dict:
+                      response: Mapping[str, Any] | None = None,
+                      purpose: str = "grounded_chat") -> dict:
     """Persist a Phase 0 audit entry through DraftStore (no secrets)."""
     if store is None:
         return {}
@@ -391,7 +392,7 @@ def record_chat_audit(store, entry: Mapping[str, Any], *, case_uid: str = "",
         "draft_id": safe_draft_id,
         "provider": entry.get("provider") or "",
         "model": entry.get("model") or "",
-        "purpose": "grounded_chat",
+        "purpose": purpose,
         "status": status,
         "request": dict(request or {
             "selection": entry.get("selection") or {},

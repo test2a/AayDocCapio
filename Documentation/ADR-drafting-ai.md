@@ -78,3 +78,8 @@ present and adding one per vendor would bloat frozen builds and lock the app to 
 ## Phase 4 update (2026-12-21)
 
 - Implemented the Phase 0 contract in `core/drafting/ai/settings.py` + `chat.py` and the Drafting Assistant tab: provider profiles (vault-encrypted keys, offline mode, consent gate, capability/cost display), strict case + selected-source chunk scoping with store-backed indexing, validated citation markers (`[[chunk:id|quote:...]]` -> doc/page/paragraph/bbox), refusal/conflict/unsupported-claim handling, redacted errors and persisted audit rows. Cloud calls require a per-matter consent record; offline mode hard-blocks remote calls while local Ollama/OpenAI-compatible endpoints remain available.
+
+
+## Phase 5 update (2026-12-21)
+
+- Added `core/drafting/ai/actions.py` grounded drafting actions (JSON extraction suggestions parsed and citation-validated server-side; invalid suggestions rejected; nothing auto-applied) and `core/drafting/precedent.py` local user-owned grounds/prayer/submission library with approval/rating/usage/provenance, duplicate/conflict checks, JSON export/import and variable-resolved insertion into drafts. UI review table/source citations and explicit accept steps enforce human review before output.

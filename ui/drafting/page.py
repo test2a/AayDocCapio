@@ -39,7 +39,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from core.drafting.document import Section, new_document
+from core.drafting.document import Block, Section, new_document
 from core.drafting.export.manifest import build_export_manifest, write_manifest
 from core.drafting.export.pdf import PageOptions, render_draft_pdf
 from core.drafting.store import DraftStore
@@ -266,6 +266,17 @@ class DraftingPage(QWidget):
             "Design the cover page for this draft")
         self._cover_btn.clicked.connect(self._cover_page_clicked)
         tools.addWidget(self._cover_btn)
+        self._precedent_btn = _btn("Precedent…", "outline", height=28)
+        self._precedent_btn.setToolTip(
+            "User-owned grounds / prayers / submission library")
+        self._precedent_btn.clicked.connect(self._precedent_clicked)
+        tools.addWidget(self._precedent_btn)
+        self._ai_actions_btn = _btn("AI Actions…", "outline", height=28)
+        self._ai_actions_btn.setToolTip(
+            "Grounded drafting actions: fill case details, synopsis, grounds, "
+            "summaries, chronology, consistency")
+        self._ai_actions_btn.clicked.connect(self._ai_actions_clicked)
+        tools.addWidget(self._ai_actions_btn)
         self._template_info = _lbl("Blank draft (no template)", 10,
                                    color=t.text_muted)
         tools.addWidget(self._template_info)
@@ -1501,6 +1512,281 @@ class DraftingPage(QWidget):
         self._right_tabs.setCurrentWidget(self._viewer)
         return True
 
+
+    # -- Phase 5: AI drafting actions and precedent library ---------------
+
+    def precedent_library(self):
+        from core.drafting.precedent import PrecedentLibrary
+        return PrecedentLibrary(self._store())
+
+    def precedent_items(self, **kwargs):
+        return self.precedent_library().list_items(**kwargs)
+
+    def add_precedent_item(self, kind: str = "ground", title: str = "",
+                           text: str = "", tags=None, approved: bool = False,
+                           **fields):
+        item = self.precedent_library().add(
+            kind=kind, title=title, text=text, tags=tags,
+            approved=approved, **fields)
+        return item
+
+    def insert_precedent(self, item_id: str,
+                         section_key: str | None = None) -> bool:
+        if self._draft_id is None:
+            return False
+        try:
+            doc = self.precedent_library().insert_into_draft(
+                self._editor.document(), item_id, section_key=section_key)
+        except KeyError:
+            return False
+        self._apply_edited_document(doc, "Precedent inserted")
+        return True
+
+    def _precedent_clicked(self):
+        if self._draft_id is None:
+            self._set_save_state("Open a draft first", "error")
+            return
+        from ui.drafting.precedent_ui import PrecedentLibraryDialog
+        dlg = PrecedentLibraryDialog(
+            self.precedent_library(), self._editor.document(), self)
+        if dlg.exec() == QDialog.DialogCode.Accepted and dlg.document_changed():
+            self._apply_edited_document(dlg.result_document(),
+                                        "Precedent updated")
+            self.flush_autosave()
+            self._set_save_state("Precedent inserted", "saved")
+
+    def _actions_service(self, transport=None, session=None):
+        from core.drafting.ai.actions import DraftingActionsService
+        case = self._selected_case
+        return DraftingActionsService(
+            profile_manager=self._profile_manager(), store=self._store(),
+            case_uid=getattr(case, "uid", "") if case is not None else "",
+            draft_id=self._draft_id, documents=list(self._documents),
+            cache_dir=os.path.join(self._data_dir(), "cache"),
+            session=session if session is not None else self._ai_session,
+            transport=transport if transport is not None else self._ai_transport)
+
+    def _action_profile_consent(self, profile, allow_cloud: bool):
+        from core.drafting.ai.chat import grant_matter_consent, has_matter_consent
+        from core.drafting.ai.providers import is_local_profile
+        manager = self._profile_manager()
+        if profile is None:
+            profile = manager.task_profile("chat") or manager.active_profile()
+        if isinstance(profile, str):
+            profile = manager.get(profile)
+        if profile is None:
+            return None, None
+        if is_local_profile(profile):
+            return profile, None
+        store = self._store()
+        case = self._selected_case
+        case_uid = getattr(case, "uid", "") if case is not None else ""
+        if allow_cloud:
+            grant_matter_consent(store, case_uid, profile,
+                                 note="Consent granted for AI drafting action")
+        consent = has_matter_consent(store, case_uid, profile)
+        return profile, consent
+
+    def ai_fill_case_details(self, profile=None, allow_cloud: bool = False,
+                             transport=None, session=None):
+        resolved, consent = self._action_profile_consent(profile, allow_cloud)
+        service = self._actions_service(transport=transport, session=session)
+        return service.fill_case_details(
+            self.case_detail_fields(), profile=resolved,
+            selected_doc_ids=self.source_document_ids(),
+            consent=consent, transport=transport, session=session)
+
+    def apply_case_detail_proposals(self, proposals, approved_keys=None) -> bool:
+        if self._draft_id is None:
+            return False
+        details = self.case_details()
+        values = dict(details.get("values") or {})
+        locked = set(details.get("locked") or [])
+        approved = set(details.get("approved") or [])
+        changed = 0
+        for item in proposals or []:
+            if not isinstance(item, dict):
+                continue
+            key = str(item.get("key") or "")
+            if approved_keys is not None and key not in approved_keys:
+                continue
+            if not key or key in locked:
+                continue
+            value = str(item.get("value") or item.get("answer") or "").strip()
+            if not value:
+                continue
+            values[key] = value
+            approved.add(key)
+            changed += 1
+        if not changed:
+            return False
+        ok = self.set_case_details(values, locked=sorted(locked),
+                                   approved=sorted(approved))
+        if ok:
+            self.flush_autosave()
+        return ok
+
+    def ai_write_synopsis(self, profile=None, allow_cloud: bool = False,
+                          transport=None, session=None):
+        resolved, consent = self._action_profile_consent(profile, allow_cloud)
+        service = self._actions_service(transport=transport, session=session)
+        return service.write_synopsis(
+            self._editor.document(), profile=resolved, consent=consent,
+            transport=transport, session=session)
+
+    def apply_section_text(self, title: str, text: str,
+                           section_key: str) -> bool:
+        if self._draft_id is None:
+            return False
+        text = str(text or "").strip()
+        if not text:
+            return False
+        doc = self._editor.document()
+        target = None
+        for section in doc.sections:
+            if ((section.meta or {}).get("section_key") == section_key
+                    or section.title.strip().lower() == str(title).lower()):
+                target = section
+                break
+        block = Block.paragraph(text)
+        if target is None:
+            target = Section(title=title, blocks=[block],
+                             meta={"section_key": section_key,
+                                   "included": True})
+            doc.sections.append(target)
+        else:
+            target.blocks = [block]
+        self._apply_edited_document(doc, f"{title} applied")
+        return True
+
+    def apply_synopsis(self, text: str) -> bool:
+        return self.apply_section_text("Synopsis", text, "synopsis")
+
+    def ai_suggest_grounds(self, profile=None, allow_cloud: bool = False,
+                           transport=None, session=None):
+        resolved, consent = self._action_profile_consent(profile, allow_cloud)
+        service = self._actions_service(transport=transport, session=session)
+        items = self.precedent_items() if self._store() is not None else []
+        return service.suggest_grounds(
+            items, profile=resolved,
+            selected_doc_ids=self.source_document_ids(), consent=consent,
+            transport=transport, session=session)
+
+    def accept_ground_suggestions(self, suggestions, add_to_library: bool = True,
+                                  profile=None) -> int:
+        if self._draft_id is None:
+            return 0
+        doc = self._editor.document()
+        count = 0
+        library = self.precedent_library() if add_to_library else None
+        existing_texts = set()
+        if library is not None:
+            existing_texts = {
+                " ".join(str(i.get("text") or "").split()).lower()
+                for i in library.list_items()
+            }
+        for item in suggestions or []:
+            if not isinstance(item, dict):
+                continue
+            text = str(item.get("text") or "").strip()
+            if not text:
+                continue
+            title = str(item.get("title") or "Suggested ground").strip()
+            doc, gid = self._numbering().add_ground(doc, text, title=title)
+            count += 1
+            if library is not None:
+                norm = " ".join(text.split()).lower()
+                existing_lib = item.get("library_item_id") or ""
+                if norm not in existing_texts and not existing_lib:
+                    library.add(
+                        kind="ground", title=title, text=text,
+                        tags=["ai_suggested"], source="ai_suggestion",
+                        issue=str(item.get("reason") or "")[:200],
+                        approved=False)
+                    existing_texts.add(norm)
+        if count:
+            self._apply_edited_document(doc, "Ground suggestions applied")
+            self.flush_autosave()
+        return count
+
+    def ai_summarise(self, profile=None, allow_cloud: bool = False,
+                     transport=None, session=None):
+        resolved, consent = self._action_profile_consent(profile, allow_cloud)
+        service = self._actions_service(transport=transport, session=session)
+        return service.summarise(
+            profile=resolved, selected_doc_ids=self.source_document_ids(),
+            consent=consent, transport=transport, session=session)
+
+    def ai_extract_chronology(self, profile=None, allow_cloud: bool = False,
+                              transport=None, session=None):
+        resolved, consent = self._action_profile_consent(profile, allow_cloud)
+        service = self._actions_service(transport=transport, session=session)
+        return service.extract_chronology(
+            profile=resolved, selected_doc_ids=self.source_document_ids(),
+            consent=consent, transport=transport, session=session)
+
+    def apply_chronology(self, events) -> bool:
+        if self._draft_id is None:
+            return False
+        rows = [["Date", "Event", "Source"]]
+        for event in events or []:
+            if not isinstance(event, dict):
+                continue
+            date = str(event.get("date") or "").strip()
+            desc = str(event.get("description") or "").strip()
+            if not date and not desc:
+                continue
+            source = ""
+            if event.get("doc_title") or event.get("doc_id"):
+                source = (f"{event.get('doc_title') or event.get('doc_id')} · "
+                          f"p.{event.get('page', '—')} · "
+                          f"para {event.get('paragraph', '—')}")
+            rows.append([date, desc, source])
+        if len(rows) <= 1:
+            return False
+        doc = self._editor.document()
+        target = None
+        for section in doc.sections:
+            if ((section.meta or {}).get("section_key") == "timeline"
+                    or section.title.strip().lower().startswith("timeline")):
+                target = section
+                break
+        table = Block.table(rows)
+        if target is None:
+            target = Section(title="Timeline / List of Dates", blocks=[table],
+                             meta={"section_key": "timeline",
+                                   "included": True})
+            doc.sections.append(target)
+        else:
+            target.blocks = [table]
+            target.meta["included"] = True
+        self._apply_edited_document(doc, "Chronology applied")
+        self.flush_autosave()
+        return True
+
+    def consistency_check(self) -> dict:
+        from core.drafting.ai.actions import consistency_report
+        from core.drafting.ai.chat import load_case_chunks
+        case = self._selected_case
+        if case is None:
+            return {"ok": True, "issues": [], "ledger": {}, "checked": [],
+                    "chunk_count": 0}
+        chunks = load_case_chunks(
+            self._store(), getattr(case, "uid", ""), self._documents,
+            self.source_document_ids(),
+            cache_dir=os.path.join(self._data_dir(), "cache"))
+        return consistency_report(self._editor.document(), chunks,
+                                  self._documents)
+
+    def _ai_actions_clicked(self):
+        if self._draft_id is None:
+            self._set_save_state("Open a draft first", "error")
+            return
+        from ui.drafting.ai_actions_ui import AIActionsDialog
+        dlg = AIActionsDialog(self, self)
+        dlg.exec()
+        self._sync_controls()
+
     # -- lifecycle from Litigation tab ------------------------------------
 
     def on_shown(self):
@@ -2538,6 +2824,8 @@ class DraftingPage(QWidget):
         self._standards_btn.setEnabled(has_draft)
         self._registry_btn.setEnabled(has_draft)
         self._cover_btn.setEnabled(has_draft)
+        self._precedent_btn.setEnabled(has_draft)
+        self._ai_actions_btn.setEnabled(has_draft)
         self._section_add_btn.setEnabled(has_draft or has_case)
         self._update_section_buttons()
         if hasattr(self, "_assistant"):

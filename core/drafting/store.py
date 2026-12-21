@@ -1983,3 +1983,92 @@ class DraftStore:
                 "DELETE FROM templates WHERE id = ?", (template_id,)
             )
             return cur.rowcount > 0
+
+    # -- precedent / grounds library -----------------------------------
+    @staticmethod
+    def _precedent_row(row: sqlite3.Row) -> dict[str, Any]:
+        meta = _loads(row["meta_json"], {})
+        if not isinstance(meta, dict):
+            meta = {}
+        data = dict(meta)
+        data.update({
+            "id": row["id"],
+            "title": row["title"] or meta.get("title") or "",
+            "text": row["text"] or meta.get("text") or "",
+            "court": row["court"] or meta.get("court") or "",
+            "citation": row["citation"] or meta.get("citation") or "",
+            "meta": dict(meta),
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+        })
+        data.setdefault("kind", "ground")
+        data.setdefault("tags", [])
+        data.setdefault("approved", False)
+        data.setdefault("rating", 0)
+        data.setdefault("usage_count", 0)
+        return data
+
+    def save_precedent_item(self, record: dict[str, Any]) -> dict[str, Any]:
+        """Insert/update one precedent-library item (metadata kept in meta_json)."""
+        if not isinstance(record, dict):
+            raise TypeError("save_precedent_item expects a dict")
+        item_id = str(record.get("id") or new_id("prec"))
+        title = str(record.get("title") or "")
+        text = str(record.get("text") or "")
+        court = str(record.get("court") or "")
+        citation = str(record.get("citation") or "")
+        meta = dict(record.get("meta") or {})
+        for key, value in record.items():
+            if key in ("id", "title", "text", "court", "citation", "meta",
+                       "created_at", "updated_at"):
+                continue
+            meta[key] = value
+        meta["title"] = title
+        meta["text"] = text
+        meta.setdefault("kind", record.get("kind", "ground"))
+        meta.setdefault("tags", list(record.get("tags") or []))
+        meta.setdefault("approved", bool(record.get("approved", False)))
+        meta.setdefault("rating", record.get("rating", 0) or 0)
+        meta.setdefault("usage_count", record.get("usage_count", 0) or 0)
+        now = _now()
+        with self._lock:
+            existing = self._conn.execute(
+                "SELECT created_at FROM precedent_items WHERE id = ?",
+                (item_id,),
+            ).fetchone()
+            created_at = existing["created_at"] if existing else now
+            with self._conn:
+                self._conn.execute(
+                    "INSERT INTO precedent_items (id, title, court, citation, "
+                    "text, meta_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT(id) DO UPDATE SET title = excluded.title, "
+                    "court = excluded.court, citation = excluded.citation, "
+                    "text = excluded.text, meta_json = excluded.meta_json, "
+                    "updated_at = excluded.updated_at",
+                    (item_id, title, court, citation, text,
+                     _dumps(meta, {}), created_at, now),
+                )
+        result = self.get_precedent_item(item_id)
+        assert result is not None
+        return result
+
+    def get_precedent_item(self, item_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM precedent_items WHERE id = ?", (item_id,)
+            ).fetchone()
+        return self._precedent_row(row) if row else None
+
+    def list_precedent_items(self) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM precedent_items ORDER BY updated_at DESC, id DESC"
+            ).fetchall()
+        return [self._precedent_row(r) for r in rows]
+
+    def delete_precedent_item(self, item_id: str) -> bool:
+        with self._lock, self._conn:
+            cur = self._conn.execute(
+                "DELETE FROM precedent_items WHERE id = ?", (item_id,)
+            )
+            return cur.rowcount > 0
