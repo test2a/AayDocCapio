@@ -149,6 +149,7 @@ class DraftingPage(QWidget):
         self._profile_mgr = None
         self._ai_transport = None
         self._ai_session = None
+        self._last_bundle = None
         self._build()
         self._autosave_timer = QTimer(self)
         self._autosave_timer.setSingleShot(True)
@@ -277,6 +278,12 @@ class DraftingPage(QWidget):
             "summaries, chronology, consistency")
         self._ai_actions_btn.clicked.connect(self._ai_actions_clicked)
         tools.addWidget(self._ai_actions_btn)
+        self._bundle_btn = _btn("Build Bundle…", "secondary", height=28)
+        self._bundle_btn.setToolTip(
+            "Compile draft + annexures with index, TOA, chronology, bookmarks, "
+            "pagination, volumes and optional Bates numbering")
+        self._bundle_btn.clicked.connect(self._bundle_clicked)
+        tools.addWidget(self._bundle_btn)
         self._template_info = _lbl("Blank draft (no template)", 10,
                                    color=t.text_muted)
         tools.addWidget(self._template_info)
@@ -1787,6 +1794,54 @@ class DraftingPage(QWidget):
         dlg.exec()
         self._sync_controls()
 
+
+    # -- Phase 6: case bundle and advanced export ------------------------
+
+    def build_bundle(self, output_path: str | None = None, options=None,
+                     allow_unresolved: bool = False) -> dict:
+        """Build the case bundle for the current draft and return metadata."""
+        if self._draft_id is None:
+            raise ValueError("Open a draft before building a bundle")
+        from core.drafting.export.bundle_builder import (
+            build_bundle as _build_bundle, coerce_options)
+        opts = coerce_options(options)
+        if allow_unresolved:
+            opts.allow_unresolved = True
+        result = _build_bundle(
+            self._editor.document(), list(self._documents),
+            output_path=output_path, options=opts,
+            source_documents=list(self._documents))
+        self._last_bundle = result
+        store = self._store()
+        if store is not None:
+            try:
+                store.record_action(
+                    "export.bundle",
+                    case_uid=getattr(self._selected_case, "uid", "") or None,
+                    draft_id=self._draft_id,
+                    detail=os.path.basename(
+                        result.get("manifest_path") or
+                        (result.get("files") or [""])[0]))
+            except Exception:
+                pass
+        self._set_save_state(
+            f"Bundle built · {result['page_count']} page(s) · "
+            f"{len(result['volumes'])} volume(s)", "saved")
+        return result
+
+    def last_bundle(self):
+        return dict(self._last_bundle) if self._last_bundle else None
+
+    def _bundle_clicked(self):
+        if self._draft_id is None:
+            self._set_save_state("Open a draft before building a bundle",
+                                 "error")
+            return
+        from ui.drafting.bundle_ui import BundleBuilderDialog
+        dlg = BundleBuilderDialog(self, self)
+        dlg.exec()
+        self._sync_controls()
+
     # -- lifecycle from Litigation tab ------------------------------------
 
     def on_shown(self):
@@ -2826,6 +2881,7 @@ class DraftingPage(QWidget):
         self._cover_btn.setEnabled(has_draft)
         self._precedent_btn.setEnabled(has_draft)
         self._ai_actions_btn.setEnabled(has_draft)
+        self._bundle_btn.setEnabled(has_draft)
         self._section_add_btn.setEnabled(has_draft or has_case)
         self._update_section_buttons()
         if hasattr(self, "_assistant"):

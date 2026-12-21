@@ -68,3 +68,8 @@ automation). PyMuPDF is being added for document indexing/preview in ADR-14.
 ## Phase 3 update (2026-12-21)
 
 - PDF export resolves `[[para|ground|annexure|authority:id]]` references before layout and optionally prefixes body paragraphs with continuous numbers (`doc.meta["number_paragraphs"]`). Tables now use percentage width so cells fill the content width instead of wrapping at ~100px. Excluded cover/sections continue to be filtered before render.
+
+
+## Phase 6 update (2026-12-21)
+
+- Added `core/drafting/export/bundle_builder.py` + `ui/drafting/bundle_ui.py`: annexure compilation with separator sheets (PDF and image conversion), front-matter index/page-range computation, draft TOC with global page numbers, TOA, chronology, compilation certificate, volumes split by max pages, pikepdf bookmarks, continuous global pagination + optional Bates stamps, e-filing presets/size/naming checks, versioned outputs and checksum manifests. Bundle plan validation blocks missing annexure docs and unresolved refs/fields unless explicitly allowed.
