@@ -12,7 +12,7 @@ import html
 import os
 from datetime import date, timedelta
 
-from PyQt6.QtCore import Qt, QTimer, QUrl
+from PyQt6.QtCore import Qt, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QDesktopServices, QGuiApplication
 from PyQt6.QtWidgets import (
     QButtonGroup,
@@ -196,6 +196,8 @@ def _link(target: str, text: str) -> str:
 class EProceedingsWorkspace(QWidget):
     """Case-centric e-Proceedings workspace."""
 
+    draftRequested = pyqtSignal(str, str)   # (module, native case id)
+
     def __init__(self, vault, assessees_provider, parent=None):
         super().__init__(parent)
         self._vault = vault
@@ -279,6 +281,12 @@ class EProceedingsWorkspace(QWidget):
         if case is not None:
             return case
         return self._case_index.get(self._selected_id)
+
+    def request_ai_draft(self, case=None) -> None:
+        """Ask the host to open this case in Litigation Drafting."""
+        case = case if case is not None else self._selected_case()
+        if case is not None:
+            self.draftRequested.emit("it", case.id)
 
     def goto_case(self, case_id: str, tab: str = "overview") -> None:
         """Select the first case matching ``case_id`` and switch tabs."""
@@ -1269,8 +1277,11 @@ class EProceedingsWorkspace(QWidget):
         actions = QHBoxLayout()
         actions.setSpacing(6)
         ai = _btn("AI Draft", "primary", height=32, min_width=76)
+        ai.setToolTip(
+            "Open this case in Litigation Drafting with its related notices, "
+            "replies and orders")
         ai.clicked.connect(
-            lambda: self._toast("AI drafting is not available in this build"))
+            lambda clicked=False, c=case: self.request_ai_draft(c))
         actions.addWidget(ai)
         if case.case_open:
             toggle = _btn("Close Case", "danger", height=32, min_width=86)

@@ -250,14 +250,25 @@ class LitigationDashboard(QWidget):
 
         lay.addStretch(1)
 
+        self._side_draft = QPushButton("AI Draft")
+        self._side_draft.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._side_draft.setStyleSheet(self._draft_btn_qss(t))
+        self._side_draft.setToolTip(
+            "Open this case in Drafting with its related notices, replies "
+            "and orders imported as sources")
+        self._side_draft.clicked.connect(self._draft_selected)
+        self._side_draft.setParent(side)
         self._side_open = QPushButton("Open case")
         self._side_open.setCursor(Qt.CursorShape.PointingHandCursor)
         self._side_open.setStyleSheet(self._open_btn_qss(t))
+        self._side_draft.setStyleSheet(self._draft_btn_qss(t))
         self._side_open.clicked.connect(self._open_selected)
         self._side_open.setParent(side)
         footer = QHBoxLayout()
         footer.setContentsMargins(14, 0, 14, 14)
+        footer.setSpacing(6)
         shell.addLayout(footer)
+        footer.addWidget(self._side_draft)
         footer.addWidget(self._side_open)
         return side
 
@@ -492,6 +503,7 @@ class LitigationDashboard(QWidget):
             self._side_history.setText("")
             self._side_calendar.setVisible(False)
             self._side_open.setEnabled(False)
+            self._side_draft.setEnabled(False)
             return
         self._side_module.setText(case.module_label)
         self._side_title.setText(case.title or "Untitled case")
@@ -546,6 +558,7 @@ class LitigationDashboard(QWidget):
         self._render_side_timeline(case)
         self._render_side_history(case)
         self._side_open.setEnabled(True)
+        self._side_draft.setEnabled(True)
 
     def _render_side_timeline(self, case):
         t = _t()
@@ -602,6 +615,16 @@ class LitigationDashboard(QWidget):
             self.openCaseRequested.emit(
                 self._selected_case.module, self._selected_case.native_id)
 
+    def _draft_selected(self):
+        self._draft_case(self._selected_case)
+
+    def _draft_case(self, case):
+        if case is None:
+            return
+        handler = getattr(self._h, "draft_case", None)
+        if callable(handler):
+            handler(case.uid)
+
     def _goto_calendar(self):
         handler = getattr(self._h, "goto_calendar", None)
         if callable(handler) and self._selected_case is not None:
@@ -627,6 +650,7 @@ class LitigationDashboard(QWidget):
         menu = QMenu(self)
         menu.addAction("Open case", lambda: self.openCaseRequested.emit(
             case.module, case.native_id))
+        menu.addAction("AI Draft…", lambda: self._draft_case(case))
         menu.addSeparator()
         reply = menu.addAction("Mark replied")
         reply.setEnabled(bool(case.is_open) and not case.replied)
@@ -751,6 +775,19 @@ class LitigationDashboard(QWidget):
             f" font-size:10px; text-align:left; color:{t.accent}; }}"
             f"QPushButton:hover {{ color:{t.accent_hover};"
             " text-decoration:underline; }"
+        )
+
+    @staticmethod
+    def _draft_btn_qss(t):
+        return (
+            "QPushButton {"
+            f" background:{t.accent_light}; color:{t.text_primary};"
+            f" border:1px solid {t.accent_litigation}; border-radius:6px;"
+            " padding:6px 12px; font-weight:bold; font-size:12px; }"
+            f"QPushButton:hover {{ border-color:{t.accent_litigation};"
+            f" background:{t.bg_table_alt}; }}"
+            f"QPushButton:disabled {{ background:{t.bg_table_alt};"
+            f" color:{t.text_disabled}; border-color:{t.border}; }}"
         )
 
     @staticmethod

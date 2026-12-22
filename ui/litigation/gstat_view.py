@@ -416,6 +416,12 @@ class GSTATCasesView(QWidget):
         self.btn_add = _btn("Add GSTAT Case", "primary", height=32)
         self.btn_add.clicked.connect(self.add_case)
         hdr.addWidget(self.btn_add)
+        self.btn_draft = _btn("AI Draft", "secondary", height=32)
+        self.btn_draft.setToolTip(
+            "Open the selected case in Litigation Drafting with its related "
+            "notices, replies and orders")
+        self.btn_draft.clicked.connect(self.draft_selected)
+        hdr.addWidget(self.btn_draft)
         self.btn_fetch = _btn("Fetch / Refresh", "secondary", height=32)
         self.btn_fetch.clicked.connect(self.fetch_selected)
         hdr.addWidget(self.btn_fetch)
@@ -544,10 +550,18 @@ class GSTATCasesView(QWidget):
         if not case:
             self.btn_state.setText("Close Case")
             self.btn_state.setEnabled(False)
+            self.btn_draft.setEnabled(False)
             return
         closed = self._store.case_closed(case_uid("gstat", case["id"]))
         self.btn_state.setText("Reopen Case" if closed else "Close Case")
         self.btn_state.setEnabled(True)
+        self.btn_draft.setEnabled(True)
+
+    def draft_selected(self):
+        case = self._selected_case()
+        handler = getattr(self._h, "draft_case", None)
+        if case and callable(handler):
+            handler(case_uid("gstat", case["id"]))
 
     def toggle_selected_state(self):
         case = self._selected_case()

@@ -373,6 +373,7 @@ class LitigationPage(QWidget):
             matter_options=lambda: [],
             goto_calendar=self.goto_calendar,
             run_auto_fetch=self._request_auto_fetch,
+            draft_case=self._open_drafting_by_uid,
         )
         self._h = handlers
         self._dashboard = LitigationDashboard(handlers)
@@ -467,6 +468,41 @@ class LitigationPage(QWidget):
     def goto_calendar(self, case_uid=""):
         """Switch to the Calendar tab (the dashboard's "Show all" link)."""
         self._switch(1)
+
+    # -- cross-page drafting entry points --------------------------------
+
+    def _open_drafting_by_uid(self, case_uid=""):
+        """Handler used by Litigation views to draft against one of our cases."""
+        return self.open_drafting_for_case(uid=case_uid)
+
+    def open_drafting_for_case(self, module: str = "", native_id: str = "",
+                               *, uid: str = "", template_id: str | None = None):
+        """Select a case in the Litigation hub, switch to Drafting and start a draft.
+
+        The Drafting workspace rescans and imports the case's related notices,
+        replies, orders and other documents as sources before creating the
+        draft. Returns True when the case was found and a draft was created.
+        """
+        try:
+            self.refresh()
+        except Exception:
+            pass
+        target = None
+        for case in self._cases:
+            if uid and case.uid == uid:
+                target = case
+                break
+            if (not uid and module and native_id
+                    and case.module == module
+                    and case.native_id == native_id):
+                target = case
+                break
+        if target is None:
+            return False
+        self._switch(6)
+        draft = self._drafting.start_draft_for_case(
+            target.uid, template_id=template_id)
+        return draft is not None
 
     # -- theme ----------------------------------------------------------
 

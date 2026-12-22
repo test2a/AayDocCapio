@@ -257,6 +257,23 @@ def _collect_it(case_uid: str, module: str, native_id: str, root: str,
             )
             document["id"] = _stable_document_id(case_uid, identity)
             documents.append(document)
+    # Also pick up any extra files saved inside the proceeding folder that the
+    # model did not list (e.g. an older reply, order or computation sheet), so
+    # initiating drafting from the case imports everything related to it.
+    if proc_dir and os.path.isdir(proc_dir):
+        try:
+            for document in scan_case_folder(
+                    case_uid, proc_dir, module, native_id,
+                    include_pages=include_pages):
+                path = document.get("path") or ""
+                if os.path.basename(path).startswith(("_", ".")):
+                    continue
+                if path in seen_files:
+                    continue
+                seen_files.add(path)
+                documents.append(document)
+        except Exception:
+            pass
     return documents
 
 
@@ -283,44 +300,51 @@ def _collect_gst(case_uid: str, module: str, native_id: str, root: str,
     model_case = _scan_gst_model(root, assessees, native_id)
     if model_case is None:
         return []
-    case_root = getattr(model_case, "root", "") or root
     section = getattr(model_case, "section", "") or ""
     issued = (getattr(model_case, "display_issued", "")
               or getattr(model_case, "issued", "") or "")
     documents = []
     seen_files = set()
-    for doc in getattr(model_case, "docs", []) or []:
-        doc_id = getattr(doc, "id", "") or ""
-        kind = getattr(doc, "kind", "") or ""
-        title = (getattr(doc, "label", "") or getattr(doc, "title", "")
-                 or "")
-        for rel in getattr(doc, "files", []) or []:
-            if not rel:
-                continue
-            candidate = rel if os.path.isabs(rel) else os.path.join(
-                case_root, rel)
-            abs_path = os.path.abspath(candidate)
-            if abs_path in seen_files:
-                continue
-            seen_files.add(abs_path)
-            relative = _relative_path(abs_path, root)
-            identity = f"model|{doc_id}|{relative}"
-            document = _make_document(
-                case_uid=case_uid,
-                module=module,
-                native_id=native_id,
-                doc_id=doc_id,
-                kind=kind,
-                title=title,
-                section=section,
-                issued=issued,
-                path=abs_path,
-                relative_path=relative,
-                source="gst-model",
-                include_pages=include_pages,
-            )
-            document["id"] = _stable_document_id(case_uid, identity)
-            documents.append(document)
+    # Include sibling notices/replies/orders in the same GST proceeding chain
+    # (e.g. a notice with its later order or appeal order) as related sources.
+    related_cases = [model_case]
+    for sibling in getattr(model_case, "chains", []) or []:
+        if sibling is not model_case and sibling not in related_cases:
+            related_cases.append(sibling)
+    for current_case in related_cases:
+        case_root = getattr(current_case, "root", "") or root
+        for doc in getattr(current_case, "docs", []) or []:
+            doc_id = getattr(doc, "id", "") or ""
+            kind = getattr(doc, "kind", "") or ""
+            title = (getattr(doc, "label", "") or getattr(doc, "title", "")
+                     or "")
+            for rel in getattr(doc, "files", []) or []:
+                if not rel:
+                    continue
+                candidate = rel if os.path.isabs(rel) else os.path.join(
+                    case_root, rel)
+                abs_path = os.path.abspath(candidate)
+                if abs_path in seen_files:
+                    continue
+                seen_files.add(abs_path)
+                relative = _relative_path(abs_path, root)
+                identity = f"model|{doc_id}|{relative}"
+                document = _make_document(
+                    case_uid=case_uid,
+                    module=module,
+                    native_id=native_id,
+                    doc_id=doc_id,
+                    kind=kind,
+                    title=title,
+                    section=section,
+                    issued=issued,
+                    path=abs_path,
+                    relative_path=relative,
+                    source="gst-model",
+                    include_pages=include_pages,
+                )
+                document["id"] = _stable_document_id(case_uid, identity)
+                documents.append(document)
     return documents
 
 

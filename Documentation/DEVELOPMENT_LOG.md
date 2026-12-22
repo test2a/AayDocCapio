@@ -1503,3 +1503,11 @@ the first fetch worked, every later fetch said `bad_input`.
 - **Layout polish** — Moved template/checklist status into its own context row, widened the documents pane, fixed document table column sizing with no horizontal scroll, elided long draft titles with a tooltip, formatted snapshot timestamps readably, added viewer padding, and fixed section buttons (Up/Down/Add/Remove) labels and widths.
 - **Empty states** — Added a prominent Drafting empty-state banner: with no case loaded it explains why controls are disabled and offers a "Refresh cases" action wired to the Litigation hub refresh; with a case loaded but no draft open it prompts New Draft / Template. Disabled action tooltips explain how to enable them, disabled icons are muted, and the banner uses warning/info theme tokens in both themes.
 - **Verification** — Manual offscreen renders checked for light/dark main page, Assistant, Sections, History, empty states and key dialogs; added icon/contrast/style/empty-state assertions to `test_drafting_phase7.py`; full suite `pytest -q` -> **1400 passed**; guards green.
+
+
+## F-131 — Cross-page AI Draft entry points (2026-12-22)
+
+- **Wired AI Draft buttons** — `ui/eproceedings.py` and `ui/gst_proceedings.py` now emit `draftRequested(module, native_id)` instead of showing the "not available" toast; `app.py` routes it to `LitigationPage.open_drafting_for_case()`, switches to the Litigation hub and opens Drafting.
+- **Litigation entry points** — Added `AI Draft` on the Litigation Dashboard side pane (and context menu) and on the ITAT / GSTAT / CESTAT tabs. All call the same `LitigationPage.open_drafting_for_case()` path via the shared callbacks.
+- **Auto-import related documents** — `DraftingPage.start_draft_for_case()` selects the case, rescans and imports its notices, replies, orders and other related files, ticks all present documents as sources and creates a new draft titled for the case. `core/drafting/sources.py` now also includes unreferenced files in an IT proceeding folder and sibling notices/replies/orders in a GST proceeding chain.
+- **Tests** — Added `test_drafting_entry_points.py` covering e-Proceedings/GST signals, Litigation Dashboard routing, document auto-import and app-level routing/warnings; full suite `pytest -q` -> **1405 passed**; guards green; synthetic placeholders only.

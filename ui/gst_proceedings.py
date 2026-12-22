@@ -24,7 +24,7 @@ import csv
 import os
 from datetime import date
 
-from PyQt6.QtCore import Qt, QTimer, QUrl
+from PyQt6.QtCore import Qt, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QColor, QDesktopServices, QGuiApplication
 from PyQt6.QtWidgets import (
     QButtonGroup,
@@ -227,6 +227,8 @@ def cases_to_csv(cases) -> list[list[str]]:
 class GstProceedingsWorkspace(QWidget):
     """GST Notice & Order case workspace."""
 
+    draftRequested = pyqtSignal(str, str)   # (module, native case id)
+
     def __init__(self, vault, assessees_provider, parent=None):
         super().__init__(parent)
         self._vault = vault
@@ -287,6 +289,12 @@ class GstProceedingsWorkspace(QWidget):
     def kpi_snapshot(self) -> dict:
         """Model KPI counts for the currently loaded cases."""
         return kpis(self._cases)
+
+    def request_ai_draft(self, case=None) -> None:
+        """Ask the host to open this case in Litigation Drafting."""
+        case = case if case is not None else self._selected_case()
+        if case is not None:
+            self.draftRequested.emit("gst", case.id)
 
     def goto_case(self, case_id: str) -> None:
         """Select a case, clearing filters when it is not currently visible."""
@@ -859,10 +867,12 @@ class GstProceedingsWorkspace(QWidget):
         actions = QHBoxLayout()
         actions.setSpacing(6)
         actions.addStretch(1)
-        # Reviewer decision B: literal Income Tax parity, both inert.
         ai = _btn("AI Draft", "primary", height=30, min_width=76)
+        ai.setToolTip(
+            "Open this case in Litigation Drafting with its related notices, "
+            "replies and orders")
         ai.clicked.connect(
-            lambda: self._toast("AI drafting is not available in this build"))
+            lambda clicked=False, c=case: self.request_ai_draft(c))
         actions.addWidget(ai)
         toggle = _btn("Close Case" if case.case_open else "Reopen Case",
                       "danger" if case.case_open else "success",

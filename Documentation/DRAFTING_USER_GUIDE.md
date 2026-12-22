@@ -11,6 +11,20 @@ this machine unless you explicitly enable cloud AI for a matter.
 1. Open **Litigation** and choose the **Drafting** tab.
 2. Pick a case/matter from the case selector. The persistent header shows client, PAN/ID, module,
    AY/period, status, matter and case ID.
+
+### Starting drafting from another page
+
+You can start a draft directly from the case you are working on:
+
+- In **Income Tax > e-Proceedings** or **GST > Proceedings**, open a case and click **AI Draft**
+  in the case header.
+- In **Litigation**, select a case on the Dashboard or on the ITAT / GSTAT / CESTAT tabs and click
+  **AI Draft** (also available from the Dashboard right-click menu).
+
+The app switches to **Litigation > Drafting**, selects that case, imports its related notices,
+replies, orders and other documents from the case/proceeding folder, ticks them all under **Use**,
+and starts a new draft scoped to that case. Review the imported documents and run **AI Actions…**
+or the Assistant as usual.
 3. Choose or create a draft for that case:
    - **New Draft** starts a blank draft.
    - **New from Template…** opens the template gallery (built-in or custom).

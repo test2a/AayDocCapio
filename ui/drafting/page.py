@@ -2815,6 +2815,58 @@ class DraftingPage(QWidget):
     def _new_draft(self):
         self.new_draft()
 
+    def start_draft_for_case(self, case_uid: str | None = None, *,
+                             title: str | None = None,
+                             template_id: str | None = None):
+        """Select a case, import its related documents and open a new draft.
+
+        Used by cross-page entry points (e-Proceedings / GST Proceedings AI
+        Draft, Litigation dashboard/views): reloads every notice, reply, order
+        and other document related to the case, ticks them as sources, then
+        creates a fresh draft scoped to that case.
+        """
+        if not self._cases:
+            self._set_save_state("No case loaded", "error")
+            return None
+        if case_uid:
+            idx = self._case_combo.findData(case_uid)
+            if idx < 0:
+                self._set_save_state(
+                    "That case is not in the Litigation hub yet — refresh "
+                    "cases and try again.", "error")
+                return None
+        else:
+            idx = self._case_combo.currentIndex()
+        if idx < 0:
+            self._set_save_state("Select a case first", "error")
+            return None
+        # Setting the index while loading suppresses the signal, then we run
+        # the normal case-change path once even when the case was already
+        # selected (so documents are rescanned and the editor is reset).
+        self._loading = True
+        try:
+            self._case_combo.setCurrentIndex(idx)
+        finally:
+            self._loading = False
+        self._on_case_combo_changed(idx)
+        case = self._selected_case
+        if case is None:
+            return None
+        # Keep every present related document ticked as a drafting source.
+        self._source_ids = {
+            d.get("id") for d in self._documents
+            if d.get("id") and d.get("exists", True)}
+        self._sources_touched = False
+        if template_id:
+            draft = self.new_draft_from_template(template_id, title=title)
+        else:
+            draft = self.new_draft(title=title)
+        if draft is not None:
+            self._set_save_state(
+                f"Draft started · {len(self._documents)} related "
+                "document(s) imported", "saved")
+        return draft
+
     def open_draft(self, draft_id: str):
         store = self._store()
         if store is None:

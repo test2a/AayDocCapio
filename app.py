@@ -2928,6 +2928,7 @@ class AayDocCapioApp(QMainWindow):
                 lambda: getattr(self, "assessee_list", []) or [],
                 self,
             )
+            self._eproc_ws.draftRequested.connect(self._start_drafting_for_case)
             return self._eproc_ws
         except Exception as exc:
             self._eproc_ws = None
@@ -3762,6 +3763,7 @@ class AayDocCapioApp(QMainWindow):
                 lambda: getattr(self, "assessee_list", []) or [],
                 self,
             )
+            self._gst_ws.draftRequested.connect(self._start_drafting_for_case)
             self._gst_stack.addWidget(self._gst_ws)
         except Exception as exc:
             self._gst_ws = None
@@ -4151,6 +4153,36 @@ class AayDocCapioApp(QMainWindow):
                 ws.refresh()
             except Exception as exc:
                 self.log(f"[Error] e-Proceedings refresh failed: {exc}")
+
+    def _start_drafting_for_case(self, module, native_id):
+        """Open the Litigation Drafting workspace for a case from another page.
+
+        Used by the e-Proceedings and GST Proceedings AI Draft buttons: the
+        Litigation hub rescans cases, switches to Drafting, imports all related
+        notices/replies/orders as sources and starts a new draft.
+        """
+        page = getattr(self, "_litigation_page", None)
+        if page is None:
+            QMessageBox.warning(
+                self, "Drafting",
+                "The Litigation workspace is not available. Restart the app "
+                "and try again.")
+            return
+        try:
+            self._nav_shell.go("litigation")
+        except Exception as exc:
+            self.log(f"[Error] Switching to Litigation failed: {exc}")
+        try:
+            started = page.open_drafting_for_case(module, native_id)
+        except Exception as exc:
+            self.log(f"[Error] Starting drafting for {module}:{native_id} "
+                     f"failed: {exc}")
+            started = False
+        if not started:
+            QMessageBox.warning(
+                self, "Drafting",
+                "Could not find this case in the Litigation hub. Refresh the "
+                "case list and try again.")
 
     def _open_litigation_case(self, module, native_id):
         if module == "it":
