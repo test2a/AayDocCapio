@@ -68,3 +68,8 @@ would materially increase installer size and packaging risk on Windows/Linux. Th
 ## Phase 3 update (2026-12-21)
 
 - Cross-references resolve deterministically from registries (`core/drafting/numbering.py`) and cover pages are stored as a top `cover_page` section plus `doc.meta["cover_page"]`, so the editor/section navigator, snapshots and PDF export all see the same structure. Registrar metadata persists through rich/Markdown conversion.
+
+
+## Phase 7 update (2026-12-21)
+
+- Review data stays in `doc.meta` (`comments`, `suggestions`, `citation_status`, `redaction`) with stable block anchors so snapshots/autosave preserve it. Added compare/redline helpers, citation status report, draft/PDF redaction and a unified Review dialog; Drafting shell exposes shortcuts/accessibility names and a full user/training guide (`Documentation/DRAFTING_USER_GUIDE.md`).

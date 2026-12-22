@@ -170,7 +170,7 @@ class ActionTransport:
 
 
 def _setup_draft_with_facts(tmp_path):
-    _page, drafting, _vault = _open_drafting(tmp_path)
+    page, drafting, _vault = _open_drafting(tmp_path)
     facts = tmp_path / "facts.txt"
     facts.write_text(
         "Order dated: 01-Oct-2026\n"
@@ -198,13 +198,13 @@ def _setup_draft_with_facts(tmp_path):
         [c for c in chunks if c.doc_id == facts_doc["id"]],
         key=lambda c: c.chunk_id)
     assert len(facts_chunks) >= 3
-    return drafting, draft, facts_chunks
+    return page, drafting, draft, facts_chunks
 
 
 def test_precedent_page_methods_and_dialog(qapp, tmp_path):
     from ui.drafting.precedent_ui import PrecedentLibraryDialog
     from themes import get_theme
-    drafting, draft, _facts = _setup_draft_with_facts(tmp_path)
+    _page, drafting, draft, _facts = _setup_draft_with_facts(tmp_path)
     try:
         item = drafting.add_precedent_item(
             "ground", "Jurisdiction ground",
@@ -253,7 +253,7 @@ def test_precedent_page_methods_and_dialog(qapp, tmp_path):
 
 
 def test_ai_actions_page_methods_apply_and_consistency(qapp, tmp_path):
-    drafting, draft, facts_chunks = _setup_draft_with_facts(tmp_path)
+    _page, drafting, draft, facts_chunks = _setup_draft_with_facts(tmp_path)
     try:
         transport = ActionTransport(drafting, facts_chunks)
         # Fill case details proposals.
@@ -339,7 +339,7 @@ def test_ai_actions_page_methods_apply_and_consistency(qapp, tmp_path):
 def test_ai_actions_dialog_review_apply_and_consent(qapp, tmp_path):
     from ui.drafting.ai_actions_ui import AIActionsDialog
     from themes import get_theme
-    drafting, draft, facts_chunks = _setup_draft_with_facts(tmp_path)
+    _page, drafting, draft, facts_chunks = _setup_draft_with_facts(tmp_path)
     try:
         transport = ActionTransport(drafting, facts_chunks)
         drafting._ai_transport = transport

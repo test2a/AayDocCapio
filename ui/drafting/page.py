@@ -15,6 +15,7 @@ import os
 from datetime import datetime
 
 from PyQt6.QtCore import QMimeData, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -39,7 +40,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from core.drafting.document import Block, Section, new_document
+from core.drafting.document import Block, DraftDocument, Section, new_document, new_id
 from core.drafting.export.manifest import build_export_manifest, write_manifest
 from core.drafting.export.pdf import PageOptions, render_draft_pdf
 from core.drafting.store import DraftStore
@@ -150,6 +151,8 @@ class DraftingPage(QWidget):
         self._ai_transport = None
         self._ai_session = None
         self._last_bundle = None
+        self._last_diff = None
+        self._shortcuts = []
         self._build()
         self._autosave_timer = QTimer(self)
         self._autosave_timer.setSingleShot(True)
@@ -230,6 +233,11 @@ class DraftingPage(QWidget):
         self._drafts_combo.setStyleSheet(self._combo_qss(t))
         self._drafts_combo.currentIndexChanged.connect(self._on_draft_combo_changed)
         top.addWidget(self._drafts_combo)
+        self._duplicate_draft_btn = _btn("Duplicate", "outline", height=30,
+                                         min_width=68)
+        self._duplicate_draft_btn.setToolTip("Duplicate the current draft")
+        self._duplicate_draft_btn.clicked.connect(self._duplicate_draft_clicked)
+        top.addWidget(self._duplicate_draft_btn)
         self._delete_draft_btn = _btn("Delete", "outline", height=30,
                                       min_width=58)
         self._delete_draft_btn.setToolTip("Delete the current draft")
@@ -284,6 +292,16 @@ class DraftingPage(QWidget):
             "pagination, volumes and optional Bates numbering")
         self._bundle_btn.clicked.connect(self._bundle_clicked)
         tools.addWidget(self._bundle_btn)
+        self._review_btn = _btn("Review…", "outline", height=28)
+        self._review_btn.setToolTip(
+            "Comments, suggested changes, citation statuses and redaction")
+        self._review_btn.clicked.connect(self._review_clicked)
+        tools.addWidget(self._review_btn)
+        self._compare_btn = _btn("Compare…", "outline", height=28)
+        self._compare_btn.setToolTip(
+            "Compare the current draft against its latest snapshot")
+        self._compare_btn.clicked.connect(self._compare_clicked)
+        tools.addWidget(self._compare_btn)
         self._template_info = _lbl("Blank draft (no template)", 10,
                                    color=t.text_muted)
         tools.addWidget(self._template_info)
@@ -474,6 +492,8 @@ class DraftingPage(QWidget):
         footer.addWidget(self._storage_note)
         outer.addLayout(footer)
         self._sync_controls()
+        self._setup_accessibility()
+        self._setup_shortcuts()
 
     @staticmethod
     def _combo_qss(t):
@@ -1842,6 +1862,344 @@ class DraftingPage(QWidget):
         dlg.exec()
         self._sync_controls()
 
+
+    # -- Phase 7: review, compare, redaction, citation checks, polish -----
+
+    def _setup_accessibility(self):
+        names = {
+            self._case_combo: "Case and matter selector",
+            self._new_btn: "New draft",
+            self._duplicate_draft_btn: "Duplicate current draft",
+            self._delete_draft_btn: "Delete current draft",
+            self._drafts_combo: "Draft selector",
+            self._export_btn: "Export draft PDF",
+            self._docs_table: "Source documents register",
+            self._sections_list: "Draft sections",
+            self._title_edit: "Draft title",
+            self._review_btn: "Open review dialog",
+            self._compare_btn: "Compare draft with snapshot",
+            self._bundle_btn: "Build case bundle",
+        }
+        for widget, name in names.items():
+            try:
+                widget.setAccessibleName(name)
+                if not widget.accessibleDescription():
+                    widget.setAccessibleDescription(name)
+            except Exception:
+                pass
+        try:
+            chain = [self._case_combo, self._new_btn, self._drafts_combo,
+                     self._duplicate_draft_btn, self._delete_draft_btn,
+                     self._export_btn, self._template_btn,
+                     self._case_details_btn, self._standards_btn,
+                     self._registry_btn, self._cover_btn, self._precedent_btn,
+                     self._ai_actions_btn, self._bundle_btn, self._review_btn,
+                     self._compare_btn, self._docs_table, self._sections_list,
+                     self._title_edit, self._editor, self._assistant]
+            for first, second in zip(chain, chain[1:]):
+                QWidget.setTabOrder(first, second)
+        except Exception:
+            pass
+
+    def _setup_shortcuts(self):
+        bindings = [
+            ("Ctrl+Shift+N", self._new_draft),
+            ("Ctrl+Shift+D", self._duplicate_draft_clicked),
+            ("Ctrl+Shift+R", self._review_clicked),
+            ("Ctrl+Shift+C", self._compare_clicked),
+            ("Ctrl+Shift+B", self._bundle_clicked),
+            ("Ctrl+Shift+E", self._export_pdf_clicked),
+            ("Ctrl+Shift+A", self._ai_actions_clicked),
+            ("F5", self.reload_documents),
+        ]
+        for sequence, slot in bindings:
+            shortcut = QShortcut(QKeySequence(sequence), self)
+            shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            shortcut.activated.connect(slot)
+            self._shortcuts.append(shortcut)
+
+    def shortcut_sequences(self):
+        return [sc.key().toString() for sc in self._shortcuts]
+
+    # -- comments / suggestions ------------------------------------------
+
+    def review_summary(self):
+        from core.drafting import review
+        return review.review_summary(self._editor.document())
+
+    def comments(self, **kwargs):
+        from core.drafting import review
+        return review.list_comments(self._editor.document(), **kwargs)
+
+    def add_comment(self, block_id: str, text: str, author: str = "User"):
+        if self._draft_id is None:
+            return None
+        from core.drafting import review
+        try:
+            doc, cid = review.add_comment(
+                self._editor.document(), block_id, text, author)
+        except (KeyError, ValueError):
+            return None
+        self._apply_edited_document(doc, "Comment added")
+        return cid
+
+    def resolve_comment(self, comment_id: str, resolved: bool = True) -> bool:
+        if self._draft_id is None:
+            return False
+        from core.drafting import review
+        try:
+            doc = review.resolve_comment(
+                self._editor.document(), comment_id, resolved)
+        except KeyError:
+            return False
+        self._apply_edited_document(doc, "Comment updated")
+        return True
+
+    def delete_comment(self, comment_id: str) -> bool:
+        if self._draft_id is None:
+            return False
+        from core.drafting import review
+        try:
+            doc = review.delete_comment(self._editor.document(), comment_id)
+        except KeyError:
+            return False
+        self._apply_edited_document(doc, "Comment deleted")
+        return True
+
+    def reply_comment(self, comment_id: str, text: str,
+                      author: str = "User") -> bool:
+        if self._draft_id is None:
+            return False
+        from core.drafting import review
+        try:
+            doc = review.reply_comment(
+                self._editor.document(), comment_id, text, author)
+        except (KeyError, ValueError):
+            return False
+        self._apply_edited_document(doc, "Reply added")
+        return True
+
+    def suggestions(self, **kwargs):
+        from core.drafting import review
+        return review.list_suggestions(self._editor.document(), **kwargs)
+
+    def add_suggestion(self, block_id: str, proposed: str,
+                       original: str | None = None, reason: str = ""):
+        if self._draft_id is None:
+            return None
+        from core.drafting import review
+        try:
+            doc, sid = review.add_suggestion(
+                self._editor.document(), block_id, proposed,
+                original=original, reason=reason)
+        except (KeyError, ValueError):
+            return None
+        self._apply_edited_document(doc, "Suggestion added")
+        return sid
+
+    def accept_suggestion(self, suggestion_id: str) -> bool:
+        if self._draft_id is None:
+            return False
+        from core.drafting import review
+        try:
+            doc = review.accept_suggestion(
+                self._editor.document(), suggestion_id)
+        except (KeyError, ValueError):
+            return False
+        self._apply_edited_document(doc, "Suggestion accepted")
+        return True
+
+    def reject_suggestion(self, suggestion_id: str) -> bool:
+        if self._draft_id is None:
+            return False
+        from core.drafting import review
+        try:
+            doc = review.reject_suggestion(
+                self._editor.document(), suggestion_id)
+        except (KeyError, ValueError):
+            return False
+        self._apply_edited_document(doc, "Suggestion rejected")
+        return True
+
+    def _review_clicked(self):
+        if self._draft_id is None:
+            self._set_save_state("Open a draft first", "error")
+            return
+        from ui.drafting.review_ui import ReviewDialog
+        dlg = ReviewDialog(self, self)
+        if dlg.exec() == QDialog.DialogCode.Accepted and dlg.document_changed():
+            self._apply_edited_document(dlg.result_document(),
+                                        "Review changes applied")
+            self.flush_autosave()
+            self._set_save_state("Review changes applied", "saved")
+        self._sync_controls()
+
+    # -- citation status -------------------------------------------------
+
+    def citation_report(self):
+        from core.drafting import citation_check
+        return citation_check.citation_report(self._editor.document())
+
+    def set_citation_status(self, citation: str, status: str,
+                            note: str = "") -> bool:
+        if self._draft_id is None:
+            return False
+        from core.drafting import citation_check
+        try:
+            doc = citation_check.set_citation_status(
+                self._editor.document(), citation, status, note)
+        except ValueError:
+            return False
+        self._apply_edited_document(doc, "Citation status updated")
+        return True
+
+    # -- compare / redline -----------------------------------------------
+
+    def last_diff(self):
+        return dict(self._last_diff) if self._last_diff else None
+
+    def compare_snapshots(self, old_snapshot_id: str,
+                          new_snapshot_id: str | None = None) -> dict:
+        store = self._store()
+        if store is None:
+            raise RuntimeError("Drafting storage is unavailable")
+        old_doc = store.restore_snapshot(old_snapshot_id, as_draft=True)
+        if old_doc is None:
+            raise KeyError("Snapshot not found")
+        if new_snapshot_id:
+            new_doc = store.restore_snapshot(new_snapshot_id, as_draft=True)
+            if new_doc is None:
+                raise KeyError("Snapshot not found")
+        else:
+            new_doc = self._editor.document()
+        diff = self._compare_mod().diff_documents(old_doc, new_doc)
+        self._last_diff = diff
+        return diff
+
+    def _compare_mod(self):
+        from core.drafting import compare
+        return compare
+
+    def compare_drafts(self, draft_id_a: str, draft_id_b: str | None = None) -> dict:
+        store = self._store()
+        if store is None:
+            raise RuntimeError("Drafting storage is unavailable")
+        doc_a = store.get_draft_document(draft_id_a)
+        if doc_a is None:
+            raise KeyError("Draft not found")
+        if draft_id_b is None:
+            doc_b = self._editor.document()
+        else:
+            doc_b = store.get_draft_document(draft_id_b)
+            if doc_b is None:
+                raise KeyError("Draft not found")
+        diff = self._compare_mod().diff_documents(doc_a, doc_b)
+        self._last_diff = diff
+        return diff
+
+    def _compare_clicked(self):
+        if self._draft_id is None:
+            self._set_save_state("Open a draft first", "error")
+            return
+        self.flush_autosave()
+        snaps = self.snapshots()
+        if snaps:
+            diff = self.compare_snapshots(snaps[0]["id"])
+        else:
+            from core.drafting import compare
+            diff = compare.diff_documents(
+                new_document("(empty)"), self._editor.document())
+            self._last_diff = diff
+        from ui.drafting.review_ui import CompareDialog
+        dlg = CompareDialog(diff, self)
+        dlg.exec()
+
+    # -- multi-draft -----------------------------------------------------
+
+    def duplicate_draft(self, draft_id: str | None = None,
+                        new_title: str | None = None):
+        if self._draft_id is None:
+            self._set_save_state("Open a draft first", "error")
+            return None
+        self.flush_autosave()
+        draft_id = draft_id or self._draft_id
+        store = self._store()
+        if store is None:
+            return None
+        source = store.get_draft(draft_id)
+        doc = store.get_draft_document(draft_id)
+        if source is None or doc is None:
+            return None
+        import copy as _copy_mod
+        cloned = DraftDocument.from_dict(_copy_mod.deepcopy(doc.to_dict()))
+        title = (new_title or f"{source.get('title') or 'Draft'} (Copy)").strip()
+        cloned.title = title
+        cloned.id = new_id("doc")
+        try:
+            draft = store.create_draft(
+                source.get("case_uid") or
+                getattr(self._selected_case, "uid", ""),
+                source.get("module") or
+                getattr(self._selected_case, "module", ""),
+                title, cloned)
+            store.record_action(
+                "draft.duplicated",
+                case_uid=source.get("case_uid") or None,
+                draft_id=draft["id"], detail=draft_id)
+        except Exception as exc:
+            self._set_save_state(f"Could not duplicate draft: {exc}", "error")
+            return None
+        self._refresh_drafts()
+        self.open_draft(draft["id"])
+        self._set_save_state("Draft duplicated", "saved")
+        return draft
+
+    def _duplicate_draft_clicked(self):
+        self.duplicate_draft()
+
+    # -- redaction -------------------------------------------------------
+
+    def redact_current(self, terms=None, presets=None,
+                       replacement: str = "[REDACTED]") -> dict:
+        if self._draft_id is None:
+            return {}
+        from core.drafting import redaction
+        doc = redaction.redact_document(
+            self._editor.document(), terms=terms, presets=presets,
+            replacement=replacement)
+        self._apply_edited_document(doc, "Redaction applied")
+        info = dict((doc.meta or {}).get("redaction") or {})
+        store = self._store()
+        if store is not None:
+            try:
+                store.record_action(
+                    "redact.document",
+                    case_uid=getattr(self._selected_case, "uid", "") or None,
+                    draft_id=self._draft_id,
+                    detail=f"{info.get('replacements', 0)} replacement(s)")
+            except Exception:
+                pass
+        return info
+
+    def redact_pdf_file(self, input_path: str, output_path: str, *,
+                        terms=None, presets=None,
+                        replacement: str = "[REDACTED]") -> dict:
+        from core.drafting import redaction
+        result = redaction.redact_pdf(
+            input_path, output_path, terms=terms, presets=presets,
+            replacement=replacement)
+        store = self._store()
+        if store is not None:
+            try:
+                store.record_action(
+                    "redact.pdf",
+                    case_uid=getattr(self._selected_case, "uid", "") or None,
+                    draft_id=self._draft_id,
+                    detail=os.path.basename(output_path))
+            except Exception:
+                pass
+        return result
+
     # -- lifecycle from Litigation tab ------------------------------------
 
     def on_shown(self):
@@ -2882,6 +3240,9 @@ class DraftingPage(QWidget):
         self._precedent_btn.setEnabled(has_draft)
         self._ai_actions_btn.setEnabled(has_draft)
         self._bundle_btn.setEnabled(has_draft)
+        self._duplicate_draft_btn.setEnabled(has_draft)
+        self._review_btn.setEnabled(has_draft)
+        self._compare_btn.setEnabled(has_draft)
         self._section_add_btn.setEnabled(has_draft or has_case)
         self._update_section_buttons()
         if hasattr(self, "_assistant"):

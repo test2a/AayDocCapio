@@ -479,13 +479,24 @@ def build_bundle(doc: DraftDocument, documents: Iterable[Any],
         if options.include_toa:
             toa = numbering.table_of_authorities(doc)
             if toa:
-                rows = [["Citation", "Title / Forum", "Cited"]]
+                try:
+                    from core.drafting.citation_check import citation_report
+                    status_by_cit = {
+                        (it.get("citation") or "").strip().lower():
+                            it.get("status") or "unverified"
+                        for it in citation_report(doc).get("items") or []
+                    }
+                except Exception:
+                    status_by_cit = {}
+                rows = [["Citation", "Title / Forum", "Cited", "Status"]]
                 for item in toa:
+                    cit = item.get("citation") or ""
                     rows.append([
-                        item.get("citation") or "",
+                        cit,
                         " — ".join(x for x in (item.get("title") or "",
                                                item.get("forum") or "") if x),
                         "Yes" if item.get("cited") else "No",
+                        status_by_cit.get(cit.strip().lower(), "unverified"),
                     ])
                 path = os.path.join(workdir, "toa.pdf")
                 pages = _render_blocks_pdf(
