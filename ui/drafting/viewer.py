@@ -56,7 +56,7 @@ class DocumentViewer(QWidget):
     def _build(self):
         t = _t()
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setContentsMargins(10, 10, 10, 10)
         outer.setSpacing(6)
 
         bar = QHBoxLayout()

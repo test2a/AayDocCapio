@@ -23,6 +23,7 @@ from ui.drafting.template_ui import (
     _balanced_qss,
 )
 from ui.helpers import _btn, _lbl
+from ui.drafting.icons import themed_icon
 
 
 class AIActionsDialog(QDialog):
@@ -85,17 +86,17 @@ class AIActionsDialog(QDialog):
         outer.addWidget(self._status_lbl)
 
         bottom = QHBoxLayout()
-        self._select_all_btn = _btn("Select All", "outline", height=28)
+        self._select_all_btn = _btn("Select All", "outline", height=28, icon=themed_icon("check"))
         self._select_all_btn.clicked.connect(lambda: self.set_all_checked(True))
         bottom.addWidget(self._select_all_btn)
-        self._clear_btn = _btn("Clear Selection", "outline", height=28)
+        self._clear_btn = _btn("Clear Selection", "outline", height=28, icon=themed_icon("close"))
         self._clear_btn.clicked.connect(lambda: self.set_all_checked(False))
         bottom.addWidget(self._clear_btn)
         bottom.addStretch(1)
-        self._accept_btn = _btn("Accept Selected", "primary", height=30)
+        self._accept_btn = _btn("Accept Selected", "primary", height=30, icon=themed_icon("check", "primary"))
         self._accept_btn.clicked.connect(self.apply_checked)
         bottom.addWidget(self._accept_btn)
-        close_btn = _btn("Close", "secondary", height=30)
+        close_btn = _btn("Close", "secondary", height=30, icon=themed_icon("close", "secondary"))
         close_btn.clicked.connect(self.accept)
         bottom.addWidget(close_btn)
         outer.addLayout(bottom)

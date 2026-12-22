@@ -38,6 +38,7 @@ from ui.drafting.template_ui import (
     _balanced_qss,
 )
 from ui.helpers import _btn, _lbl
+from ui.drafting.icons import themed_icon
 
 
 class BundleBuilderDialog(QDialog):
@@ -77,10 +78,10 @@ class BundleBuilderDialog(QDialog):
         self._items_list.setAlternatingRowColors(False)
         lv.addWidget(self._items_list, 1)
         btn_row = QHBoxLayout()
-        up = _btn("Up", "outline", height=26)
+        up = _btn("Up", "outline", height=26, min_width=64, icon=themed_icon("up"))
         up.clicked.connect(lambda: self._move_selected(-1))
         btn_row.addWidget(up)
-        down = _btn("Down", "outline", height=26)
+        down = _btn("Down", "outline", height=26, min_width=72, icon=themed_icon("down"))
         down.clicked.connect(lambda: self._move_selected(1))
         btn_row.addWidget(down)
         btn_row.addStretch(1)
@@ -184,7 +185,7 @@ class BundleBuilderDialog(QDialog):
         self._output_edit.setPlaceholderText(
             "Choose output PDF path or folder (blank = current folder with preset name)")
         out_row.addWidget(self._output_edit, 1)
-        browse = _btn("Browse…", "outline", height=26)
+        browse = _btn("Browse…", "outline", height=26, icon=themed_icon("add_files"))
         browse.clicked.connect(self._browse_clicked)
         out_row.addWidget(browse)
         rv.addLayout(out_row)
@@ -200,13 +201,13 @@ class BundleBuilderDialog(QDialog):
         self._status_lbl = _lbl("", 10, color=_t().text_muted)
         self._status_lbl.setWordWrap(True)
         bottom.addWidget(self._status_lbl, 1)
-        validate_btn = _btn("Validate", "outline", height=30)
+        validate_btn = _btn("Validate", "outline", height=30, icon=themed_icon("check"))
         validate_btn.clicked.connect(self.refresh_validation)
         bottom.addWidget(validate_btn)
-        self._build_btn = _btn("Build Bundle", "primary", height=30)
+        self._build_btn = _btn("Build Bundle", "primary", height=30, icon=themed_icon("bundle", "primary"))
         self._build_btn.clicked.connect(self._build_clicked)
         bottom.addWidget(self._build_btn)
-        close_btn = _btn("Close", "secondary", height=30)
+        close_btn = _btn("Close", "secondary", height=30, icon=themed_icon("close", "secondary"))
         close_btn.clicked.connect(self.accept)
         bottom.addWidget(close_btn)
         outer.addLayout(bottom)

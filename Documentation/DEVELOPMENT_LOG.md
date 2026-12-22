@@ -1495,3 +1495,10 @@ the first fetch worked, every later fetch said `bad_input`.
 - **Shell polish** — Review…/Compare…/Duplicate draft controls, compare snapshots/drafts, duplicate draft, redaction page methods, keyboard shortcuts (Ctrl+Shift+N/D/R/C/B/E/A, F5), accessible names and tab order; performance baseline test for large docs.
 - **Training docs** — Added `Documentation/DRAFTING_USER_GUIDE.md` covering every workspace workflow, shortcuts, privacy and a synthetic training checklist.
 - **Verification** — new tests `test_drafting_review.py`, `test_drafting_redaction.py`, `test_drafting_phase7.py`; full suite `pytest -q` -> **1398 passed**; guards green; synthetic placeholders only.
+
+## F-131 Phase 7 — Manual visual polish pass (2026-12-22)
+
+- **Icons** — Added `ui/drafting/icons.py`, a theme-aware QPainter line-icon set (`draft_icon` / `themed_icon`) with no bitmap dependency; wired icons into the Drafting toolbar, document/section/snapshot controls, editor Save/Rich/Markdown, Assistant actions and the Template, Review, Compare, Bundle, AI Actions/Settings, Cover, Registry and Precedent dialogs.
+- **Contrast fixes** — Selected documents/sections/snapshots and tabs now use `accent_light`/`text_primary` (readable in light and dark) instead of white on amber; disabled buttons use `bg_table_alt`/`text_muted` with a border so labels stay legible (previously text and fill were both muted in light theme).
+- **Layout polish** — Moved template/checklist status into its own context row, widened the documents pane, fixed document table column sizing with no horizontal scroll, elided long draft titles with a tooltip, formatted snapshot timestamps readably, added viewer padding, and fixed section buttons (Up/Down/Add/Remove) labels and widths.
+- **Verification** — Manual offscreen renders checked for light/dark main page, Assistant, Sections, History and key dialogs; added icon/contrast/style assertions to `test_drafting_phase7.py`; full suite `pytest -q` -> **1399 passed**; guards green.

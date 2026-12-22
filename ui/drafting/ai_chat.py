@@ -34,6 +34,7 @@ from ui.drafting.template_ui import (
     _balanced_qss,
 )
 from ui.helpers import _btn, _lbl
+from ui.drafting.icons import themed_icon
 
 
 class _AskBridge(QObject):
@@ -76,10 +77,10 @@ class CloudConsentDialog(QDialog):
         outer.addWidget(self._message)
         btns = QHBoxLayout()
         btns.addStretch(1)
-        cancel = _btn("Cancel", "secondary", height=30)
+        cancel = _btn("Cancel", "secondary", height=30, icon=themed_icon("close", "secondary"))
         cancel.clicked.connect(self.reject)
         btns.addWidget(cancel)
-        allow = _btn("Allow Cloud Processing", "primary", height=30)
+        allow = _btn("Allow Cloud Processing", "primary", height=30, icon=themed_icon("check", "primary"))
         allow.clicked.connect(self.allow)
         btns.addWidget(allow)
         outer.addLayout(btns)
@@ -129,7 +130,7 @@ class AuditLogDialog(QDialog):
         outer.addWidget(self._table, 1)
         btns = QHBoxLayout()
         btns.addStretch(1)
-        close_btn = _btn("Close", "secondary", height=30)
+        close_btn = _btn("Close", "secondary", height=30, icon=themed_icon("close", "secondary"))
         close_btn.clicked.connect(self.accept)
         btns.addWidget(close_btn)
         outer.addLayout(btns)
@@ -253,7 +254,7 @@ class AssistantPanel(QWidget):
                 "border:1px solid {border};border-radius:6px;padding:8px;"
                 "font-size:11px;}}", t))
         self._transcript.setHtml(
-            "<p style='color:#64748B'>Ask a question about the documents ticked "
+            f"<p style='color:{t.text_muted}'>Ask a question about the documents ticked "
             "under Use in the Documents tab. Answers cite the exact document "
             "page and paragraph.</p>")
         splitter.addWidget(self._transcript)
@@ -262,7 +263,8 @@ class AssistantPanel(QWidget):
         sl = QVBoxLayout(sources_widget)
         sl.setContentsMargins(0, 0, 0, 0)
         sl.setSpacing(3)
-        sl.addWidget(_lbl("Sources / citations", 11, bold=True))
+        self._sources_lbl = _lbl("Sources / citations", 11, bold=True)
+        sl.addWidget(self._sources_lbl)
         self._sources_list = QListWidget()
         self._sources_list.setStyleSheet(_balanced_qss(_LIST_QSS, t))
         self._sources_list.setToolTip(
@@ -314,6 +316,7 @@ class AssistantPanel(QWidget):
             if idx >= 0:
                 self._profile_combo.setCurrentIndex(idx)
         self._profile_combo.blockSignals(False)
+        self._profile_combo.setToolTip(self._profile_combo.currentText())
         self._update_badge()
         self._update_enabled()
 
@@ -441,7 +444,7 @@ class AssistantPanel(QWidget):
         self._last_answer = None
         self._sources_list.clear()
         self._transcript.setHtml(
-            "<p style='color:#64748B'>Conversation cleared.</p>")
+            f"<p style='color:{_t().text_muted}'>Conversation cleared.</p>")
         self._status_lbl.setText("")
         self.chatCleared.emit()
 
@@ -594,4 +597,13 @@ class AssistantPanel(QWidget):
             f"color:{t.text_muted}; font-size:10px;")
         self._status_lbl.setStyleSheet(
             f"color:{t.text_muted}; font-size:10px;")
+        self._sources_lbl.setStyleSheet(
+            f"color:{t.text_primary}; font-size:11px; font-weight:bold;")
+        if self._messages:
+            self._render_transcript()
+        else:
+            self._transcript.setHtml(
+                f"<p style='color:{t.text_muted}'>Ask a question about the documents ticked "
+                "under Use in the Documents tab. Answers cite the exact document "
+                "page and paragraph.</p>")
         self._update_badge()

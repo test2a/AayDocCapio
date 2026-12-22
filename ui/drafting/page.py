@@ -14,7 +14,7 @@ from __future__ import annotations
 import os
 from datetime import datetime
 
-from PyQt6.QtCore import QMimeData, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QMimeData, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
     QAbstractItemView,
@@ -24,6 +24,7 @@ from PyQt6.QtWidgets import (
     QFileDialog,
     QFrame,
     QHBoxLayout,
+    QHeaderView,
     QInputDialog,
     QLabel,
     QLineEdit,
@@ -47,7 +48,8 @@ from core.drafting.store import DraftStore
 from ui._theme import _t
 from ui.drafting.editor import DraftEditor
 from ui.drafting.viewer import DocumentViewer
-from ui.helpers import _btn, _lbl
+from ui.helpers import _apply_btn_style, _btn, _lbl
+from ui.drafting.icons import draft_icon
 
 _DOC_COLUMNS = ("Type", "Date", "Document", "Pages", "Size", "Status", "Use")
 _COL_TYPE = 0
@@ -153,6 +155,8 @@ class DraftingPage(QWidget):
         self._last_bundle = None
         self._last_diff = None
         self._shortcuts = []
+        self._themed_labels = []
+        self._icon_bindings = []
         self._build()
         self._autosave_timer = QTimer(self)
         self._autosave_timer.setSingleShot(True)
@@ -211,6 +215,21 @@ class DraftingPage(QWidget):
 
     # -- shell -----------------------------------------------------------
 
+    @staticmethod
+    def _tone_color(t, tone: str):
+        return {
+            "primary": t.text_primary,
+            "muted": t.text_muted,
+            "success": t.success,
+            "warning": t.warning,
+            "error": t.error,
+        }.get(tone, t.text_primary)
+
+    def _label(self, text, size=12, bold=False, tone="primary"):
+        label = _lbl(text, size, bold, color=self._tone_color(_t(), tone))
+        self._themed_labels.append((label, size, bold, tone))
+        return label
+
     def _build(self):
         t = _t()
         outer = QVBoxLayout(self)
@@ -219,7 +238,7 @@ class DraftingPage(QWidget):
 
         top = QHBoxLayout()
         top.setSpacing(8)
-        top.addWidget(_lbl("Drafting", 17, bold=True))
+        top.addWidget(self._label("Drafting", 17, True, "primary"))
         self._case_combo = QComboBox()
         self._case_combo.setMinimumWidth(360)
         self._case_combo.setStyleSheet(self._combo_qss(t))
@@ -250,7 +269,7 @@ class DraftingPage(QWidget):
 
         tools = QHBoxLayout()
         tools.setSpacing(6)
-        self._template_btn = _btn("New from Template…", "secondary", height=28)
+        self._template_btn = _btn("Template…", "secondary", height=28)
         self._template_btn.setToolTip(
             "Create a draft from a built-in or custom forum template")
         self._template_btn.clicked.connect(self._template_gallery_clicked)
@@ -302,23 +321,25 @@ class DraftingPage(QWidget):
             "Compare the current draft against its latest snapshot")
         self._compare_btn.clicked.connect(self._compare_clicked)
         tools.addWidget(self._compare_btn)
-        self._template_info = _lbl("Blank draft (no template)", 10,
-                                   color=t.text_muted)
-        tools.addWidget(self._template_info)
         tools.addStretch(1)
-        self._checklist_label = _lbl("Checklist: ready", 10,
-                                     color=t.text_muted)
-        self._checklist_label.setWordWrap(False)
-        tools.addWidget(self._checklist_label)
         outer.addLayout(tools)
 
-        self._case_info = _lbl(
-            "Choose a matter or case to start drafting.", 11,
-            color=t.text_muted)
+        self._case_info = self._label(
+            "Choose a matter or case to start drafting.", 11, False, "muted")
         self._case_info.setWordWrap(True)
-        self._case_info.setStyleSheet(
-            f"color:{t.text_muted}; font-size:11px;")
         outer.addWidget(self._case_info)
+
+        context_row = QHBoxLayout()
+        context_row.setSpacing(10)
+        self._template_info = self._label(
+            "Blank draft (no template)", 10, False, "muted")
+        context_row.addWidget(self._template_info)
+        context_row.addStretch(1)
+        self._checklist_label = self._label(
+            "Checklist: ready", 10, False, "muted")
+        self._checklist_label.setWordWrap(False)
+        context_row.addWidget(self._checklist_label)
+        outer.addLayout(context_row)
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
         splitter.setChildrenCollapsible(False)
@@ -335,7 +356,7 @@ class DraftingPage(QWidget):
         lv.setContentsMargins(8, 8, 8, 8)
         lv.setSpacing(6)
         lvh = QHBoxLayout()
-        lvh.addWidget(_lbl("Documents", 12, bold=True))
+        lvh.addWidget(self._label("Documents", 12, True, "primary"))
         lvh.addStretch(1)
         self._add_docs_btn = _btn("Add Files…", "outline", height=26,
                                   min_width=70)
@@ -356,7 +377,16 @@ class DraftingPage(QWidget):
         self._docs_table.setEditTriggers(
             QAbstractItemView.EditTrigger.NoEditTriggers)
         self._docs_table.setStyleSheet(self._table_qss(t))
-        self._docs_table.horizontalHeader().setStretchLastSection(False)
+        header = self._docs_table.horizontalHeader()
+        header.setStretchLastSection(False)
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
+        header.setSectionResizeMode(_COL_DOC, QHeaderView.ResizeMode.Stretch)
+        for col, width in ((_COL_TYPE, 46), (_COL_DATE, 80),
+                           (_COL_PAGES, 48), (_COL_SIZE, 48),
+                           (_COL_STATUS, 58), (_COL_USE, 32)):
+            self._docs_table.setColumnWidth(col, width)
+        self._docs_table.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._docs_table.setToolTip(
             "Drag and drop files here, or add them with Add Files. Tick Use "
             "to include a document in this draft's source set.")
@@ -364,13 +394,13 @@ class DraftingPage(QWidget):
         self._docs_table.itemChanged.connect(self._on_doc_item_changed)
         self._docs_table.filesDropped.connect(self.handle_dropped_paths)
         lv.addWidget(self._docs_table, 1)
-        self._doc_warnings = _lbl("", 10, color=t.warning)
+        self._doc_warnings = self._label("", 10, False, "warning")
         self._doc_warnings.setWordWrap(True)
         self._doc_warnings.setVisible(False)
         lv.addWidget(self._doc_warnings)
-        self._docs_empty = _lbl(
+        self._docs_empty = self._label(
             "Documents from the case folder, or files you add, appear here.",
-            10, color=t.text_muted)
+            10, False, "muted")
         self._docs_empty.setWordWrap(True)
         lv.addWidget(self._docs_empty)
         self._left_tabs.addTab(docs_panel, "Documents")
@@ -380,18 +410,19 @@ class DraftingPage(QWidget):
         sv.setContentsMargins(8, 8, 8, 8)
         sv.setSpacing(6)
         sh = QHBoxLayout()
-        sh.addWidget(_lbl("Sections", 12, bold=True))
+        sh.addWidget(self._label("Sections", 12, True, "primary"))
         sh.addStretch(1)
-        self._section_up_btn = _btn("Up", "outline", height=24, min_width=34)
+        self._section_up_btn = _btn("Up", "outline", height=24, min_width=58)
         self._section_up_btn.clicked.connect(lambda: self._move_selected_section(-1))
         sh.addWidget(self._section_up_btn)
-        self._section_down_btn = _btn("Down", "outline", height=24, min_width=42)
+        self._section_down_btn = _btn("Down", "outline", height=24, min_width=68)
         self._section_down_btn.clicked.connect(lambda: self._move_selected_section(1))
         sh.addWidget(self._section_down_btn)
-        self._section_add_btn = _btn("+ Add", "outline", height=24, min_width=48)
+        self._section_add_btn = _btn("Add", "outline", height=24, min_width=58)
         self._section_add_btn.clicked.connect(self._add_section_clicked)
         sh.addWidget(self._section_add_btn)
-        self._section_remove_btn = _btn("−", "outline", height=24, min_width=30)
+        self._section_remove_btn = _btn("Remove", "outline", height=24,
+                                        min_width=80)
         self._section_remove_btn.setToolTip("Remove selected section")
         self._section_remove_btn.clicked.connect(self._remove_section_clicked)
         sh.addWidget(self._section_remove_btn)
@@ -402,9 +433,9 @@ class DraftingPage(QWidget):
         self._sections_list.currentRowChanged.connect(
             lambda _r: self._update_section_buttons())
         sv.addWidget(self._sections_list, 1)
-        sec_hint = _lbl(
+        sec_hint = self._label(
             "Tick a section to include it in the export; reorder with Up/Down.",
-            10, color=t.text_muted)
+            10, False, "muted")
         sec_hint.setWordWrap(True)
         sv.addWidget(sec_hint)
         self._left_tabs.addTab(sections_panel, "Sections")
@@ -417,7 +448,7 @@ class DraftingPage(QWidget):
         cv.setContentsMargins(6, 0, 6, 0)
         cv.setSpacing(6)
         title_row = QHBoxLayout()
-        title_row.addWidget(_lbl("Draft title", 11, color=t.text_muted))
+        title_row.addWidget(self._label("Draft title", 11, False, "muted"))
         self._title_edit = QLineEdit("Untitled draft")
         self._title_edit.setStyleSheet(self._input_qss(t))
         self._title_edit.textEdited.connect(self._on_title_edited)
@@ -442,7 +473,7 @@ class DraftingPage(QWidget):
         hl = QVBoxLayout(history)
         hl.setContentsMargins(10, 10, 10, 10)
         hl.setSpacing(6)
-        hl.addWidget(_lbl("Snapshots", 11, bold=True))
+        hl.addWidget(self._label("Snapshots", 11, True, "primary"))
         self._history_list = QListWidget()
         self._history_list.setStyleSheet(self._list_qss(t))
         self._history_list.setToolTip(
@@ -478,22 +509,75 @@ class DraftingPage(QWidget):
         splitter.setStretchFactor(0, 2)
         splitter.setStretchFactor(1, 4)
         splitter.setStretchFactor(2, 3)
-        splitter.setSizes([300, 560, 360])
+        splitter.setSizes([420, 560, 400])
         outer.addWidget(splitter, 1)
 
         footer = QHBoxLayout()
         footer.setSpacing(8)
-        self._save_state = _lbl("Ready", 10, bold=True, color=t.text_muted)
+        self._save_state = self._label("Ready", 10, True, "muted")
         footer.addWidget(self._save_state)
         footer.addStretch(1)
-        self._storage_note = _lbl(
+        self._storage_note = self._label(
             "Drafts, snapshots and indexes stay on this machine.",
-            10, color=t.text_muted)
+            10, False, "muted")
         footer.addWidget(self._storage_note)
         outer.addLayout(footer)
         self._sync_controls()
+        self._setup_button_icons()
+        self._apply_button_icons(_t())
         self._setup_accessibility()
         self._setup_shortcuts()
+
+    def _setup_button_icons(self):
+        bindings = [
+            (self._new_btn, "new", "primary"),
+            (self._duplicate_draft_btn, "duplicate", "outline"),
+            (self._delete_draft_btn, "delete", "outline"),
+            (self._export_btn, "export", "secondary"),
+            (self._template_btn, "template", "secondary"),
+            (self._case_details_btn, "case_details", "outline"),
+            (self._standards_btn, "standards", "outline"),
+            (self._registry_btn, "registries", "outline"),
+            (self._cover_btn, "cover", "outline"),
+            (self._precedent_btn, "precedent", "outline"),
+            (self._ai_actions_btn, "ai", "outline"),
+            (self._bundle_btn, "bundle", "secondary"),
+            (self._review_btn, "review", "outline"),
+            (self._compare_btn, "compare", "outline"),
+            (self._add_docs_btn, "add_files", "outline"),
+            (self._refresh_docs_btn, "refresh", "outline"),
+            (self._section_up_btn, "up", "outline"),
+            (self._section_down_btn, "down", "outline"),
+            (self._section_add_btn, "add", "outline"),
+            (self._section_remove_btn, "remove", "outline"),
+            (self._snapshot_now_btn, "snapshot", "secondary"),
+            (self._restore_btn, "restore", "outline"),
+        ]
+        extra = [
+            (getattr(getattr(self, "_editor", None), "_save_btn", None),
+             "save", "primary"),
+            (getattr(getattr(self, "_editor", None), "_rich_btn", None),
+             "rich", "outline"),
+            (getattr(getattr(self, "_editor", None), "_md_btn", None),
+             "markdown", "outline"),
+            (getattr(getattr(self, "_assistant", None), "_settings_btn", None),
+             "settings", "outline"),
+            (getattr(getattr(self, "_assistant", None), "_audit_btn", None),
+             "audit", "outline"),
+            (getattr(getattr(self, "_assistant", None), "_ask_btn", None),
+             "ai", "primary"),
+        ]
+        for button, name, style in bindings + extra:
+            if button is not None:
+                self._icon_bindings.append((button, name, style))
+
+    def _apply_button_icons(self, t):
+        for button, name, style in self._icon_bindings:
+            color = (t.accent_text if style in
+                     ("primary", "secondary", "success", "danger",
+                      "edit", "delete") else t.text_primary)
+            button.setIcon(draft_icon(name, color, 40))
+            button.setIconSize(QSize(18, 18))
 
     @staticmethod
     def _combo_qss(t):
@@ -522,8 +606,8 @@ class DraftingPage(QWidget):
             f"QTableWidget{{background:{t.bg_panel};color:{t.text_primary};"
             f"border:1px solid {t.border};border-radius:6px;"
             f"gridline-color:{t.border};font-size:11px;}}"
-            f"QTableWidget::item:selected{{background:{t.accent_litigation};"
-            f"color:{t.accent_text};}}"
+            f"QTableWidget::item:selected{{background:{t.accent_light};"
+            f"color:{t.text_primary};}}"
             f"QHeaderView::section{{background:{t.bg_table_alt};"
             f"color:{t.text_muted};border:none;"
             f"border-bottom:1px solid {t.border};padding:4px 6px;"
@@ -537,8 +621,8 @@ class DraftingPage(QWidget):
             f"background:{t.bg_panel};}}"
             f"QTabBar::tab{{background:transparent;color:{t.text_muted};"
             f"padding:5px 12px;font-size:11px;font-weight:bold;border:none;}}"
-            f"QTabBar::tab:selected{{color:{t.accent_text};"
-            f"border-bottom:2px solid {t.accent_text};}}"
+            f"QTabBar::tab:selected{{color:{t.text_primary};"
+            f"border-bottom:2px solid {t.accent_litigation};}}"
         )
 
     @staticmethod
@@ -546,8 +630,8 @@ class DraftingPage(QWidget):
         return (
             f"QListWidget{{background:{t.bg_panel};color:{t.text_primary};"
             f"border:1px solid {t.border};border-radius:6px;font-size:11px;}}"
-            f"QListWidget::item:selected{{background:{t.accent_litigation};"
-            f"color:{t.accent_text};}}"
+            f"QListWidget::item:selected{{background:{t.accent_light};"
+            f"color:{t.text_primary};}}"
         )
 
     # -- cases -----------------------------------------------------------
@@ -2421,9 +2505,6 @@ class DraftingPage(QWidget):
                     else Qt.CheckState.Unchecked)
                 use_item.setToolTip("Include this document in the draft's source set")
                 self._docs_table.setItem(row, _COL_USE, use_item)
-            self._docs_table.resizeColumnsToContents()
-            self._docs_table.setColumnWidth(_COL_DOC, max(
-                self._docs_table.columnWidth(_COL_DOC), 150))
             if self._documents:
                 self._docs_table.selectRow(0)
             self._docs_empty.setVisible(not self._documents)
@@ -2925,6 +3006,14 @@ class DraftingPage(QWidget):
             for snap in snaps:
                 label = snap.get("label") or snap.get("reason") or "Snapshot"
                 ts = snap.get("created_at") or ""
+                try:
+                    raw = str(ts).replace("Z", "+00:00")
+                    parsed = datetime.fromisoformat(raw)
+                    if parsed.tzinfo is not None:
+                        parsed = parsed.astimezone()
+                    ts = parsed.strftime("%d-%b-%Y %H:%M")
+                except Exception:
+                    pass
                 item = QListWidgetItem(f"{ts} — {label}")
                 item.setData(Qt.ItemDataRole.UserRole, snap.get("id"))
                 item.setToolTip(
@@ -3261,18 +3350,19 @@ class DraftingPage(QWidget):
         self._sections_list.setStyleSheet(self._list_qss(t))
         self._editor.repaint_theme(t)
         self._viewer.repaint_theme(t)
-        self._case_info.setStyleSheet(
-            f"color:{t.text_muted}; font-size:11px;")
-        self._docs_empty.setStyleSheet(
-            f"color:{t.text_muted}; font-size:10px;")
-        self._doc_warnings.setStyleSheet(
-            f"color:{t.warning}; font-size:10px;")
-        self._storage_note.setStyleSheet(
-            f"color:{t.text_muted}; font-size:10px;")
-        self._template_info.setStyleSheet(
-            f"color:{t.text_muted}; font-size:10px;")
-        self._checklist_label.setStyleSheet(
-            f"color:{t.text_muted}; font-size:10px; font-weight:bold;")
+        # Restyle every themed label and _btn-style button from tokens.
+        for label, size, bold, tone in self._themed_labels:
+            label.setStyleSheet(
+                f"color:{self._tone_color(t, tone)}; font-size:{size}px;"
+                + (" font-weight:bold;" if bold else ""))
+        for button in self.findChildren(QPushButton):
+            style = getattr(button, "_btn_style", None)
+            if style:
+                _apply_btn_style(button, style, t)
+        self._apply_button_icons(t)
+        self._update_validation_ui()
+        state = self._save_state.property("state") or "neutral"
+        self._set_save_state(self._save_state.text(), str(state))
 
     def close_store(self):
         try:

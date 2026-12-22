@@ -32,6 +32,7 @@ from ui.drafting.template_ui import (
     _balanced_qss,
 )
 from ui.helpers import _btn, _lbl
+from ui.drafting.icons import themed_icon
 
 
 class PrecedentLibraryDialog(QDialog):
@@ -122,17 +123,17 @@ class PrecedentLibraryDialog(QDialog):
         outer.addWidget(splitter, 1)
 
         bottom = QHBoxLayout()
-        imp = _btn("Import…", "outline", height=28)
+        imp = _btn("Import…", "outline", height=28, icon=themed_icon("import"))
         imp.clicked.connect(self._import_clicked)
         bottom.addWidget(imp)
-        exp = _btn("Export…", "outline", height=28)
+        exp = _btn("Export…", "outline", height=28, icon=themed_icon("export"))
         exp.clicked.connect(self._export_clicked)
         bottom.addWidget(exp)
         bottom.addStretch(1)
-        apply_btn = _btn("Apply to Draft", "primary", height=30)
+        apply_btn = _btn("Apply to Draft", "primary", height=30, icon=themed_icon("check", "primary"))
         apply_btn.clicked.connect(self.accept)
         bottom.addWidget(apply_btn)
-        cancel_btn = _btn("Close", "secondary", height=30)
+        cancel_btn = _btn("Close", "secondary", height=30, icon=themed_icon("close", "secondary"))
         cancel_btn.clicked.connect(self.reject)
         bottom.addWidget(cancel_btn)
         outer.addLayout(bottom)

@@ -26,19 +26,9 @@ def _icon_path(name: str) -> str:
     return p if os.path.isfile(p) else ""
 
 
-def _btn(text, style="secondary", height=36, min_width=None, icon: str = ""):
-    b = QPushButton(text)
-    b.setMinimumHeight(height)
-    if min_width:
-        b.setMinimumWidth(min_width)
-    if icon:
-        p = _icon_path(icon)
-        if p:
-            px = QPixmap(p).scaled(20, 20, Qt.AspectRatioMode.KeepAspectRatio,
-                                   Qt.TransformationMode.SmoothTransformation)
-            b.setIcon(QIcon(px))
-            b.setIconSize(QSize(20, 20))
-    t = _t()
+def _apply_btn_style(b, style="secondary", t=None):
+    """Apply a button colour style from the active theme tokens."""
+    t = t or _t()
     # F-17: every button colour pair is WCAG AA (>=4.5:1) with its label.
     COLORS = {
         "primary":   ("#2563EB",      "#1D4ED8",      "#FFFFFF"),
@@ -57,8 +47,30 @@ def _btn(text, style="secondary", height=36, min_width=None, icon: str = ""):
         f"border-radius:6px; padding:6px 14px; font-weight:bold; font-size:12px; }}"
         f"QPushButton:hover {{ background:{hov}; }}"
         f"QPushButton:focus {{ border:2px solid {t.border_focus}; }}"
-        f"QPushButton:disabled {{ background:{t.border}; color:{t.text_muted}; }}"
+        f"QPushButton:disabled {{ background:{t.bg_table_alt}; "
+        f"color:{t.text_muted}; border:1px solid {t.border}; }}"
     )
+    b._btn_style = style
+    return b
+
+
+def _btn(text, style="secondary", height=36, min_width=None, icon=""):
+    b = QPushButton(text)
+    b.setMinimumHeight(height)
+    if min_width:
+        b.setMinimumWidth(min_width)
+    if icon:
+        if isinstance(icon, QIcon):
+            b.setIcon(icon)
+            b.setIconSize(QSize(18, 18))
+        else:
+            p = _icon_path(str(icon))
+            if p:
+                px = QPixmap(p).scaled(20, 20, Qt.AspectRatioMode.KeepAspectRatio,
+                                       Qt.TransformationMode.SmoothTransformation)
+                b.setIcon(QIcon(px))
+                b.setIconSize(QSize(20, 20))
+    _apply_btn_style(b, style)
     return b
 
 

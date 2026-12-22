@@ -271,6 +271,14 @@ def test_shortcuts_accessibility_and_large_document_generation(qapp, tmp_path):
         assert drafting._docs_table.accessibleName()
         assert drafting._review_btn.accessibleName()
         assert drafting._bundle_btn.accessibleName()
+        for btn in (drafting._new_btn, drafting._template_btn,
+                    drafting._export_btn, drafting._bundle_btn,
+                    drafting._ai_actions_btn, drafting._add_docs_btn,
+                    drafting._refresh_docs_btn, drafting._review_btn,
+                    drafting._compare_btn, drafting._snapshot_now_btn):
+            assert not btn.icon().isNull(), btn.text()
+        assert drafting._docs_table.horizontalHeaderItem(3).text() == "Pages"
+        assert drafting._docs_table.columnWidth(6) > 0
         # Large document performance baseline.
         blocks = [Block.paragraph(f"Large paragraph {i} " + "lorem ipsum " * 20)
                   for i in range(300)]
@@ -286,5 +294,54 @@ def test_shortcuts_accessibility_and_large_document_generation(qapp, tmp_path):
         assert len(restored.sections[0].blocks) == 300
         assert diff["summary"]["identical"] is True
         assert elapsed < 5.0
+    finally:
+        drafting.close_store()
+
+
+def test_drafting_icons_and_theme_safe_selection_styles(qapp, tmp_path):
+    from themes import get_theme, contrast_ratio
+    from ui.drafting.icons import draft_icon
+    from ui.helpers import _apply_btn_style, _btn
+    _page, drafting, _vault, _draft = _setup_draft(tmp_path)
+    try:
+        for name in ("new", "duplicate", "delete", "export", "template",
+                     "case_details", "standards", "registries", "cover",
+                     "precedent", "ai", "bundle", "review", "compare",
+                     "add_files", "refresh", "up", "down", "add", "remove",
+                     "snapshot", "restore", "save", "edit", "check", "close",
+                     "import", "search", "rich", "markdown"):
+            assert not draft_icon(name, "#FFFFFF", 40).isNull(), name
+        # Section buttons keep readable text labels alongside icons.
+        assert drafting._section_up_btn.text() == "Up"
+        assert drafting._section_down_btn.text() == "Down"
+        assert drafting._section_add_btn.text() == "Add"
+        assert drafting._section_remove_btn.text() == "Remove"
+        for button in (drafting._section_up_btn,
+                       drafting._section_down_btn,
+                       drafting._section_add_btn,
+                       drafting._section_remove_btn):
+            assert not button.icon().isNull()
+        # Selected rows/tabs use high-contrast theme tokens in both themes.
+        for name in ("light", "dark"):
+            t = get_theme(name)
+            table_qss = drafting._table_qss(t)
+            assert f"background:{t.accent_light}" in table_qss
+            assert f"color:{t.text_primary}" in table_qss
+            list_qss = drafting._list_qss(t)
+            assert f"background:{t.accent_light}" in list_qss
+            tabs_qss = drafting._tabs_qss(t)
+            assert f"QTabBar::tab:selected{{color:{t.text_primary}" in tabs_qss
+            assert contrast_ratio(t.text_primary, t.accent_light) >= 4.5
+        t = get_theme("light")
+        disabled_btn = _btn("Disabled", "outline")
+        _apply_btn_style(disabled_btn, "outline", t)
+        assert f"background:{t.bg_table_alt}" in disabled_btn.styleSheet()
+        assert f"color:{t.text_muted}" in disabled_btn.styleSheet()
+        assert contrast_ratio(t.text_muted, t.bg_table_alt) >= 4.5
+        # Snapshot list shows a readable date rather than raw ISO text.
+        assert drafting.take_snapshot("Baseline")
+        drafting._refresh_snapshots()
+        text = drafting._history_list.item(0).text()
+        assert "Baseline" in text and "T" not in text
     finally:
         drafting.close_store()

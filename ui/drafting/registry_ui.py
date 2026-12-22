@@ -22,6 +22,7 @@ from core.drafting.document import DraftDocument
 from core.drafting import numbering
 from ui._theme import _t
 from ui.helpers import _btn, _lbl
+from ui.drafting.icons import themed_icon
 from ui.drafting.template_ui import _apply_dialog_theme
 
 
@@ -63,14 +64,14 @@ class RegistryIndexDialog(QDialog):
         outer.addWidget(self._status_lbl)
 
         btns = QHBoxLayout()
-        ref_btn = _btn("Insert Reference…", "outline", height=28)
+        ref_btn = _btn("Insert Reference…", "outline", height=28, icon=themed_icon("add"))
         ref_btn.clicked.connect(self._insert_reference_clicked)
         btns.addWidget(ref_btn)
         btns.addStretch(1)
-        apply_btn = _btn("Apply", "primary", height=30)
+        apply_btn = _btn("Apply", "primary", height=30, icon=themed_icon("check", "primary"))
         apply_btn.clicked.connect(self.accept)
         btns.addWidget(apply_btn)
-        cancel_btn = _btn("Cancel", "secondary", height=30)
+        cancel_btn = _btn("Cancel", "secondary", height=30, icon=themed_icon("close", "secondary"))
         cancel_btn.clicked.connect(self.reject)
         btns.addWidget(cancel_btn)
         outer.addLayout(btns)

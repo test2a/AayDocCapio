@@ -25,6 +25,7 @@ from core.drafting.cover import (
 from core.drafting.document import DraftDocument
 from ui._theme import _t
 from ui.helpers import _btn, _lbl
+from ui.drafting.icons import themed_icon
 from ui.drafting.template_ui import _apply_dialog_theme
 
 
@@ -95,10 +96,10 @@ class CoverPageDialog(QDialog):
 
         btns = QHBoxLayout()
         btns.addStretch(1)
-        ok_btn = _btn("Apply Cover Page", "primary", height=30)
+        ok_btn = _btn("Apply Cover Page", "primary", height=30, icon=themed_icon("cover", "primary"))
         ok_btn.clicked.connect(self.accept)
         btns.addWidget(ok_btn)
-        cancel_btn = _btn("Cancel", "secondary", height=30)
+        cancel_btn = _btn("Cancel", "secondary", height=30, icon=themed_icon("close", "secondary"))
         cancel_btn.clicked.connect(self.reject)
         btns.addWidget(cancel_btn)
         outer.addLayout(btns)

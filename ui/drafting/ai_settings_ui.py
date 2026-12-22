@@ -28,6 +28,7 @@ from core.drafting.ai.providers import PROVIDER_KINDS, ProviderProfile
 from ui._theme import _t
 from ui.drafting.template_ui import _apply_dialog_theme
 from ui.helpers import _btn, _lbl
+from ui.drafting.icons import themed_icon
 
 
 class ProviderSettingsDialog(QDialog):
@@ -164,14 +165,14 @@ class ProviderSettingsDialog(QDialog):
         rv.addWidget(self._status_lbl)
 
         btns = QHBoxLayout()
-        save_btn = _btn("Save Profile", "primary", height=30)
+        save_btn = _btn("Save Profile", "primary", height=30, icon=themed_icon("save", "primary"))
         save_btn.clicked.connect(self.save_current_profile)
         btns.addWidget(save_btn)
-        test_btn = _btn("Test Connection", "outline", height=30)
+        test_btn = _btn("Test Connection", "outline", height=30, icon=themed_icon("refresh"))
         test_btn.clicked.connect(lambda: self.test_selected())
         btns.addWidget(test_btn)
         btns.addStretch(1)
-        close_btn = _btn("Close", "secondary", height=30)
+        close_btn = _btn("Close", "secondary", height=30, icon=themed_icon("close", "secondary"))
         close_btn.clicked.connect(self.accept)
         btns.addWidget(close_btn)
         rv.addLayout(btns)

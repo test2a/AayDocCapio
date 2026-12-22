@@ -41,6 +41,7 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QPlainTextEdit,
     QPushButton,
+    QSizePolicy,
     QStackedWidget,
     QTextEdit,
     QVBoxLayout,
@@ -69,6 +70,35 @@ from ui.drafting.richtext_io import (
     section_skeletons,
 )
 from ui.helpers import _btn, _lbl
+
+
+class _ElidedLabel(QLabel):
+    """Single-line label that elides long text with an ellipsis and tooltip."""
+
+    def __init__(self, text: str = "", parent=None):
+        super().__init__(parent)
+        self._full_text = str(text or "")
+        super().setText(self._full_text)
+        self.setToolTip(self._full_text)
+
+    def setFullText(self, text: str):
+        self._full_text = str(text or "")
+        self.setToolTip(self._full_text)
+        self._apply_elide()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._apply_elide()
+
+    def _apply_elide(self):
+        width = max(20, self.width())
+        try:
+            elided = self.fontMetrics().elidedText(
+                self._full_text, Qt.TextElideMode.ElideRight, width)
+        except Exception:
+            elided = self._full_text
+        if super().text() != elided:
+            super().setText(elided)
 
 
 class DraftEditor(QWidget):
@@ -181,7 +211,10 @@ class DraftEditor(QWidget):
 
         bar = QHBoxLayout()
         bar.setSpacing(6)
-        self._title_lbl = _lbl("Draft", 12, bold=True)
+        self._title_lbl = _ElidedLabel("Draft")
+        self._title_lbl.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self._title_lbl.setMinimumWidth(0)
         bar.addWidget(self._title_lbl, 1)
         self._rich_btn = _btn("Rich text", "outline", height=28, min_width=74)
         self._rich_btn.setCheckable(True)
@@ -425,7 +458,7 @@ class DraftEditor(QWidget):
                 self._base_sections[0]["id"]
                 if self._base_sections else None
             )
-            self._title_lbl.setText(self._title)
+            self._title_lbl.setFullText(self._title)
             populate_rich_document(
                 self._rich.document(), doc, theme=self._theme
             )
@@ -532,7 +565,7 @@ class DraftEditor(QWidget):
 
     def set_title(self, title: str):
         self._title = title or "Untitled"
-        self._title_lbl.setText(self._title)
+        self._title_lbl.setFullText(self._title)
 
     def _render_model(self, doc: DraftDocument) -> None:
         populate_rich_document(
