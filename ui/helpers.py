@@ -48,7 +48,7 @@ def _apply_btn_style(b, style="secondary", t=None):
         f"QPushButton:hover {{ background:{hov}; }}"
         f"QPushButton:focus {{ border:2px solid {t.border_focus}; }}"
         f"QPushButton:disabled {{ background:{t.bg_table_alt}; "
-        f"color:{t.text_muted}; border:1px solid {t.border}; }}"
+        f"color:{t.text_disabled}; border:1px solid {t.border}; }}"
     )
     b._btn_style = style
     return b

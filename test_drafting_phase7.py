@@ -336,8 +336,10 @@ def test_drafting_icons_and_theme_safe_selection_styles(qapp, tmp_path):
         disabled_btn = _btn("Disabled", "outline")
         _apply_btn_style(disabled_btn, "outline", t)
         assert f"background:{t.bg_table_alt}" in disabled_btn.styleSheet()
-        assert f"color:{t.text_muted}" in disabled_btn.styleSheet()
-        assert contrast_ratio(t.text_muted, t.bg_table_alt) >= 4.5
+        assert f"color:{t.text_disabled}" in disabled_btn.styleSheet()
+        for name in ("light", "dark"):
+            tn = get_theme(name)
+            assert contrast_ratio(tn.text_disabled, tn.bg_table_alt) >= 4.5
         # Snapshot list shows a readable date rather than raw ISO text.
         assert drafting.take_snapshot("Baseline")
         drafting._refresh_snapshots()
@@ -345,3 +347,47 @@ def test_drafting_icons_and_theme_safe_selection_styles(qapp, tmp_path):
         assert "Baseline" in text and "T" not in text
     finally:
         drafting.close_store()
+
+
+def test_empty_state_explains_disabled_controls_and_refreshes_cases(qapp, tmp_path):
+    from vault import VaultManager
+    from ui.litigation.page import LitigationPage
+    vault = VaultManager(vault_path=str(tmp_path / "tax_vault.json"))
+    clients = []
+    page = LitigationPage(vault, lambda: list(clients))
+    drafting = page._drafting
+    page._switch(6)
+    drafting.on_shown()
+    # With no cases, controls are disabled but the page says why and offers
+    # a Refresh cases action instead of looking silently broken.
+    assert not drafting._new_btn.isEnabled()
+    assert not drafting._refresh_cases_btn.isHidden()
+    assert "No case loaded" in drafting._empty_title.text()
+    assert "case" in drafting._new_btn.toolTip().lower()
+    assert "refresh cases" in drafting._case_details_btn.toolTip().lower()
+    # Simulate adding a client + downloaded e-Proceedings, then click Refresh
+    # cases in the banner: the LitigationPage rescans and enables drafting.
+    root = _make_it_tree(tmp_path)
+    vault.update_setting("download_root_dir", root)
+    clients.append(dict(CLIENTS[0]))
+    drafting._refresh_cases_btn.click()
+    qapp.processEvents()
+    assert drafting.current_case() is not None
+    assert drafting._case_combo.count() == 1
+    assert drafting._new_btn.isEnabled()
+    assert drafting._template_btn.isEnabled()
+    # A case is loaded but no draft is open yet: controls still disabled by
+    # design, with clear guidance and the Refresh button tucked away.
+    assert not drafting._empty_state.isHidden()
+    assert "No draft open yet" in drafting._empty_title.text()
+    assert drafting._refresh_cases_btn.isHidden()
+    assert not drafting._case_details_btn.isEnabled()
+    assert "Create or open a draft" in drafting._case_details_btn.toolTip()
+    # Creating a draft enables the draft-only actions and restores tooltips.
+    drafting._new_btn.click()
+    qapp.processEvents()
+    assert drafting.current_draft_id() is not None
+    assert drafting._case_details_btn.isEnabled()
+    assert drafting._empty_state.isHidden()
+    assert "Create or open a draft" not in drafting._case_details_btn.toolTip()
+    drafting.close_store()

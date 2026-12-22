@@ -212,12 +212,7 @@ def _draw(name: str, p: QPainter, color: str):
         p.drawEllipse(QRectF(10, 10, 20, 20))
 
 
-def draft_icon(name: str, color: str = "#000000", size: int = 40) -> QIcon:
-    """Return (cached) QIcon for ``name`` drawn in ``color``."""
-    key = (str(name), str(color), int(size))
-    cached = _CACHE.get(key)
-    if cached is not None:
-        return cached
+def _render_pixmap(name: str, color: str, size: int) -> QPixmap:
     pm = QPixmap(size, size)
     pm.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pm)
@@ -228,7 +223,25 @@ def draft_icon(name: str, color: str = "#000000", size: int = 40) -> QIcon:
         _draw(str(name), painter, str(color))
     finally:
         painter.end()
-    icon = QIcon(pm)
+    return pm
+
+
+def draft_icon(name: str, color: str = "#000000", size: int = 40,
+               disabled_color: str | None = None) -> QIcon:
+    """Return (cached) QIcon for ``name`` drawn in ``color``.
+
+    When ``disabled_color`` is given, a muted pixmap is registered for the
+    icon's Disabled state so disabled buttons look unmistakably inactive.
+    """
+    key = (str(name), str(color), int(size), str(disabled_color or ""))
+    cached = _CACHE.get(key)
+    if cached is not None:
+        return cached
+    icon = QIcon(_render_pixmap(str(name), str(color), int(size)))
+    if disabled_color:
+        icon.addPixmap(
+            _render_pixmap(str(name), str(disabled_color), int(size)),
+            QIcon.Mode.Disabled)
     _CACHE[key] = icon
     return icon
 
@@ -239,4 +252,4 @@ def themed_icon(name: str, style: str = "outline") -> QIcon:
     color = (t.accent_text if style in
              ("primary", "secondary", "success", "danger", "edit", "delete")
              else t.text_primary)
-    return draft_icon(name, color, 40)
+    return draft_icon(name, color, 40, t.text_disabled)

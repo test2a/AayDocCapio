@@ -122,6 +122,8 @@ def _human_size(size) -> str:
 class DraftingPage(QWidget):
     """Phase 1 drafting workspace shell."""
 
+    refreshRequested = pyqtSignal()
+
     def __init__(self, vault, assessees_provider=None, parent=None,
                  store_path: str | None = None):
         super().__init__(parent)
@@ -157,6 +159,7 @@ class DraftingPage(QWidget):
         self._shortcuts = []
         self._themed_labels = []
         self._icon_bindings = []
+        self._saved_tooltips = {}
         self._build()
         self._autosave_timer = QTimer(self)
         self._autosave_timer.setSingleShot(True)
@@ -323,6 +326,36 @@ class DraftingPage(QWidget):
         tools.addWidget(self._compare_btn)
         tools.addStretch(1)
         outer.addLayout(tools)
+
+        self._empty_state = QFrame()
+        self._empty_state.setObjectName("draftingEmptyState")
+        self._empty_state.setStyleSheet(self._empty_state_qss(t))
+        el = QHBoxLayout(self._empty_state)
+        el.setContentsMargins(12, 10, 12, 10)
+        el.setSpacing(12)
+        ev = QVBoxLayout()
+        ev.setSpacing(2)
+        self._empty_title = self._label(
+            "No case loaded — drafting is disabled", 12, True, "warning")
+        self._empty_body = self._label(
+            "Drafting works on cases from the Litigation hub. Add a client "
+            "and download their e-Proceedings (or add a tribunal case), then "
+            "press Refresh cases. Each draft is linked to a case so client "
+            "details, merge fields and source documents are applied "
+            "automatically.", 10, False, "primary")
+        self._empty_body.setWordWrap(True)
+        ev.addWidget(self._empty_title)
+        ev.addWidget(self._empty_body)
+        el.addLayout(ev, 1)
+        self._refresh_cases_btn = _btn(
+            "Refresh cases", "primary", height=30, min_width=128)
+        self._refresh_cases_btn.setToolTip(
+            "Rescan the Litigation hub for cases")
+        self._refresh_cases_btn.clicked.connect(self.refreshRequested.emit)
+        el.addWidget(self._refresh_cases_btn, 0,
+                     Qt.AlignmentFlag.AlignVCenter)
+        self._empty_state.setVisible(False)
+        outer.addWidget(self._empty_state)
 
         self._case_info = self._label(
             "Choose a matter or case to start drafting.", 11, False, "muted")
@@ -552,6 +585,7 @@ class DraftingPage(QWidget):
             (self._section_remove_btn, "remove", "outline"),
             (self._snapshot_now_btn, "snapshot", "secondary"),
             (self._restore_btn, "restore", "outline"),
+            (self._refresh_cases_btn, "refresh", "primary"),
         ]
         extra = [
             (getattr(getattr(self, "_editor", None), "_save_btn", None),
@@ -576,7 +610,7 @@ class DraftingPage(QWidget):
             color = (t.accent_text if style in
                      ("primary", "secondary", "success", "danger",
                       "edit", "delete") else t.text_primary)
-            button.setIcon(draft_icon(name, color, 40))
+            button.setIcon(draft_icon(name, color, 40, t.text_disabled))
             button.setIconSize(QSize(18, 18))
 
     @staticmethod
@@ -598,6 +632,18 @@ class DraftingPage(QWidget):
             f"font-size:12px;}}"
             f"QLineEdit:focus{{border-color:{t.border_focus};}}"
             f"QLineEdit:disabled{{background:{t.bg_table};color:{t.text_muted};}}"
+        )
+
+    @staticmethod
+    def _empty_state_qss(t, kind: str = "warning"):
+        if kind == "info":
+            return (
+                f"QFrame#draftingEmptyState{{background:{t.info_bg};"
+                f"border:1px solid {t.info};border-radius:8px;}}"
+            )
+        return (
+            f"QFrame#draftingEmptyState{{background:{t.warning_bg};"
+            f"border:1px solid {t.warning};border-radius:8px;}}"
         )
 
     @staticmethod
@@ -1963,6 +2009,7 @@ class DraftingPage(QWidget):
             self._review_btn: "Open review dialog",
             self._compare_btn: "Compare draft with snapshot",
             self._bundle_btn: "Build case bundle",
+            self._refresh_cases_btn: "Refresh cases in Litigation hub",
         }
         for widget, name in names.items():
             try:
@@ -3334,8 +3381,70 @@ class DraftingPage(QWidget):
         self._compare_btn.setEnabled(has_draft)
         self._section_add_btn.setEnabled(has_draft or has_case)
         self._update_section_buttons()
+        self._update_empty_state()
+        self._update_disabled_tooltips(has_case, has_draft)
         if hasattr(self, "_assistant"):
             self._assistant.refresh_context()
+
+    def _action_buttons(self):
+        return [
+            self._new_btn, self._duplicate_draft_btn, self._delete_draft_btn,
+            self._export_btn, self._template_btn, self._case_details_btn,
+            self._standards_btn, self._registry_btn, self._cover_btn,
+            self._precedent_btn, self._ai_actions_btn, self._bundle_btn,
+            self._review_btn, self._compare_btn, self._add_docs_btn,
+            self._refresh_docs_btn, self._snapshot_now_btn, self._restore_btn,
+            self._refresh_cases_btn,
+        ]
+
+    def _update_empty_state(self, t=None):
+        if not hasattr(self, "_empty_state"):
+            return
+        t = t or _t()
+        has_case = self._selected_case is not None
+        has_draft = has_case and self._draft_id is not None
+        if has_draft:
+            self._empty_state.setVisible(False)
+            return
+        if not has_case:
+            kind = "warning"
+            self._empty_title.setText(
+                "No case loaded — drafting is disabled")
+            self._empty_title.setStyleSheet(
+                f"color:{t.warning}; font-size:12px; font-weight:bold;")
+            self._empty_body.setText(
+                "Drafting works on cases from the Litigation hub. Add a "
+                "client and download their e-Proceedings (or add a tribunal "
+                "case), then press Refresh cases. Each draft is linked to a "
+                "case so client details, merge fields and source documents "
+                "are applied automatically.")
+            self._refresh_cases_btn.setVisible(True)
+        else:
+            kind = "info"
+            self._empty_title.setText("No draft open yet")
+            self._empty_title.setStyleSheet(
+                f"color:{t.info}; font-size:12px; font-weight:bold;")
+            self._empty_body.setText(
+                "Click New Draft for a blank draft, or Template… to start "
+                "from a forum template. Draft-only actions stay disabled "
+                "until a draft is open.")
+            self._refresh_cases_btn.setVisible(False)
+        self._empty_kind = kind
+        self._empty_state.setStyleSheet(self._empty_state_qss(t, kind))
+        self._empty_state.setVisible(True)
+
+    def _update_disabled_tooltips(self, has_case: bool, has_draft: bool):
+        hint = ("No case loaded. Add a client and download e-Proceedings (or "
+                "add a tribunal case), then press Refresh cases."
+                if not has_case else
+                "Create or open a draft to enable this action.")
+        for widget in self._action_buttons():
+            if not widget.isEnabled() and (not has_case or not has_draft):
+                if widget not in self._saved_tooltips:
+                    self._saved_tooltips[widget] = widget.toolTip()
+                widget.setToolTip(hint)
+            elif widget in self._saved_tooltips:
+                widget.setToolTip(self._saved_tooltips.pop(widget))
 
     def repaint_theme(self, t=None):
         t = t or _t()
@@ -3360,6 +3469,7 @@ class DraftingPage(QWidget):
             if style:
                 _apply_btn_style(button, style, t)
         self._apply_button_icons(t)
+        self._update_empty_state(t)
         self._update_validation_ui()
         state = self._save_state.property("state") or "neutral"
         self._set_save_state(self._save_state.text(), str(state))

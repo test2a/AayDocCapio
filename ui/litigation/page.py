@@ -386,6 +386,7 @@ class LitigationPage(QWidget):
         self._cestat = CESTATCasesView(self._store, handlers)
         self._drafting = DraftingPage(
             self._vault, self._assessees_provider, self)
+        self._drafting.refreshRequested.connect(self.refresh)
 
         self._stack.addWidget(self._dashboard)
         self._stack.addWidget(self._calendar)
