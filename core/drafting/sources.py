@@ -345,6 +345,65 @@ def _collect_gst(case_uid: str, module: str, native_id: str, root: str,
                 )
                 document["id"] = _stable_document_id(case_uid, identity)
                 documents.append(document)
+    # Pick up any extra attachments saved beside the model's files inside a
+    # notice/reply/order subfolder (never the shared GST-Proceedings root, so
+    # other notices stay out).
+    base_dirs = set()
+    for current_case in related_cases:
+        root_path = getattr(current_case, "root", "") or root
+        try:
+            base_dirs.add(os.path.abspath(root_path))
+        except (TypeError, ValueError):
+            pass
+    extra_dirs = []
+    for doc in documents:
+        path = doc.get("path") or ""
+        parent = os.path.dirname(path) if path else ""
+        if not parent:
+            continue
+        abs_parent = os.path.abspath(parent)
+        if abs_parent in base_dirs or abs_parent in extra_dirs:
+            continue
+        if os.path.isdir(abs_parent):
+            extra_dirs.append(abs_parent)
+    for folder in extra_dirs:
+        for dirpath, dirnames, filenames in os.walk(folder):
+            dirnames[:] = sorted(d for d in dirnames
+                                 if not d.startswith((".", "_")))
+            for name in sorted(filenames):
+                if name.startswith((".", "_")):
+                    continue
+                abs_path = os.path.abspath(os.path.join(dirpath, name))
+                if abs_path in seen_files:
+                    continue
+                seen_files.add(abs_path)
+                low = name.lower()
+                if "reply" in low or "response" in low:
+                    kind = "reply"
+                elif "order" in low:
+                    kind = "order"
+                elif "notice" in low:
+                    kind = "notice"
+                else:
+                    kind = classify_file(abs_path)
+                relative = _relative_path(abs_path, root)
+                identity = f"attachment|{relative}"
+                document = _make_document(
+                    case_uid=case_uid,
+                    module=module,
+                    native_id=native_id,
+                    doc_id="",
+                    kind=kind,
+                    title=os.path.splitext(name)[0],
+                    section=section,
+                    issued=issued,
+                    path=abs_path,
+                    relative_path=relative,
+                    source="gst-attachment",
+                    include_pages=include_pages,
+                )
+                document["id"] = _stable_document_id(case_uid, identity)
+                documents.append(document)
     return documents
 
 

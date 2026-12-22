@@ -414,9 +414,9 @@ class DraftingPage(QWidget):
         header.setStretchLastSection(False)
         header.setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
         header.setSectionResizeMode(_COL_DOC, QHeaderView.ResizeMode.Stretch)
-        for col, width in ((_COL_TYPE, 46), (_COL_DATE, 80),
-                           (_COL_PAGES, 48), (_COL_SIZE, 48),
-                           (_COL_STATUS, 58), (_COL_USE, 32)):
+        for col, width in ((_COL_TYPE, 54), (_COL_DATE, 76),
+                           (_COL_PAGES, 46), (_COL_SIZE, 46),
+                           (_COL_STATUS, 56), (_COL_USE, 34)):
             self._docs_table.setColumnWidth(col, width)
         self._docs_table.setHorizontalScrollBarPolicy(
             Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -432,8 +432,9 @@ class DraftingPage(QWidget):
         self._doc_warnings.setVisible(False)
         lv.addWidget(self._doc_warnings)
         self._docs_empty = self._label(
-            "Documents from the case folder, or files you add, appear here.",
-            10, False, "muted")
+            "Documents from the case folder, related returns, reports and "
+            "statements for this financial year, or files you add, appear "
+            "here.", 10, False, "muted")
         self._docs_empty.setWordWrap(True)
         lv.addWidget(self._docs_empty)
         self._left_tabs.addTab(docs_panel, "Documents")
@@ -2390,9 +2391,18 @@ class DraftingPage(QWidget):
                 try:
                     from core.drafting.sources import (
                         collect_case_documents, duplicate_groups)
-                    raw_docs = collect_case_documents(
+                    from core.drafting.app_docs import collect_app_documents
+                    raw_docs = list(collect_case_documents(
                         case, self._download_root(), self._assessees(),
-                        extra_paths=self._extra_paths) or []
+                        extra_paths=self._extra_paths) or [])
+                    # Also pull related returns, reports, statements, challans
+                    # and filed forms for the same client/year from the rest
+                    # of the app. Case documents come first and win on path.
+                    try:
+                        raw_docs.extend(collect_app_documents(
+                            case, self._download_root(), self._assessees()) or [])
+                    except Exception:
+                        pass
                     # Deduplicate by path, keeping the first (model) document.
                     seen_paths = set()
                     docs = []

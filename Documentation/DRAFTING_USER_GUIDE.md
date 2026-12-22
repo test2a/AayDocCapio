@@ -11,6 +11,12 @@ this machine unless you explicitly enable cloud AI for a matter.
 1. Open **Litigation** and choose the **Drafting** tab.
 2. Pick a case/matter from the case selector. The persistent header shows client, PAN/ID, module,
    AY/period, status, matter and case ID.
+3. Choose or create a draft for that case:
+   - **New Draft** starts a blank draft.
+   - **New from Template…** opens the template gallery (built-in or custom).
+   - **Drafts** selector switches between multiple drafts for the same case.
+   - **Duplicate** copies the current draft; **Delete** removes it.
+   - **Draft title** can be edited inline; autosave runs shortly after any edit.
 
 ### Starting drafting from another page
 
@@ -25,18 +31,17 @@ The app switches to **Litigation > Drafting**, selects that case, imports its re
 replies, orders and other documents from the case/proceeding folder, ticks them all under **Use**,
 and starts a new draft scoped to that case. Review the imported documents and run **AI Actions…**
 or the Assistant as usual.
-3. Choose or create a draft for that case:
-   - **New Draft** starts a blank draft.
-   - **New from Template…** opens the template gallery (built-in or custom).
-   - **Drafts** selector switches between multiple drafts for the same case.
-   - **Duplicate** copies the current draft; **Delete** removes it.
-   - **Draft title** can be edited inline; autosave runs shortly after any edit.
 
 ## 2. Documents and source picker
 
-The left **Documents** tab lists documents from the case folder plus files you add.
+The left **Documents** tab automatically collects:
 
-- Add files with **Add Files…** or drag and drop files/folders onto the table.
+- **Case documents** — notices, replies/response attachments, orders, computation sheets and any other files in the case/proceeding folder (including related notices/replies/orders in the same GST proceeding chain).
+- **Related app documents for the same client and financial year** — Form 26AS / Form 168, AIS and TIS, ITR forms/receipts/JSON/status, Intimation Orders, Tax Challans, Filed IT Forms, GST returns and ledgers, GST reconciliation reports and saved computations. For an Income Tax case, the relevant GST returns/reports for the corresponding FY are included too; for a GST case, the related FY is taken from the case period/details (or the notice date).
+- **Files you add** — use **Add Files…** or drag and drop files/folders onto the table.
+
+Other clients' folders and unrelated years are never pulled in. Press **Refresh** to rescan after downloading new returns/reports or changing the case.
+
 - Each row shows Type, Date, Document, Pages, Size, Status and **Use**.
 - Tick **Use** to include a document in the draft's source set. The AI assistant and AI actions
   only read documents ticked here. The source set is saved in the draft.
