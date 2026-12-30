@@ -37,13 +37,16 @@ Design notes
 
 from __future__ import annotations
 
+import csv
 import hashlib
+import html as _html
 import io
 import json
 import os
 import re
 import shutil
 import sqlite3
+import textwrap
 from datetime import datetime, timezone
 
 EXTRACTION_SCHEMA_VERSION = 1
@@ -51,6 +54,11 @@ EXTRACTION_SCHEMA_VERSION = 1
 #: A page with fewer non-whitespace characters than this is treated as
 #: having no usable text layer and is sent to OCR (when an engine exists).
 OCR_TEXT_MIN_CHARS = 8
+
+#: Non-PDF document formats handled by the Phase 10 text/spreadsheet extractor.
+TEXT_EXTS = (".txt", ".md", ".csv", ".tsv", ".log", ".json", ".xml",
+             ".html", ".htm")
+SPREADSHEET_EXTS = (".xlsx", ".xlsm")
 
 #: Zoom used for the rendered image handed to an OCR callable.
 OCR_RENDER_ZOOM = 2.0
@@ -368,6 +376,232 @@ def _render_page_png(page, zoom):
     return pixmap.tobytes("png")
 
 
+# ---------------------------------------------------------------------------
+# Non-PDF (text / JSON / CSV / HTML / XLSX) extraction and preview (Phase 10)
+# ---------------------------------------------------------------------------
+
+_TEXT_PAGE_WIDTH = 595.0
+_TEXT_PAGE_HEIGHT = 842.0
+_TEXT_MARGIN = 42.0
+_TEXT_TOP = 56.0
+_TEXT_LINE_HEIGHT = 13.6
+_TEXT_FONT_SIZE = 10.0
+_TEXT_WRAP_CHARS = 94
+_TEXT_MAX_LINES = 53
+_XLSX_MAX_ROWS_PER_SHEET = 4000
+
+
+def document_format(path) -> str:
+    """Return ``pdf``, ``text``, ``spreadsheet`` or ``other`` by extension."""
+    ext = os.path.splitext(os.fspath(path))[1].lower()
+    if ext == ".pdf":
+        return "pdf"
+    if ext in TEXT_EXTS:
+        return "text"
+    if ext in SPREADSHEET_EXTS:
+        return "spreadsheet"
+    if ext in (".xls", ".ods"):
+        return "spreadsheet"
+    return "other"
+
+
+def _html_to_text(text: str) -> str:
+    text = re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", " ", text or "")
+    text = re.sub(r"(?i)<br\s*/?>|</(?:p|div|tr|li|h[1-6])>", "\n", text)
+    text = re.sub(r"(?i)</t[dh]>", " | ", text)
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = _html.unescape(text)
+    lines = []
+    for raw in text.splitlines():
+        clean = re.sub(r"[ \t]+", " ", raw).strip(" |\t ")
+        if clean:
+            lines.append(clean)
+    return "\n".join(lines)
+
+
+def _text_document_lines(path: str) -> list[str]:
+    ext = os.path.splitext(path)[1].lower()
+    with open(path, "r", encoding="utf-8", errors="replace") as handle:
+        raw = handle.read()
+    if ext == ".json":
+        try:
+            return json.dumps(json.loads(raw), indent=2,
+                              ensure_ascii=False).splitlines()
+        except ValueError:
+            return raw.splitlines()
+    if ext in (".html", ".htm"):
+        return _html_to_text(raw).splitlines()
+    if ext in (".csv", ".tsv"):
+        delimiter = "\t" if ext == ".tsv" else ","
+        lines = []
+        try:
+            for row in csv.reader(io.StringIO(raw), delimiter=delimiter):
+                cells = [(str(cell or "").strip())[:200] for cell in row]
+                if any(cells):
+                    lines.append(" | ".join(cells))
+        except csv.Error:
+            return raw.splitlines()
+        return lines
+    return raw.splitlines()
+
+
+def _spreadsheet_lines(path: str) -> list[tuple[str, list[str]]]:
+    """Return ``[(sheet_title, lines)]`` for an XLSX/XLSM workbook."""
+    ext = os.path.splitext(path)[1].lower()
+    if ext not in SPREADSHEET_EXTS:
+        raise ValueError(
+            f"Unsupported spreadsheet format {ext}; convert it to .xlsx for preview")
+    try:
+        from openpyxl import load_workbook
+    except ImportError as exc:  # pragma: no cover - depends on optional install
+        raise RuntimeError(
+            "openpyxl is required to preview spreadsheets") from exc
+    workbook = load_workbook(filename=path, read_only=True, data_only=True)
+    out: list[tuple[str, list[str]]] = []
+    try:
+        for sheet in workbook.worksheets:
+            lines: list[str] = []
+            rows = 0
+            for row in sheet.iter_rows(values_only=True):
+                cells = []
+                for value in row or ():
+                    if value is None:
+                        cells.append("")
+                    else:
+                        cells.append(str(value).replace("\n", " ")[:200])
+                if not any(c.strip() for c in cells):
+                    continue
+                lines.append(" | ".join(cells).strip())
+                rows += 1
+                if rows >= _XLSX_MAX_ROWS_PER_SHEET:
+                    lines.append(
+                        f"... (truncated after {_XLSX_MAX_ROWS_PER_SHEET} rows)")
+                    break
+            out.append((str(sheet.title or "Sheet"), lines))
+    finally:
+        try:
+            workbook.close()
+        except Exception:
+            pass
+    return out
+
+
+def _layout_text_pages(lines: list[str], *, page_start: int = 1) -> list[dict]:
+    """Lay out lines on A4-like text pages with deterministic bboxes."""
+    wrapped: list[str] = []
+    for line in lines or []:
+        clean = str(line or "").replace("\t", "    ").rstrip()
+        if not clean.strip():
+            continue
+        parts = textwrap.wrap(
+            clean, width=_TEXT_WRAP_CHARS, break_long_words=True,
+            break_on_hyphens=False, replace_whitespace=False,
+            drop_whitespace=True) or [clean[:200]]
+        wrapped.extend(parts)
+    if not wrapped:
+        wrapped = [""]
+    pages = []
+    chunk_size = _TEXT_MAX_LINES
+    for offset in range(0, len(wrapped), chunk_size):
+        chunk = wrapped[offset:offset + chunk_size]
+        paragraphs = []
+        for idx, text in enumerate(chunk):
+            y = _TEXT_TOP + idx * _TEXT_LINE_HEIGHT
+            x0 = _TEXT_MARGIN
+            x1 = _TEXT_MARGIN + max(12.0, min(
+                _TEXT_PAGE_WIDTH - 2 * _TEXT_MARGIN,
+                len(text) * _TEXT_FONT_SIZE * 0.56))
+            bbox = [round(x0, 2), round(y - _TEXT_FONT_SIZE, 2),
+                    round(x1, 2), round(y + 3.0, 2)]
+            paragraphs.append({
+                "index": idx,
+                "id": f"p{idx}",
+                "text": text,
+                "bbox": bbox,
+                "lines": [{"text": text, "bbox": list(bbox)}],
+            })
+        pages.append({
+            "page_number": page_start + len(pages),
+            "width": _TEXT_PAGE_WIDTH,
+            "height": _TEXT_PAGE_HEIGHT,
+            "source": "embedded" if any(p["text"] for p in paragraphs) else "none",
+            "ocr_confidence": None,
+            "paragraphs": paragraphs if any(p["text"] for p in paragraphs) else [],
+        })
+    return pages
+
+
+def _extract_non_pdf_document(source_path: str, fmt: str) -> dict:
+    digest = file_sha256(source_path)
+    size = os.path.getsize(source_path)
+    if fmt == "text":
+        pages = _layout_text_pages(_text_document_lines(source_path))
+        kind = "text"
+    elif fmt == "spreadsheet":
+        pages = []
+        for title, lines in _spreadsheet_lines(source_path):
+            sheet_pages = _layout_text_pages(
+                [f"Sheet: {title}", *lines],
+                page_start=len(pages) + 1)
+            pages.extend(sheet_pages)
+        if not pages:
+            pages = _layout_text_pages([""])
+        kind = "spreadsheet"
+    else:
+        raise ValueError(
+            f"Unsupported document type for preview: "
+            f"{os.path.splitext(source_path)[1] or 'file'}")
+    return {
+        "schema_version": EXTRACTION_SCHEMA_VERSION,
+        "path": source_path,
+        "filename": os.path.basename(source_path),
+        "sha256": digest,
+        "size": size,
+        "page_count": len(pages),
+        "extracted_at": _utc_now(),
+        "document_format": kind,
+        "pages": pages,
+    }
+
+
+def _render_non_pdf_page(path: str, page_number: int, zoom: float) -> dict:
+    pymupdf = _pymupdf()
+    data = extract_document(path)
+    total = int(data.get("page_count") or 0)
+    if page_number < 1 or page_number > total:
+        raise ValueError(
+            f"page_number {page_number} out of range (1..{total})")
+    info = data["pages"][page_number - 1]
+    width = float(info.get("width") or _TEXT_PAGE_WIDTH)
+    height = float(info.get("height") or _TEXT_PAGE_HEIGHT)
+    document = pymupdf.open()
+    try:
+        page = document.new_page(width=width, height=height)
+        for para in info.get("paragraphs") or []:
+            text = str(para.get("text") or "")
+            if not text:
+                continue
+            bbox = para.get("bbox") or [_TEXT_MARGIN, 70.0,
+                                        width - _TEXT_MARGIN, 84.0]
+            # Baseline sits near the bottom of the line bbox.
+            page.insert_text(
+                (float(bbox[0]), float(bbox[3]) - 2.0), text,
+                fontsize=_TEXT_FONT_SIZE, fontname="helv", color=(0, 0, 0))
+        pixmap = page.get_pixmap(
+            matrix=pymupdf.Matrix(zoom, zoom), alpha=False)
+        png = pixmap.tobytes("png")
+        return {
+            "png": png,
+            "width": pixmap.width,
+            "height": pixmap.height,
+            "page_count": total,
+            "page_number": page_number,
+            "zoom": zoom,
+        }
+    finally:
+        document.close()
+
+
 def extract_document(path, *, ocr_page=None) -> dict:
     """Extract page geometry, paragraphs and line spans from a PDF.
 
@@ -406,6 +640,9 @@ def extract_document(path, *, ocr_page=None) -> dict:
     source_path = os.path.abspath(os.fspath(path))
     if not os.path.isfile(source_path):
         raise FileNotFoundError(source_path)
+    fmt = document_format(source_path)
+    if fmt != "pdf":
+        return _extract_non_pdf_document(source_path, fmt)
 
     pymupdf = _pymupdf()
     ocr_callable = ocr_page
@@ -485,10 +722,16 @@ def extract_document(path, *, ocr_page=None) -> dict:
 
 
 def file_pages(path) -> list[dict]:
-    """Return lightweight ``[{page_number, width, height}]`` for a PDF."""
+    """Return lightweight ``[{page_number, width, height}]`` for a document."""
     source_path = os.path.abspath(os.fspath(path))
     if not os.path.isfile(source_path):
         raise FileNotFoundError(source_path)
+    fmt = document_format(source_path)
+    if fmt != "pdf":
+        data = _extract_non_pdf_document(source_path, fmt)
+        return [{"page_number": p["page_number"],
+                 "width": p["width"], "height": p["height"]}
+                for p in data["pages"]]
     pymupdf = _pymupdf()
     document = pymupdf.open(source_path)
     try:
@@ -533,6 +776,10 @@ def render_page(path, page_number, zoom=1.5) -> dict:
         raise ValueError("zoom must be a positive number") from exc
     if zoom_value <= 0:
         raise ValueError("zoom must be a positive number")
+
+    fmt = document_format(source_path)
+    if fmt != "pdf":
+        return _render_non_pdf_page(source_path, number, zoom_value)
 
     pymupdf = _pymupdf()
     document = pymupdf.open(source_path)

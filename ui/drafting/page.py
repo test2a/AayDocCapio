@@ -274,6 +274,11 @@ class DraftingPage(QWidget):
             "Export an editable Word (.docx) copy of the draft")
         self._export_docx_btn.clicked.connect(self._export_docx_clicked)
         top.addWidget(self._export_docx_btn)
+        self._workspace_btn = _btn("Workspace…", "outline", height=30)
+        self._workspace_btn.setToolTip(
+            "Back up or restore the local drafting workspace database")
+        self._workspace_btn.clicked.connect(self._workspace_clicked)
+        top.addWidget(self._workspace_btn)
         outer.addLayout(top)
 
         tools = QHBoxLayout()
@@ -581,6 +586,7 @@ class DraftingPage(QWidget):
             (self._delete_draft_btn, "delete", "outline"),
             (self._export_btn, "export", "secondary"),
             (self._export_docx_btn, "export", "secondary"),
+            (self._workspace_btn, "save", "outline"),
             (self._template_btn, "template", "secondary"),
             (self._case_details_btn, "case_details", "outline"),
             (self._standards_btn, "standards", "outline"),
@@ -2023,6 +2029,7 @@ class DraftingPage(QWidget):
             self._drafts_combo: "Draft selector",
             self._export_btn: "Export draft PDF",
             self._export_docx_btn: "Export editable Word DOCX",
+            self._workspace_btn: "Back up or restore drafting workspace",
             self._docs_table: "Source documents register",
             self._search_docs_btn: "Search all documents and drafts in this matter",
             self._sections_list: "Draft sections",
@@ -2353,6 +2360,91 @@ class DraftingPage(QWidget):
             except Exception:
                 pass
         return result
+
+    # -- Phase 11: workspace backup / restore ----------------------------
+
+    def _drafting_db_path(self) -> str:
+        return (self._store_path
+                or os.path.join(self._data_dir(), "drafting.db"))
+
+    def workspace_info(self) -> dict:
+        try:
+            self._store()
+        except Exception:
+            pass
+        from core.drafting.workspace_backup import workspace_info
+        return workspace_info(self._drafting_db_path())
+
+    def backup_drafting_workspace(self, output_path: str) -> dict:
+        """Write a portable .adcws.zip backup of the drafting workspace."""
+        self.flush_autosave()
+        store = self._store()
+        if store is None:
+            raise RuntimeError("Drafting storage is unavailable")
+        from core.drafting.workspace_backup import backup_workspace
+        target = self._versioned_path(os.fspath(output_path))
+        result = backup_workspace(
+            self._drafting_db_path(), target,
+            name=os.path.basename(target))
+        try:
+            store.record_action("workspace.backup", detail=os.path.basename(target))
+        except Exception:
+            pass
+        self._set_save_state(
+            f"Workspace backed up · {os.path.basename(target)}", "saved")
+        return result
+
+    def restore_drafting_workspace(self, input_path: str) -> dict:
+        """Restore a workspace archive, replacing the local drafting database."""
+        self.flush_autosave()
+        from core.drafting.workspace_backup import restore_workspace_backup
+        old_draft_id = self._draft_id
+        self.close_store()
+        try:
+            result = restore_workspace_backup(
+                input_path, self._drafting_db_path())
+        finally:
+            self._store_obj = None
+            self._store_error = ""
+            self._ensure_store()
+        store = self._store()
+        try:
+            if store is not None:
+                store.record_action(
+                    "workspace.restore",
+                    detail=os.path.basename(os.fspath(input_path)))
+        except Exception:
+            pass
+        uid = getattr(self._selected_case, "uid", "") or ""
+        available = []
+        if store is not None and uid:
+            try:
+                available = store.list_drafts(case_uid=uid) or []
+            except Exception:
+                available = []
+        target_id = None
+        if old_draft_id and store is not None and store.get_draft(old_draft_id):
+            target_id = old_draft_id
+        elif available:
+            target_id = available[0].get("id")
+        if target_id:
+            self.open_draft(target_id)
+        else:
+            self._draft_id = None
+            self._dirty = False
+            self._refresh_drafts()
+            self._refresh_snapshots()
+            self._sync_controls()
+        self._set_save_state(
+            f"Workspace restored · {os.path.basename(os.fspath(input_path))}",
+            "saved")
+        return result
+
+    def _workspace_clicked(self):
+        from ui.drafting.workspace_ui import WorkspaceBackupDialog
+        dlg = WorkspaceBackupDialog(self, self)
+        dlg.exec()
+        self._sync_controls()
 
     # -- lifecycle from Litigation tab ------------------------------------
 
@@ -3640,12 +3732,12 @@ class DraftingPage(QWidget):
     def _action_buttons(self):
         return [
             self._new_btn, self._duplicate_draft_btn, self._delete_draft_btn,
-            self._export_btn, self._export_docx_btn, self._template_btn,
-            self._case_details_btn,
+            self._export_btn, self._export_docx_btn, self._workspace_btn,
+            self._template_btn, self._case_details_btn,
             self._standards_btn, self._registry_btn, self._cover_btn,
             self._precedent_btn, self._ai_actions_btn, self._bundle_btn,
             self._review_btn, self._compare_btn, self._search_docs_btn,
-            self._add_docs_btn, self._refresh_docs_btn,
+            self._workspace_btn, self._add_docs_btn, self._refresh_docs_btn,
             self._snapshot_now_btn, self._restore_btn,
             self._refresh_cases_btn,
         ]

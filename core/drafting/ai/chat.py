@@ -309,26 +309,11 @@ def load_case_chunks(store, case_uid: str, documents: Iterable[Any],
         fmt = str(doc.get("format") or "").lower()
         extracted = None
         try:
-            if fmt == "text" or path.lower().endswith((".txt", ".md")):
-                with open(path, "r", encoding="utf-8", errors="replace") as handle:
-                    text = handle.read()
-                extracted = {
-                    "page_count": 1,
-                    "pages": [{
-                        "page_number": 1, "width": 0, "height": 0,
-                        "source": "embedded", "paragraphs": [
-                            {"text": line.strip(), "bbox": None, "index": i}
-                            for i, line in enumerate(text.splitlines())
-                            if line.strip()
-                        ],
-                    }],
-                }
+            from core.drafting.index import extract_cached, extract_document
+            if extract_cache is not None:
+                extracted = extract_cached(path, extract_cache)
             else:
-                from core.drafting.index import extract_cached, extract_document
-                if extract_cache is not None:
-                    extracted = extract_cached(path, extract_cache)
-                else:
-                    extracted = extract_document(path)
+                extracted = extract_document(path)
         except Exception:
             extracted = None
         if not extracted:

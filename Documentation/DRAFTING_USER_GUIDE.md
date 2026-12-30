@@ -1,6 +1,6 @@
 # AayDocCapio Drafting Workspace — User & Training Guide
 
-This guide walks through the **Litigation > Drafting** workspace built across F-131 Phases 0–9.
+This guide walks through the **Litigation > Drafting** workspace built across F-131 Phases 0–11.
 Everything in the workspace is local-first: drafts, snapshots, indexes, AI logs and cases stay on
 this machine unless you explicitly enable cloud AI for a matter.
 
@@ -48,7 +48,10 @@ Other clients' folders and unrelated years are never pulled in. Press **Refresh*
 - Yellow warnings highlight **Missing** (file gone), **Changed** (checksum changed since added) and
   **Duplicate** (same content in multiple files).
 - Click a document to preview it in the right **Preview** tab: page navigation, zoom/fit, search
-  with hit count and next/previous hit, text-source status and highlight boxes.
+  with hit count and next/previous hit, text-source status and highlight boxes. PDFs and images
+  preview directly; text, Markdown, JSON, CSV/TSV, HTML, XML and XLSX/XLSM workbooks are laid out
+  as searchable pages (workbooks show each sheet with its rows), so related GST returns/reports
+  and AIS/ITR JSON can be read, searched and cited by the assistant too.
 - **Search…** (Ctrl+Shift+F) opens **Search Matter**: full-text search across all documents in
   the selected case and all its drafts. Results show document title, page and snippet (or draft
   title and snippet); double-click a hit to open the document at the matching page/highlight or
@@ -191,6 +194,13 @@ Open **Settings…** from the assistant (or via the assistant profile selector):
   captions, page breaks, running header/footer and editable PAGE/NUMPAGES fields. It applies the
   same checklist validation, excluded sections, versioned filenames, manifest and `export.docx`
   audit row as PDF export.
+- **Workspace…** backs up or restores the drafting workspace database as a portable
+  `.adcws.zip` archive. A backup captures a consistent snapshot of drafts, snapshots,
+  source-document metadata, templates, precedents, citations, audit rows and settings (the
+  rebuildable preview cache is excluded). Restore validates the archive checksum, runs a SQLite
+  integrity check, saves a safety copy of the current workspace beside the database, then swaps
+  the database atomically and reloads drafts. An invalid archive leaves the current workspace
+  untouched.
 - **Build Bundle…** opens the bundle builder:
   - Drag or use Up/Down to order annexures; the draft is always first.
   - Choose an e-filing preset (Default, ITAT, GST/GSTAT, High Court) with naming pattern and size
@@ -257,3 +267,6 @@ Open **Settings…** from the assistant (or via the assistant profile selector):
    open the hit at its page.
 9. Use **Export DOCX** (Ctrl+Alt+E) and open the editable Word file; check headings, tables,
    images, header/footer and page-number fields.
+10. Add a related XLSX/JSON document and preview/search it; confirm its pages/rows are indexed.
+11. Use **Workspace…** to back up the workspace, add another draft, restore the backup, and verify
+    the archived draft comes back while the safety backup is created.
