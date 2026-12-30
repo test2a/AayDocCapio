@@ -352,15 +352,45 @@ class GstSession:
                 """({text, contains}) => {
                     const norm = s => (s || '').replace(/\\s+/g, ' ').trim().toLowerCase();
                     const want = text.toLowerCase();
-                    const els = Array.from(document.querySelectorAll('a,button,span,li'));
-                    const hit = els.find(e => contains ? norm(e.innerText).includes(want)
-                                                       : norm(e.innerText) === want);
-                    if (!hit) return false;
-                    hit.click();
+                    const els = Array.from(document.querySelectorAll('a,button,span,li,div'));
+                    const hits = els.filter(e => {
+                        const t = norm(e.innerText);
+                        return contains ? t.includes(want) : t === want;
+                    });
+                    if (!hits.length) return false;
+                    // Most specific match first: a wrapper div carries the whole
+                    // page's text, and clicking it hits nothing.
+                    hits.sort((a, b) => norm(a.innerText).length - norm(b.innerText).length);
+                    for (const hit of hits) {
+                        const target = hit.closest('a,button')
+                            || hit.querySelector('a,button');
+                        if (target) { target.click(); return true; }
+                    }
+                    hits[0].click();
                     return true;
                 }""", {"text": text, "contains": contains}))
         except Exception:
             return False
+
+    def _page_on_host(self, host: str):
+        """An open tab already sitting on ``host`` (never an access-denied one)."""
+        try:
+            for candidate in self.page.context.pages:
+                url = (candidate.url or "").lower()
+                if host in url and "accessdenied" not in url:
+                    return candidate
+        except Exception:
+            pass
+        return None
+
+    async def _wait_for_host(self, host: str, tries: int = 6):
+        """A page that reached ``host``, waiting up to ``tries`` seconds."""
+        for _ in range(tries):
+            existing = self._page_on_host(host)
+            if existing is not None:
+                return existing
+            await self._pause(1000)
+        return self._page_on_host(host)
 
     def _on_host(self, host: str) -> bool:
         """True when the current page is on ``host`` and not access-denied."""
@@ -448,27 +478,102 @@ class GstSession:
                      f"{(self.page.url if self._alive() else 'page closed')[:120]})")
         return ok
 
-    async def open_gstr2b(self) -> bool:
-        if not self._alive():
+    async def _has_gstr2b_tile(self) -> bool:
+        """True when the returns list has rendered a GSTR-2B entry."""
+        try:
+            return bool(await self.page.evaluate("""() => {
+                const text = document.body ? (document.body.innerText || '') : '';
+                return /GSTR-2B/i.test(text);
+            }"""))
+        except Exception:
             return False
-        if self._on_host(GSTR2B_HOST):
+
+    async def _show_returns_list(self) -> bool:
+        """Press SEARCH on the returns dashboard so the period's tiles render.
+
+        The dashboard opens on a search form; the return tiles (GSTR-1,
+        GSTR-2B, GSTR-2A) exist only after a search is run. Poll for the tiles
+        instead of a fixed wait, because Angular renders them a moment later.
+        """
+        if await self._has_gstr2b_tile():
             return True
-        await self.open_welcome()
+        for _attempt in range(2):
+            try:
+                clicked = bool(await self.page.evaluate("""() => {
+                    const el = Array.from(document.querySelectorAll('button,a,input'))
+                        .find(e => /^search$/i.test((e.innerText || e.value || '').trim()));
+                    if (!el) return false;
+                    el.click();
+                    return true;
+                }"""))
+            except Exception:
+                clicked = False
+            if not clicked:
+                return False
+            for _ in range(12):
+                await self._pause(1000)
+                if await self._has_gstr2b_tile():
+                    return True
+        return await self._has_gstr2b_tile()
+
+    async def _click_gstr2b_tile(self) -> bool:
+        """Click the GSTR-2B tile's own anchor on the returns dashboard.
+
+        Only anchors and buttons are considered, never wrapper divs: a wrapper
+        div that contains several tiles would otherwise hand back the first
+        tile's link (GSTR-1) and navigate to the wrong return.
+        """
+        try:
+            return bool(await self.page.evaluate("""() => {
+                const norm = s => (s || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+                const hits = Array.from(document.querySelectorAll('a,button'))
+                    .filter(e => norm(e.innerText).includes('gstr-2b'));
+                if (!hits.length) return false;
+                hits.sort((a, b) => norm(a.innerText).length - norm(b.innerText).length);
+                hits[0].click();
+                return true;
+            }"""))
+        except Exception:
+            return False
+
+    async def open_gstr2b(self) -> bool:
+        """Reach the GSTR-2B host through the portal's own link.
+
+        GSTR-2B lives on its own host (``gstr2b.gst.gov.in``) and the WAF
+        answers a direct navigation to it with the access-denied page, so the
+        app must arrive through a link the portal itself renders. That link is
+        the GSTR-2B tile on the Returns dashboard, which appears only after a
+        SEARCH is run for a period. Clicking from the services welcome page
+        found nothing and the old fallback then navigated straight to the host,
+        which is why GSTR-2B failed every time.
+        """
         if not self._alive():
             return False
-        for label in ("GSTR-2B", "GSTR2B", "Auto-drafted ITC"):
-            if not self._alive():
-                return False
-            if await self.click_text(label):
-                await self._pause(6000)
-                break
-        await self._follow_new_page(GSTR2B_HOST, GSTR2B_URL)
-        self._check_access_denied()
-        ok = self._alive() and self._on_host(GSTR2B_HOST)
-        if not ok:
-            self.log(f"[GST] GSTR-2B page not reached (url="
-                     f"{(self.page.url if self._alive() else 'page closed')[:120]})")
-        return ok
+        existing = self._page_on_host(GSTR2B_HOST)
+        if existing is not None:
+            self.page = existing
+            return True
+        if not await self.open_returns():
+            return False
+        await self._show_returns_list()
+        clicked = await self._click_gstr2b_tile()
+        if not clicked:
+            clicked = await self.click_text("GSTR-2B")
+        if not clicked:
+            clicked = await self.click_href(GSTR2B_HOST)
+        if clicked:
+            target = await self._wait_for_host(GSTR2B_HOST)
+            if target is not None:
+                self.page = target
+                return True
+        # The portal may still be loading the new tab; give it one more look.
+        target = await self._wait_for_host(GSTR2B_HOST, tries=4)
+        if target is not None:
+            self.page = target
+            return True
+        self.log("[GST] GSTR-2B page not reached (url="
+                 f"{(self.page.url if self._alive() else 'page closed')[:120]})")
+        return False
 
     async def click_href(self, needle: str) -> bool:
         """Click an anchor whose href contains ``needle`` (page-owned link)."""
@@ -820,7 +925,8 @@ async def _fetch_gstr2b(session: GstSession, period: Period, target_dir: str,
                         client_dir: str, record: ReturnRecord) -> ReturnRecord:
     if not await session.open_gstr2b():
         record.status = STATUS_FAILED
-        record.error_message = "GSTR-2B page not reachable"
+        record.error_message = (
+            "Could not open the GSTR-2B page from the Returns dashboard")
         return record
     base = f"https://{GSTR2B_HOST}/gstr2b/auth/api/gstr2b/getjson?rtnprd={period.key}"
     body, error = await portal_json(session, base, attempts=3,
