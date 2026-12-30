@@ -84,6 +84,10 @@ def test_suggestions_add_accept_reject_and_block_edit():
     assert review.list_suggestions(accepted)[0]["status"] == "accepted"
     assert review.review_summary(accepted)["accepted_suggestions"] == 1
     with pytest.raises(ValueError):
+        review.accept_suggestion(accepted, sid)
+    assert accepted.sections[0].blocks[0].text == \
+        "Sample Client received a notice dated 01-Oct-2026."
+    with pytest.raises(ValueError):
         review.reject_suggestion(accepted, sid)
 
     # Reject flow, then accept must fail.

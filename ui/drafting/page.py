@@ -1211,7 +1211,11 @@ class DraftingPage(QWidget):
         return cover
 
     def _apply_edited_document(self, doc, message: str | None = None):
-        title = self._title_edit.text().strip() or doc.title or "Untitled"
+        title = ((getattr(doc, "title", "") or "").strip()
+                 or self._title_edit.text().strip() or "Untitled")
+        doc.title = title
+        if self._title_edit.text() != title:
+            self._title_edit.setText(title)
         self._sections_loading = True
         try:
             self._editor.set_document(doc, title)

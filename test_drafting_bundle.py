@@ -247,19 +247,24 @@ def test_build_bundle_full_contents_index_toc_toa_chronology_certificate(qapp, t
     draft_text = "\n".join(pages[draft_entry["page_start"] - 1:
                                  draft_entry["page_end"]])
     assert "FACTS_UNIQUE_MARKER" in draft_text
-    # TOC page numbers point to the actual draft pages.
+    # TOC page numbers point to the actual draft pages, and the index row for
+    # the TOC itself shows its real global page range (not page 1).
     toc_entry = next(e for e in result["index_entries"] if e["kind"] == "toc")
     toc_text = "\n".join(pages[toc_entry["page_start"] - 1:
                                toc_entry["page_end"]])
     facts_page = next(i + 1 for i, p in enumerate(pages)
                       if "FACTS_UNIQUE_MARKER" in p)
     assert str(facts_page) in toc_text
+    index_flat = " ".join(pages[0].split())
+    assert f"Table of Contents {toc_entry['page_start']}" in index_flat
 
     # Bookmarks exist in the PDF outline.
     import pikepdf
     with pikepdf.open(out) as pdf:
         with pdf.open_outline() as outline:
             titles = [item.title for item in outline.root]
+        assert str(pdf.docinfo.get("/Title") or "") == "Sample Bundle"
+        assert str(pdf.docinfo.get("/Creator") or "") == "AayDocCapio Drafting"
     assert "Index" in titles and "Table of Contents" in titles
     assert "Table of Authorities" in titles and "Compilation Certificate" in titles
     assert "Sample Bundle" in titles

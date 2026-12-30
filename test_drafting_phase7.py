@@ -157,6 +157,10 @@ def test_review_comments_suggestions_citation_redaction_and_dialogs(qapp, tmp_pa
         # ReviewDialog programmatic API + theme.
         dlg = ReviewDialog(drafting, drafting)
         assert dlg.blocks()
+        # Clicking Apply Redaction without selecting a preset/term explains
+        # what is missing instead of silently doing nothing.
+        dlg._apply_redaction_clicked()
+        assert "Select at least one preset" in dlg._redaction_status.text()
         cid2 = dlg.add_comment(block.id, "Dialog comment", "Reviewer")
         assert dlg.select_comment(cid2) is True
         assert dlg.comments()[0]["text"] == "Dialog comment"
@@ -207,6 +211,8 @@ def test_compare_snapshots_duplicate_drafts_and_redaction_apply(qapp, tmp_path):
         block = _first_paragraph_block(drafting)
         sid = drafting.add_suggestion(block.id, block.text + " Edited.")
         assert drafting.accept_suggestion(sid) is True
+        assert drafting.accept_suggestion(sid) is False
+        assert drafting._editor.document().find_block(block.id).text.endswith("Edited.")
         drafting.flush_autosave()
         diff = drafting.compare_snapshots(snap["id"])
         assert diff["summary"]["total"] >= 1

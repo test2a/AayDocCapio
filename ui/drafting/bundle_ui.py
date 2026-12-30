@@ -142,6 +142,13 @@ class BundleBuilderDialog(QDialog):
         for cb in (self._cert_cb, self._attach_cb, self._bookmarks_cb,
                    self._pages_cb):
             checks2.addWidget(cb)
+        self._allow_unresolved_cb = QCheckBox("Allow unresolved warnings")
+        self._allow_unresolved_cb.setToolTip(
+            "Allow building with missing required fields or unresolved "
+            "cross-references. They are recorded as warnings.")
+        self._allow_unresolved_cb.toggled.connect(
+            lambda _c: self.refresh_validation())
+        checks2.addWidget(self._allow_unresolved_cb)
         rv.addLayout(checks2)
 
         bates_row = QHBoxLayout()
@@ -308,6 +315,7 @@ class BundleBuilderDialog(QDialog):
             place=self._place_edit.text().strip(),
             filing_date=self._date_edit.text().strip(),
             advocate_name=self._advocate_edit.text().strip(),
+            allow_unresolved=self._allow_unresolved_cb.isChecked(),
         )
 
     def set_options(self, **fields):
@@ -327,6 +335,7 @@ class BundleBuilderDialog(QDialog):
             ("separator_sheets", self._attach_cb),
             ("bookmarks", self._bookmarks_cb),
             ("page_numbering", self._pages_cb),
+            ("allow_unresolved", self._allow_unresolved_cb),
         ):
             if key in fields:
                 widget.setChecked(bool(fields[key]))
@@ -380,12 +389,14 @@ class BundleBuilderDialog(QDialog):
         return report
 
     def build(self, output_path: str | None = None,
-              allow_unresolved: bool = False) -> dict:
+              allow_unresolved: bool | None = None) -> dict:
         path = output_path if output_path is not None else self._output_edit.text().strip()
+        if allow_unresolved is None:
+            allow_unresolved = self._allow_unresolved_cb.isChecked()
         try:
             result = self._page.build_bundle(
                 path or None, options=self.options(),
-                allow_unresolved=allow_unresolved)
+                allow_unresolved=bool(allow_unresolved))
         except Exception as exc:
             self._status_lbl.setText(f"Build failed: {exc}")
             self._log.setPlainText(self._status_lbl.text())

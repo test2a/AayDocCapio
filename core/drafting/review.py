@@ -180,6 +180,8 @@ def accept_suggestion(doc: DraftDocument, suggestion_id: str) -> DraftDocument:
         if isinstance(s, dict) and s.get("id") == suggestion_id:
             if s.get("status") == "rejected":
                 raise ValueError("Suggestion was already rejected")
+            if s.get("status") == "accepted":
+                raise ValueError("Suggestion was already accepted")
             block = result.find_block(str(s.get("block_id") or ""))
             if block is None:
                 raise KeyError(f"Unknown block: {s.get('block_id')}")

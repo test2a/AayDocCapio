@@ -164,14 +164,16 @@ Open **Settings…** from the assistant (or via the assistant profile selector):
 
 - **Review…** opens tabs for:
   - **Comments**: anchored to a block; add, reply, toggle resolved, delete.
-  - **Suggestions**: proposed replacement for a block with a reason; Accept applies it, Reject
-    keeps the original. Accepted/rejected suggestions are locked from opposite action.
+  - **Suggestions**: proposed replacement for a block with a reason; Accept applies it once, Reject
+    keeps the original. Accepted/rejected suggestions are locked from the opposite action.
   - **Citations**: set status (`verified`, `unverified`, `overruled`, `doubtful`) with a note;
     reports flag invalid formats, duplicates, uncited authorities and overruled authorities still
     cited. The bundle Table of Authorities shows the status.
   - **Redaction**: apply presets (PAN, TAN, GSTIN, Aadhaar, email, phone, bank account, DOB) and/or
-    literal terms to the draft with a custom replacement; or redact a PDF file (removes matched
-    text and stamps the replacement).
+    literal terms to the draft with a custom replacement; this also redacts the draft title,
+    section titles, case details, cover-page fields, registries and comments/suggestions. Or
+    redact a PDF file (removes matched text, including terms split across styled spans, and stamps
+    the replacement; redacting in place replaces the source safely).
 - **Compare…** compares the latest snapshot (or chosen versions/drafts) against the current draft,
   showing block-level changes, word-level `<del>/<ins>` redline and unified diff text.
 - Snapshots history is in the right **History** tab; restore creates a safety snapshot first.
@@ -187,10 +189,13 @@ Open **Settings…** from the assistant (or via the assistant profile selector):
   - Toggle Index, TOC, Table of Authorities, Chronology, Certificate, Annexure separator sheets,
     Bookmarks, continuous page numbers and Bates numbering (prefix/start/padding/position).
   - **Validate** shows missing annexure documents, unresolved references/required fields and
-    warnings; **Build Bundle** produces versioned PDF volume(s) plus a `.manifest.json` with
-    checksums and page ranges. Existing exports are never overwritten.
-  - The index page ranges, TOC page numbers and bookmarks use actual bundle pages; rebuilding
-    after adding/reordering annexures repaginates automatically.
+    warnings; tick **Allow unresolved warnings** to build with those as non-blocking warnings.
+    **Build Bundle** produces versioned PDF volume(s) plus a `.manifest.json` with checksums and
+    page ranges; existing exports are never overwritten. Preset metadata (title/creator/forum) is
+    written into the PDF properties.
+  - The index page ranges (including the Table of Contents row), TOC page numbers and bookmarks
+    use actual bundle pages; rebuilding after adding/reordering annexures repaginates
+    automatically.
 
 ## 10. Keyboard shortcuts
 

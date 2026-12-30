@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import os
 import re
+import tempfile
 from datetime import datetime, timezone
 
 from core.drafting.document import DraftDocument
@@ -49,6 +50,22 @@ def redact_text(text: str, *, terms=None, presets=None, patterns=None,
     return result
 
 
+def _redact_value(value, redact):
+    """Recursively redact string values inside JSON-like metadata."""
+    if isinstance(value, str):
+        return redact(value)
+    if isinstance(value, list):
+        return [_redact_value(item, redact) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_redact_value(item, redact) for item in value)
+    if isinstance(value, dict):
+        # Keep keys (IDs, citation ledger keys, section keys) intact so
+        # references and lookups continue to resolve.
+        return {key: _redact_value(item, redact)
+                for key, item in value.items()}
+    return value
+
+
 def _redact_doc(doc: DraftDocument, compiled, replacement: str) -> int:
     count = 0
 
@@ -60,13 +77,22 @@ def _redact_doc(doc: DraftDocument, compiled, replacement: str) -> int:
             count += n
         return out
 
-    for block in doc.iter_blocks():
-        block.text = redact(block.text)
-        block.caption = redact(block.caption)
-        block.alt = redact(block.alt)
-        if block.rows:
-            block.rows = [[redact(str(cell)) for cell in row]
-                          for row in block.rows]
+    doc.title = redact(doc.title)
+    for section in doc.sections or []:
+        section.title = redact(section.title)
+        section.meta = _redact_value(section.meta, redact)
+        for block in section.blocks or []:
+            block.text = redact(block.text)
+            block.caption = redact(block.caption)
+            block.alt = redact(block.alt)
+            block.meta = _redact_value(block.meta, redact)
+            if block.rows:
+                block.rows = [[redact(str(cell)) for cell in row]
+                              for row in block.rows]
+    # Case details, cover-page fields, registries, comments and suggestions
+    # all feed exports/cover pages or remain in the stored draft, so redact
+    # their string values too rather than leaving sensitive terms behind.
+    doc.meta = _redact_value(doc.meta or {}, redact)
     return count
 
 
@@ -88,31 +114,46 @@ def redact_document(doc: DraftDocument, *, terms=None, presets=None,
 
 
 def _span_redaction_rects(doc, compiled):
-    """Yield (page_index, rect, text) for matches using raw char boxes."""
+    """Yield (page_index, rect, text) for matches using raw char boxes.
+
+    Characters from every span on a line are concatenated before matching so
+    an identifier split across differently styled spans is still found and
+    redacted as one block.
+    """
     import pymupdf  # noqa: F401 - ensure dependency available
     hits = []
+    seen = set()
     for page_index, page in enumerate(doc):
         raw = page.get_text("rawdict")
         for block in raw.get("blocks", []):
             for line in block.get("lines", []):
+                chars = []
                 for span in line.get("spans", []):
-                    chars = span.get("chars", [])
-                    text = "".join(ch.get("c", "") for ch in chars)
-                    if not text:
-                        continue
-                    for _name, rx in compiled:
-                        for match in rx.finditer(text):
-                            start, end = match.span()
-                            boxes = [chars[i].get("bbox") for i in range(start, end)
-                                     if i < len(chars) and chars[i].get("bbox")]
-                            if not boxes:
-                                continue
-                            x0 = min(b[0] for b in boxes)
-                            y0 = min(b[1] for b in boxes)
-                            x1 = max(b[2] for b in boxes)
-                            y1 = max(b[3] for b in boxes)
-                            hits.append((page_index, (x0, y0, x1, y1),
-                                         match.group(0)))
+                    chars.extend(span.get("chars", []) or [])
+                if not chars:
+                    continue
+                text = "".join(ch.get("c", "") for ch in chars)
+                if not text:
+                    continue
+                for _name, rx in compiled:
+                    for match in rx.finditer(text):
+                        start, end = match.span()
+                        boxes = [chars[i].get("bbox")
+                                 for i in range(start, min(end, len(chars)))
+                                 if chars[i].get("bbox")]
+                        if not boxes:
+                            continue
+                        x0 = min(b[0] for b in boxes)
+                        y0 = min(b[1] for b in boxes)
+                        x1 = max(b[2] for b in boxes)
+                        y1 = max(b[3] for b in boxes)
+                        key = (page_index, round(x0, 1), round(y0, 1),
+                               round(x1, 1), round(y1, 1))
+                        if key in seen:
+                            continue
+                        seen.add(key)
+                        hits.append((page_index, (x0, y0, x1, y1),
+                                     match.group(0)))
     return hits
 
 
@@ -127,8 +168,17 @@ def redact_pdf(input_path: str, output_path: str, *, terms=None, presets=None,
         except ImportError as exc:  # pragma: no cover
             raise RuntimeError("PyMuPDF is required for PDF redaction") from exc
     compiled = build_patterns(terms, presets, patterns)
-    os.makedirs(os.path.dirname(os.path.abspath(output_path)) or ".",
-                exist_ok=True)
+    out_abs = os.path.abspath(os.fspath(output_path))
+    in_abs = os.path.abspath(os.fspath(input_path))
+    os.makedirs(os.path.dirname(out_abs) or ".", exist_ok=True)
+    same_file = in_abs == out_abs
+    temp_out = None
+    if same_file:
+        fd, temp_out = tempfile.mkstemp(
+            prefix=".redact-", suffix=".pdf",
+            dir=os.path.dirname(out_abs) or ".")
+        os.close(fd)
+    save_target = temp_out if same_file else output_path
     doc = pymupdf.open(input_path)
     try:
         hits = _span_redaction_rects(doc, compiled)
@@ -161,10 +211,19 @@ def redact_pdf(input_path: str, output_path: str, *, terms=None, presets=None,
                     replacements += 1
                 except Exception:
                     pass
-        doc.save(output_path, deflate=True)
+        doc.save(save_target, deflate=True)
         pages = int(doc.page_count)
+    except Exception:
+        if temp_out:
+            try:
+                os.unlink(temp_out)
+            except OSError:
+                pass
+        raise
     finally:
         doc.close()
+    if same_file:
+        os.replace(temp_out, output_path)
     return {
         "input": os.fspath(input_path),
         "output": os.fspath(output_path),

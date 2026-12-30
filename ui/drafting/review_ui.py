@@ -353,7 +353,11 @@ class ReviewDialog(QDialog):
         if item is None:
             return None
         sid = item.data(Qt.ItemDataRole.UserRole)
-        self._doc = review.accept_suggestion(self._doc, sid)
+        try:
+            self._doc = review.accept_suggestion(self._doc, sid)
+        except (KeyError, ValueError) as exc:
+            self._status_lbl.setText(str(exc))
+            return None
         self._changed = True
         self.refresh()
         return self._doc
@@ -363,7 +367,11 @@ class ReviewDialog(QDialog):
         if item is None:
             return None
         sid = item.data(Qt.ItemDataRole.UserRole)
-        self._doc = review.reject_suggestion(self._doc, sid)
+        try:
+            self._doc = review.reject_suggestion(self._doc, sid)
+        except (KeyError, ValueError) as exc:
+            self._status_lbl.setText(str(exc))
+            return None
         self._changed = True
         self.refresh()
         return self._doc
@@ -459,6 +467,10 @@ class ReviewDialog(QDialog):
                    if cb.isChecked()]
         terms = [t.strip() for t in self._redaction_terms.text().split(",")
                  if t.strip()]
+        if not presets and not terms:
+            self._redaction_status.setText(
+                "Select at least one preset or enter a term to redact.")
+            return
         replacement = self._redaction_replacement.text() or "[REDACTED]"
         self.redact(terms=terms, presets=presets, replacement=replacement)
 
@@ -467,9 +479,9 @@ class ReviewDialog(QDialog):
             self, "Select PDF to redact", "", "PDF files (*.pdf)")
         if not in_path:
             return
+        default_out = os.path.splitext(in_path)[0] + "-redacted.pdf"
         out_path, _ = QFileDialog.getSaveFileName(
-            self, "Save redacted PDF", in_path.replace(".pdf", "-redacted.pdf"),
-            "PDF files (*.pdf)")
+            self, "Save redacted PDF", default_out, "PDF files (*.pdf)")
         if not out_path:
             return
         presets = [name for name, cb in self._redaction_presets.items()

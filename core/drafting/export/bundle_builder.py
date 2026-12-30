@@ -593,14 +593,18 @@ def build_bundle(doc: DraftDocument, documents: Iterable[Any],
                     toc_rows.append([indent + entry["title"], str(entry["page"])])
                 toc_path = os.path.join(workdir, "toc.pdf")
                 new_toc_pages = _render_blocks_pdf(
-                    _msg_doc(options.title and "Table of Contents"
-                             or "Table of Contents", toc_rows), toc_path,
+                    _msg_doc("Table of Contents", toc_rows), toc_path,
                     title="Table of Contents")
                 toc_pages_new = new_toc_pages if toc_entries else 0
                 toc_component = {
                     "kind": "toc", "title": "Table of Contents",
                     "path": toc_path, "pages": toc_pages_new,
                     "bookmark": "Table of Contents"}
+            # The index lists the TOC's real global page range, so place the
+            # TOC after the (possibly multi-page) index before rendering it.
+            if toc_component is not None:
+                toc_component["global_start"] = 1 + index_pages
+                toc_component["global_end"] = index_pages + toc_pages_new
             # Build index content with global page ranges.
             if options.include_index:
                 rows = [["Particulars", "Pages"]]
@@ -750,6 +754,15 @@ def build_bundle(doc: DraftDocument, documents: Iterable[Any],
                                 for local_idx, title in items:
                                     outline.root.append(
                                         pikepdf.OutlineItem(title, local_idx))
+                    # Carry the e-filing preset metadata into the PDF itself
+                    # so filing desks/properties can identify the bundle.
+                    out_pdf.docinfo["/Title"] = draft_title
+                    out_pdf.docinfo["/Creator"] = (
+                        preset.metadata.get("creator")
+                        or "AayDocCapio Drafting")
+                    if preset.metadata.get("forum"):
+                        out_pdf.docinfo["/Subject"] = (
+                            f"{preset.metadata['forum']} e-filing bundle")
                     out_pdf.save(vol_path)
                 finally:
                     for src_pdf in src_cache.values():

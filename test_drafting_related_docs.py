@@ -112,7 +112,7 @@ def _make_it_tree(tmp_path):
            / "GSTR1" / "GSTR1_old.xlsx", "old")
 
     # Another client's folder must never be pulled, even with the same year.
-    _pdf(root / "AABCP9999Z-Other Client" / "AY_2025_26" / "26AS"
+    _pdf(root / "AABCP1235G-Other Client" / "AY_2025_26" / "26AS"
          / "Other-26AS-2025_26.pdf", "Other client")
     return root, "AABCP1234F:01:AY_2025_26", base
 
