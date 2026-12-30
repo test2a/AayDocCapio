@@ -1527,3 +1527,15 @@ the first fetch worked, every later fetch said `bad_input`.
 - **Suggestions** — Accepting an already-accepted suggestion now fails cleanly instead of re-applying the replacement a second time; Review dialog catches accept/reject errors and shows the reason.
 - **Redaction** — Draft redaction now also sanitises draft/section titles, block/section metadata, case details, cover-page fields, registries and comments/suggestions; PDF redaction matches identifiers split across styled text spans on one line and supports safe in-place redaction. Review dialog explains an empty preset/term selection and uses a proper default `-redacted.pdf` filename.
 - **Tests/guards** — Added assertions covering TOC index row, PDF docinfo, double-accept lock, metadata redaction, split-span/in-place PDF redaction and empty redaction selection; fixed a non-allowlisted synthetic PAN in `test_drafting_related_docs.py` so the identifier guard stays green.
+
+## F-131 Phase 8 — Editable DOCX export and handoff (2026-12-30)
+
+- **Core DOCX exporter** — Added `core/drafting/export/docx.py` (`render_draft_docx`, `DocxOptions`) using `python-docx`: headings, justified paragraphs, simple bold/italic inline marks, bullet/numbered lists, tables, images with captions (missing-image placeholder), page breaks, A4/margins, header/footer with editable PAGE/NUMPAGES fields and document properties.
+- **Page integration** — Shared `_prepare_export_document` validation/resolution between PDF and DOCX; `export_docx` writes versioned files, manifest and `export.docx` audit rows; added **Export DOCX** toolbar action, `Ctrl+Alt+E` shortcut, accessibility/tab order and `last_docx_export`.
+- **Dependency/tests** — Added `python-docx>=1.2.0` to requirements; new `test_drafting_phase8.py` covers block types, styles, tables, images, header/footer fields, missing-image placeholder, versioning, validation blocking/override, manifest/audit and shortcut/accessibility. Full suite **1413 passed**; guards green (synthetic data only).
+
+## F-131 Phase 9 — Matter-wide search across documents and drafts (2026-12-30)
+
+- **Core search** — Added `core/drafting/search.py`: `index_case_documents` persists chunks/FTS for every present document in the case via the shared extractor; `matter_search` query runs over case-scoped document chunks and saved drafts, enriches hits with document titles/filenames/paths and never returns another case's documents.
+- **Search UI** — Added `ui/drafting/search_ui.py` (`MatterSearchDialog`) with query box, Documents/Drafts tabs, snippets, double-click/Open actions, programmatic API and theme repaint; Drafting Documents header gains **Search…** (`Ctrl+Shift+F`), `search_matter` and `open_search_hit` (selects the document row and loads preview at the hit page/highlight).
+- **Tests** — New `test_drafting_phase9.py` covers case isolation, document page hits, draft hits, indexing on demand, dialog activation, preview jump, empty query and shortcut/accessibility. Full suite **1413 passed**; guards green; synthetic placeholders only.

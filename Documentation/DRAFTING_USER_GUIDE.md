@@ -1,6 +1,6 @@
 # AayDocCapio Drafting Workspace — User & Training Guide
 
-This guide walks through the **Litigation > Drafting** workspace built across F-131 Phases 0–7.
+This guide walks through the **Litigation > Drafting** workspace built across F-131 Phases 0–9.
 Everything in the workspace is local-first: drafts, snapshots, indexes, AI logs and cases stay on
 this machine unless you explicitly enable cloud AI for a matter.
 
@@ -49,6 +49,10 @@ Other clients' folders and unrelated years are never pulled in. Press **Refresh*
   **Duplicate** (same content in multiple files).
 - Click a document to preview it in the right **Preview** tab: page navigation, zoom/fit, search
   with hit count and next/previous hit, text-source status and highlight boxes.
+- **Search…** (Ctrl+Shift+F) opens **Search Matter**: full-text search across all documents in
+  the selected case and all its drafts. Results show document title, page and snippet (or draft
+  title and snippet); double-click a hit to open the document at the matching page/highlight or
+  switch to the draft. Search is strictly limited to the selected matter.
 - Added files and warnings persist for the case.
 
 ## 3. Writing and formatting
@@ -178,10 +182,15 @@ Open **Settings…** from the assistant (or via the assistant profile selector):
   showing block-level changes, word-level `<del>/<ins>` redline and unified diff text.
 - Snapshots history is in the right **History** tab; restore creates a safety snapshot first.
 
-## 9. PDF export and case bundle
+## 9. PDF/DOCX export and case bundle
 
 - **Export PDF** exports the current draft with cover/case details, selected sections, TOC,
   headers/footers, page numbers and a checksum manifest; existing files are versioned.
+- **Export DOCX** (Ctrl+Alt+E) exports an editable Word copy of the same resolved draft:
+  headings, paragraphs with bold/italic marks, bullet/numbered lists, tables, images with
+  captions, page breaks, running header/footer and editable PAGE/NUMPAGES fields. It applies the
+  same checklist validation, excluded sections, versioned filenames, manifest and `export.docx`
+  audit row as PDF export.
 - **Build Bundle…** opens the bundle builder:
   - Drag or use Up/Down to order annexures; the draft is always first.
   - Choose an e-filing preset (Default, ITAT, GST/GSTAT, High Court) with naming pattern and size
@@ -212,7 +221,9 @@ Open **Settings…** from the assistant (or via the assistant profile selector):
 | Ctrl+Shift+C | Compare with latest snapshot |
 | Ctrl+Shift+B | Build bundle |
 | Ctrl+Shift+E | Export PDF |
+| Ctrl+Alt+E | Export editable DOCX |
 | Ctrl+Shift+A | AI actions |
+| Ctrl+Shift+F | Search all documents and drafts in this matter |
 | F5 | Refresh documents |
 
 ## 11. Privacy, recovery and troubleshooting
@@ -242,3 +253,7 @@ Open **Settings…** from the assistant (or via the assistant profile selector):
    accept one proposal from each and reject another.
 6. Add a comment and a suggested change; compare latest snapshot; redact a PAN and export.
 7. Build the bundle with Bates numbering and verify the manifest and bookmarks.
+8. Use **Search…** (Ctrl+Shift+F) to find a phrase across the case documents and drafts, then
+   open the hit at its page.
+9. Use **Export DOCX** (Ctrl+Alt+E) and open the editable Word file; check headings, tables,
+   images, header/footer and page-number fields.

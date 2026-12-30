@@ -148,6 +148,7 @@ class DraftingPage(QWidget):
         self._store_error = ""
         self._loading = False
         self._last_export = None
+        self._last_docx_export = None
         self._snapshot_interval_ms = 5 * 60 * 1000
         self._sections_loading = False
         self._validation_report = None
@@ -268,6 +269,11 @@ class DraftingPage(QWidget):
         self._export_btn = _btn("Export PDF", "secondary", height=30)
         self._export_btn.clicked.connect(self._export_pdf_clicked)
         top.addWidget(self._export_btn)
+        self._export_docx_btn = _btn("Export DOCX", "secondary", height=30)
+        self._export_docx_btn.setToolTip(
+            "Export an editable Word (.docx) copy of the draft")
+        self._export_docx_btn.clicked.connect(self._export_docx_clicked)
+        top.addWidget(self._export_docx_btn)
         outer.addLayout(top)
 
         tools = QHBoxLayout()
@@ -391,6 +397,12 @@ class DraftingPage(QWidget):
         lvh = QHBoxLayout()
         lvh.addWidget(self._label("Documents", 12, True, "primary"))
         lvh.addStretch(1)
+        self._search_docs_btn = _btn("Search…", "outline", height=26,
+                                     min_width=68)
+        self._search_docs_btn.setToolTip(
+            "Search all documents and drafts in this matter (Ctrl+Shift+F)")
+        self._search_docs_btn.clicked.connect(self._search_docs_clicked)
+        lvh.addWidget(self._search_docs_btn)
         self._add_docs_btn = _btn("Add Files…", "outline", height=26,
                                   min_width=70)
         self._add_docs_btn.clicked.connect(self._add_files_dialog)
@@ -568,6 +580,7 @@ class DraftingPage(QWidget):
             (self._duplicate_draft_btn, "duplicate", "outline"),
             (self._delete_draft_btn, "delete", "outline"),
             (self._export_btn, "export", "secondary"),
+            (self._export_docx_btn, "export", "secondary"),
             (self._template_btn, "template", "secondary"),
             (self._case_details_btn, "case_details", "outline"),
             (self._standards_btn, "standards", "outline"),
@@ -578,6 +591,7 @@ class DraftingPage(QWidget):
             (self._bundle_btn, "bundle", "secondary"),
             (self._review_btn, "review", "outline"),
             (self._compare_btn, "compare", "outline"),
+            (self._search_docs_btn, "search", "outline"),
             (self._add_docs_btn, "add_files", "outline"),
             (self._refresh_docs_btn, "refresh", "outline"),
             (self._section_up_btn, "up", "outline"),
@@ -2008,7 +2022,9 @@ class DraftingPage(QWidget):
             self._delete_draft_btn: "Delete current draft",
             self._drafts_combo: "Draft selector",
             self._export_btn: "Export draft PDF",
+            self._export_docx_btn: "Export editable Word DOCX",
             self._docs_table: "Source documents register",
+            self._search_docs_btn: "Search all documents and drafts in this matter",
             self._sections_list: "Draft sections",
             self._title_edit: "Draft title",
             self._review_btn: "Open review dialog",
@@ -2026,7 +2042,7 @@ class DraftingPage(QWidget):
         try:
             chain = [self._case_combo, self._new_btn, self._drafts_combo,
                      self._duplicate_draft_btn, self._delete_draft_btn,
-                     self._export_btn, self._template_btn,
+                     self._export_btn, self._export_docx_btn, self._template_btn,
                      self._case_details_btn, self._standards_btn,
                      self._registry_btn, self._cover_btn, self._precedent_btn,
                      self._ai_actions_btn, self._bundle_btn, self._review_btn,
@@ -2045,7 +2061,9 @@ class DraftingPage(QWidget):
             ("Ctrl+Shift+C", self._compare_clicked),
             ("Ctrl+Shift+B", self._bundle_clicked),
             ("Ctrl+Shift+E", self._export_pdf_clicked),
+            ("Ctrl+Alt+E", self._export_docx_clicked),
             ("Ctrl+Shift+A", self._ai_actions_clicked),
+            ("Ctrl+Shift+F", self._search_docs_clicked),
             ("F5", self.reload_documents),
         ]
         for sequence, slot in bindings:
@@ -2586,12 +2604,14 @@ class DraftingPage(QWidget):
             return
         self._show_document(rows[0].row())
 
-    def _show_document(self, row: int):
+    def _show_document(self, row: int, page: int = 1,
+                       highlight_bbox=None):
         if row < 0 or row >= len(self._documents):
             return
         doc = self._documents[row]
         path = str(doc.get("path") or "")
-        self._viewer.load_document(path)
+        self._viewer.load_document(
+            path, page=page, highlight_bbox=highlight_bbox)
 
     def _on_document_loaded(self, extracted):
         """Cache extracted page/chunk metadata into the local store."""
@@ -2649,6 +2669,70 @@ class DraftingPage(QWidget):
         if 0 <= index < len(self._documents):
             self._docs_table.selectRow(index)
             self._show_document(index)
+
+    # -- Phase 9: matter-wide search -------------------------------------
+
+    def search_matter(self, query: str) -> dict:
+        """Full-text search across this case's documents and drafts."""
+        q = str(query or "").strip()
+        if self._selected_case is None:
+            return {"query": q, "documents": [], "drafts": [],
+                    "document_count": 0, "draft_count": 0}
+        store = self._store()
+        if store is None:
+            return {"query": q, "documents": [], "drafts": [],
+                    "document_count": 0, "draft_count": 0,
+                    "error": "Drafting storage is unavailable"}
+        self.flush_autosave()
+        uid = getattr(self._selected_case, "uid", "") or ""
+        from core.drafting.search import matter_search
+        cache_dir = os.path.join(self._data_dir(), "cache")
+        try:
+            return matter_search(
+                store, uid, q, documents=list(self._documents),
+                cache_dir=cache_dir)
+        except Exception as exc:
+            return {"query": q, "documents": [], "drafts": [],
+                    "document_count": 0, "draft_count": 0,
+                    "error": str(exc)}
+
+    def open_search_hit(self, hit) -> bool:
+        """Jump to a document search hit (selects row, page, highlight)."""
+        if not isinstance(hit, dict):
+            return False
+        doc_id = str(hit.get("doc_id") or "")
+        if not doc_id:
+            return False
+        idx = next(
+            (i for i, d in enumerate(self._documents)
+             if str(d.get("id") or "") == doc_id), -1)
+        if idx < 0:
+            self._set_save_state("Document is no longer in this case", "error")
+            return False
+        page = int(hit.get("page") or 1) or 1
+        bbox = hit.get("bbox") or None
+        previous_loading = self._loading
+        self._loading = True
+        try:
+            self._docs_table.selectRow(idx)
+        finally:
+            self._loading = previous_loading
+        try:
+            if hasattr(self, "_right_tabs"):
+                self._right_tabs.setCurrentIndex(0)
+        except Exception:
+            pass
+        self._show_document(idx, page=page, highlight_bbox=bbox)
+        return True
+
+    def _search_docs_clicked(self):
+        if self._selected_case is None:
+            self._set_save_state("Select a case before searching", "error")
+            return
+        from ui.drafting.search_ui import MatterSearchDialog
+        dlg = MatterSearchDialog(self, self)
+        dlg.exec()
+        self._sync_controls()
 
     def _add_files_dialog(self):
         paths, _ = QFileDialog.getOpenFileNames(
@@ -2768,6 +2852,7 @@ class DraftingPage(QWidget):
         self._source_ids = set()
         self._sources_touched = False
         self._last_export = None
+        self._last_docx_export = None
         self._editor.set_document(new_document(
             f"{getattr(self._selected_case, 'title', 'Draft')} — Draft"))
         self._title_edit.setText(self._editor.document().title)
@@ -3276,15 +3361,8 @@ class DraftingPage(QWidget):
             n += 1
         return f"{base}-v{n}{ext}"
 
-    def export_pdf(self, output_path: str | None = None,
-                   allow_unresolved: bool = False, **options):
-        """Export the current draft. Returns the render result dict or None.
-
-        Excluded sections are omitted and unresolved required fields block the
-        export unless ``allow_unresolved=True`` is passed explicitly.
-        """
-        if output_path is None:
-            return None
+    def _prepare_export_document(self, allow_unresolved: bool = False):
+        """Flush, validate and resolve the current draft for PDF/DOCX export."""
         self.flush_autosave()
         doc = self._editor.document()
         doc.title = self._title_edit.text().strip() or doc.title or "Draft"
@@ -3321,6 +3399,18 @@ class DraftingPage(QWidget):
             doc = templates.visible_document(doc)
         except Exception:
             pass
+        return doc, report
+
+    def export_pdf(self, output_path: str | None = None,
+                   allow_unresolved: bool = False, **options):
+        """Export the current draft. Returns the render result dict or None.
+
+        Excluded sections are omitted and unresolved required fields block the
+        export unless ``allow_unresolved=True`` is passed explicitly.
+        """
+        if output_path is None:
+            return None
+        doc, report = self._prepare_export_document(allow_unresolved)
         target = self._versioned_path(os.fspath(output_path))
         opts = self._export_options()
         if options:
@@ -3354,8 +3444,55 @@ class DraftingPage(QWidget):
             f"Exported PDF · {result['page_count']} page(s)", "saved")
         return result
 
+    def export_docx(self, output_path: str | None = None,
+                    allow_unresolved: bool = False, **options):
+        """Export the current draft as an editable Word (.docx) document."""
+        if output_path is None:
+            return None
+        from core.drafting.export.docx import DocxOptions, render_draft_docx
+        doc, report = self._prepare_export_document(allow_unresolved)
+        target = self._versioned_path(os.fspath(output_path))
+        base = self._export_options()
+        opts = DocxOptions(
+            title=base.title, header_text=base.header_text,
+            footer_text=base.footer_text, page_numbers=base.page_numbers,
+            line_spacing=base.line_spacing, justify=base.justify,
+            font_family=base.font_family, font_size=base.font_size)
+        if options:
+            opts = DocxOptions(**{**opts.__dict__, **options})
+        result = render_draft_docx(doc, target, options=opts)
+        result["validation"] = report
+        manifest_path = target + ".manifest.json"
+        try:
+            manifest = build_export_manifest(
+                [{"path": target, "label": os.path.basename(target),
+                  "kind": "draft_docx"}],
+                name=doc.title)
+            write_manifest(manifest_path, manifest)
+            result["manifest_path"] = manifest_path
+        except Exception:
+            pass
+        result["exported_at"] = datetime.now().isoformat(timespec="seconds")
+        self._last_docx_export = result
+        store = self._store()
+        if store is not None:
+            try:
+                store.record_action(
+                    "export.docx",
+                    case_uid=getattr(self._selected_case, "uid", "") or None,
+                    draft_id=self._draft_id,
+                    detail=os.path.basename(target))
+            except Exception:
+                pass
+        self._set_save_state(
+            f"Exported DOCX · {result['blocks']} block(s)", "saved")
+        return result
+
     def last_export(self):
         return dict(self._last_export) if self._last_export else None
+
+    def last_docx_export(self):
+        return dict(self._last_docx_export) if self._last_docx_export else None
 
     def _export_pdf_clicked(self):
         if self._draft_id is None:
@@ -3403,6 +3540,52 @@ class DraftingPage(QWidget):
                 f"Exported {os.path.basename(result['path'])} · "
                 f"{result['page_count']} page(s)", "saved")
 
+    def _export_docx_clicked(self):
+        if self._draft_id is None:
+            self._set_save_state("Open a draft before exporting", "error")
+            return
+        default_name = (self._title_edit.text().strip() or "Draft") + ".docx"
+        start = self._download_root() or self._data_dir()
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export editable DOCX", os.path.join(start, default_name),
+            "Word documents (*.docx)")
+        if not path:
+            return
+        if not path.lower().endswith(".docx"):
+            path += ".docx"
+        report = self.validation_report()
+        allow_unresolved = False
+        if not report.get("ok"):
+            details = []
+            for item in report.get("missing_fields") or []:
+                details.append(f"- Missing required field: {item.get('label')}")
+            for token in report.get("unresolved_fields") or []:
+                details.append(f"- Unresolved merge field: {token}")
+            for sec in report.get("missing_sections") or []:
+                details.append(f"- Required section needs content: {sec.get('title')}")
+            for ref in report.get("unresolved_references") or []:
+                details.append(f"- Unresolved reference: {ref.get('token')}")
+            for issue in report.get("registry_issues") or []:
+                details.append(f"- {issue}")
+            answer = QMessageBox.question(
+                self, "Checklist incomplete",
+                "The draft is not checklist-ready:\n\n" + "\n".join(details[:10])
+                + "\n\nExport anyway?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No)
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+            allow_unresolved = True
+        try:
+            result = self.export_docx(path, allow_unresolved=allow_unresolved)
+        except Exception as exc:
+            QMessageBox.warning(self, "Export failed", str(exc))
+            return
+        if result:
+            self._set_save_state(
+                f"Exported {os.path.basename(result['path'])} · "
+                f"{result['blocks']} block(s)", "saved")
+
     # -- state / theme ---------------------------------------------------
 
     def _set_save_state(self, text: str, kind: str = "neutral"):
@@ -3428,9 +3611,11 @@ class DraftingPage(QWidget):
         self._new_btn.setEnabled(has_case)
         self._delete_draft_btn.setEnabled(has_case and self._draft_id is not None)
         self._export_btn.setEnabled(has_case and self._draft_id is not None)
+        self._export_docx_btn.setEnabled(has_case and self._draft_id is not None)
         self._drafts_combo.setEnabled(has_case)
         self._add_docs_btn.setEnabled(has_case)
         self._refresh_docs_btn.setEnabled(has_case)
+        self._search_docs_btn.setEnabled(has_case)
         self._snapshot_now_btn.setEnabled(has_case and self._draft_id is not None)
         self._restore_btn.setEnabled(has_case and self._draft_id is not None)
         has_draft = has_case and self._draft_id is not None
@@ -3455,11 +3640,13 @@ class DraftingPage(QWidget):
     def _action_buttons(self):
         return [
             self._new_btn, self._duplicate_draft_btn, self._delete_draft_btn,
-            self._export_btn, self._template_btn, self._case_details_btn,
+            self._export_btn, self._export_docx_btn, self._template_btn,
+            self._case_details_btn,
             self._standards_btn, self._registry_btn, self._cover_btn,
             self._precedent_btn, self._ai_actions_btn, self._bundle_btn,
-            self._review_btn, self._compare_btn, self._add_docs_btn,
-            self._refresh_docs_btn, self._snapshot_now_btn, self._restore_btn,
+            self._review_btn, self._compare_btn, self._search_docs_btn,
+            self._add_docs_btn, self._refresh_docs_btn,
+            self._snapshot_now_btn, self._restore_btn,
             self._refresh_cases_btn,
         ]
 
