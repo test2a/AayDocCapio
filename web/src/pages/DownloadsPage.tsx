@@ -491,7 +491,11 @@ export function DownloadsPage() {
                   ) : null}
                   <span>
                     Connection:{" "}
-                    <span className="font-medium">{stream.connectionLabel}</span>
+                    <span className="font-medium">
+                      {isTerminalJobStatus(currentJob.status)
+                        ? "Finished"
+                        : stream.connectionLabel}
+                    </span>
                   </span>
                   <span className="text-muted-foreground">
                     {currentJob.client_count}{" "}

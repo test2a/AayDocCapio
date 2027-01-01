@@ -74,3 +74,4 @@ jobs:
         run: |
           cd ..
           git diff --exit-code -- web/dist
+          test -z "$(git ls-files --others --exclude-standard -- web/dist)"

@@ -352,6 +352,14 @@
   },
   {
     "licenses": [
+      "Apache-2.0"
+    ],
+    "name": "python-multipart",
+    "scope": "python-runtime",
+    "version": "0.0.37"
+  },
+  {
+    "licenses": [
       "MIT"
     ],
     "name": "PyYAML",
@@ -365,6 +373,14 @@
     "name": "requests",
     "scope": "python-runtime",
     "version": "2.34.2"
+  },
+  {
+    "licenses": [
+      "BSD-3-Clause"
+    ],
+    "name": "sse-starlette",
+    "scope": "python-runtime",
+    "version": "5.0.1"
   },
   {
     "licenses": [

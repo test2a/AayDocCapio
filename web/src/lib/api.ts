@@ -3,8 +3,13 @@ import type {
   Client,
   ClientInput,
   ClientsMeta,
+  ConvertFileBody,
+  ConvertFileResponse,
   CreateJobBody,
+  DashboardLayout,
   DeleteClientResponse,
+  FilesFoldersResponse,
+  FilesListResponse,
   HealthResponse,
   ImportClientsResult,
   Job,
@@ -173,6 +178,7 @@ export const api = {
   updatePreferences(body: {
     theme?: ThemePreference;
     default_page?: string;
+    dashboard?: DashboardLayout | null;
   }): Promise<PreferencesResponse> {
     return request<PreferencesResponse>("/api/preferences", {
       method: "PUT",
@@ -232,4 +238,28 @@ export const api = {
       body: {},
     });
   },
+  getFileFolders(clientId: string): Promise<FilesFoldersResponse> {
+    const query = new URLSearchParams({ client_id: clientId });
+    return request<FilesFoldersResponse>(`/api/files/folders?${query.toString()}`);
+  },
+  listFiles(clientId: string, folder: string): Promise<FilesListResponse> {
+    const query = new URLSearchParams({ client_id: clientId, folder });
+    return request<FilesListResponse>(`/api/files/list?${query.toString()}`);
+  },
+  convertFile(body: ConvertFileBody): Promise<ConvertFileResponse> {
+    return request<ConvertFileResponse>("/api/files/convert", {
+      method: "POST",
+      body,
+    });
+  },
 };
+
+export function fileDownloadUrl(clientId: string, folder: string, path: string): string {
+  const query = new URLSearchParams({ client_id: clientId, folder, path });
+  return `/api/files/download?${query.toString()}`;
+}
+
+export function fileZipUrl(clientId: string, folder: string): string {
+  const query = new URLSearchParams({ client_id: clientId, folder });
+  return `/api/files/zip?${query.toString()}`;
+}

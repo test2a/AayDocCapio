@@ -238,6 +238,39 @@ export const sampleClientsMeta = {
   years: ["2025-26", "2024-25"],
 };
 
+export const sampleFolders = [
+  {
+    id: "AABCP1234F-Sample Client/AY_2025_26",
+    label: "AY 2025-26",
+    folder_name: "AY_2025_26",
+    client_folder: "AABCP1234F-Sample Client",
+    file_count: 2,
+    total_size: 2048,
+    total_size_label: "2.0 KB",
+  },
+];
+
+export const sampleFileEntries = [
+  {
+    name: "26AS.txt",
+    relative_path: "26AS.txt",
+    size: 1024,
+    size_label: "1.0 KB",
+    modified: "2026-01-01T09:00:00",
+    ext: "txt",
+    can_convert: true,
+  },
+  {
+    name: "26AS.xlsx",
+    relative_path: "26AS.xlsx",
+    size: 1024,
+    size_label: "1.0 KB",
+    modified: "2026-01-01T09:05:00",
+    ext: "xlsx",
+    can_convert: false,
+  },
+];
+
 export const sampleJobOptions = {
   years: ["2025-26", "2024-25"],
   doc_types: [
@@ -373,6 +406,9 @@ export interface AppMockOverrides {
   job?: MockRoute | MockHandler;
   jobCreate?: MockRoute | MockHandler;
   jobStop?: MockRoute | MockHandler;
+  fileFolders?: MockRoute | MockHandler;
+  filesList?: MockRoute | MockHandler;
+  fileConvert?: MockRoute | MockHandler;
 }
 
 export function defaultAuthenticatedRoutes(
@@ -398,6 +434,12 @@ export function defaultAuthenticatedRoutes(
   // Stateful samples so add/edit/delete/start flows behave like the server.
   const clientsState: Client[] = structuredClone(sampleClients);
   const jobsState: Job[] = structuredClone(sampleJobs);
+  const preferencesState = {
+    profile: { id: "p1", name: "Alex Morgan" },
+    theme: "system",
+    default_page: "/",
+    dashboard: null as unknown,
+  };
   let clientCounter = clientsState.length;
   let jobCounter = 0;
 
@@ -555,6 +597,7 @@ export function defaultAuthenticatedRoutes(
           { id: "dashboard", label: "Dashboard", path: "/", icon: "layout-dashboard", available: true },
           { id: "clients", label: "Clients", path: "/clients", icon: "users", available: true },
           { id: "downloads", label: "Downloads", path: "/downloads", icon: "download", available: true },
+          { id: "documents", label: "Documents", path: "/documents", icon: "files", available: true },
           { id: "settings", label: "Settings", path: "/settings", icon: "settings", available: true },
         ],
       },
@@ -596,18 +639,21 @@ export function defaultAuthenticatedRoutes(
         ],
       },
     },
-    "/api/preferences": overrides.preferences ?? {
-      body: {
-        profile: { id: "p1", name: "Alex Morgan" },
-        theme: "system",
-        default_page: "/",
-      },
+    "/api/preferences":
+      overrides.preferences ?? (() => ({ body: structuredClone(preferencesState) })),
+    "PUT /api/preferences": (
+      init: RequestInit | undefined,
+    ) => {
+      const body = parseJsonBody(init);
+      if (typeof body.theme === "string") preferencesState.theme = body.theme;
+      if (typeof body.default_page === "string") {
+        preferencesState.default_page = body.default_page;
+      }
+      if (body.dashboard !== undefined) {
+        preferencesState.dashboard = body.dashboard;
+      }
+      return { body: structuredClone(preferencesState) };
     },
-    "PUT /api/preferences": { body: {
-      profile: { id: "p1", name: "Alex Morgan" },
-      theme: "system",
-      default_page: "/",
-    } },
     "/api/branding": overrides.branding ?? {
       body: { app_name: "AayDocCapio", firm_name: "Sample Firm", logo_url: null },
     },
@@ -641,6 +687,27 @@ export function defaultAuthenticatedRoutes(
     "POST /api/jobs": createJobRoute,
     "GET /api/jobs/{id}": getJobRoute,
     "POST /api/jobs/{id}/stop": stopJobRoute,
+    "GET /api/files/folders": overrides.fileFolders ?? {
+      body: {
+        client_id: "c1",
+        root_configured: true,
+        folders: structuredClone(sampleFolders),
+      },
+    },
+    "GET /api/files/list": overrides.filesList ?? {
+      body: {
+        folder: sampleFolders[0].id,
+        files: structuredClone(sampleFileEntries),
+      },
+    },
+    "POST /api/files/convert": overrides.fileConvert ?? {
+      body: {
+        ok: true,
+        message: "Converted 26AS.txt to 26AS.xlsx, 26AS.html.",
+        created: ["26AS.xlsx", "26AS.html"],
+        files: structuredClone(sampleFileEntries),
+      },
+    },
   };
   return routes;
 }

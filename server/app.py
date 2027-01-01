@@ -24,7 +24,7 @@ from .auth import (
 )
 from .net import BindPlan
 from .prefs import VALID_DEFAULT_PAGES, VALID_THEMES, PreferencesStore
-from .registry import get_nav_items, get_registry
+from .registry import build_registry, get_nav_items, get_registry
 
 REQUEST_HEADER_NAME = "X-Requested-With"
 REQUEST_HEADER_VALUE = "AayDocCapioWeb"
@@ -78,6 +78,7 @@ class AppContext:
     allowed_hosts: set[str] = field(default_factory=set)
     log: Callable[[str], None] | None = None
     jobs: Any = None
+    registry: Any = None
 
     @property
     def index_path(self) -> Path:
@@ -99,6 +100,7 @@ class ProfileBody(BaseModel):
 class PreferencesBody(BaseModel):
     theme: str | None = None
     default_page: str | None = None
+    dashboard: dict[str, Any] | None = None
 
 
 def _host_only(value: str | None) -> str:
@@ -149,6 +151,8 @@ def create_app(ctx: AppContext) -> FastAPI:
         openapi_url=None,
     )
     app.state.ctx = ctx
+    if ctx.registry is None:
+        ctx.registry = build_registry(vault=ctx.vault, log=ctx.log)
     allowed_hosts = _allowed_hostnames(ctx)
 
     @app.middleware("http")
@@ -208,6 +212,14 @@ def create_app(ctx: AppContext) -> FastAPI:
 
     def session_profile(request: Request) -> dict | None:
         return ctx.prefs.get_profile(request.cookies.get(PROFILE_COOKIE))
+
+    # -- plugin routers (Phase 4) -------------------------------------------
+    for plugin_router, plugin_id in ctx.registry.routers:
+        try:
+            app.include_router(plugin_router, dependencies=[Depends(require_auth)])
+        except Exception as exc:
+            if ctx.log:
+                ctx.log(f"[Web] Plugin '{plugin_id}' router could not load: {exc}")
 
     # -- public -----------------------------------------------------------------
 
@@ -298,11 +310,11 @@ def create_app(ctx: AppContext) -> FastAPI:
 
     @app.get("/api/nav")
     def nav(session: Session = Depends(require_auth)):
-        return {"items": get_nav_items()}
+        return {"items": ctx.registry.nav_items()}
 
     @app.get("/api/registry")
     def registry(session: Session = Depends(require_auth)):
-        return get_registry()
+        return ctx.registry.get_registry()
 
     @app.get("/api/branding")
     def branding(session: Session = Depends(require_auth)):
@@ -352,11 +364,13 @@ def create_app(ctx: AppContext) -> FastAPI:
                 "profile": None,
                 "theme": "system",
                 "default_page": "/",
+                "dashboard": None,
             }
         return {
             "profile": _public_profile(profile),
             "theme": profile.get("theme", "system"),
             "default_page": profile.get("default_page", "/"),
+            "dashboard": profile.get("dashboard"),
         }
 
     @app.put("/api/preferences")
@@ -376,7 +390,8 @@ def create_app(ctx: AppContext) -> FastAPI:
                 status_code=400, detail="Choose a valid default page.")
         try:
             updated = ctx.prefs.update_profile(
-                profile["id"], theme=theme, default_page=default_page)
+                profile["id"], theme=theme, default_page=default_page,
+                dashboard=body.dashboard)
         except KeyError:
             raise HTTPException(
                 status_code=409, detail="Set a display name first.") from None
@@ -386,6 +401,7 @@ def create_app(ctx: AppContext) -> FastAPI:
             "profile": _public_profile(updated),
             "theme": updated.get("theme", "system"),
             "default_page": updated.get("default_page", "/"),
+            "dashboard": updated.get("dashboard"),
         }
 
     # -- domain routers (Phase 1+) ------------------------------------------
@@ -401,6 +417,12 @@ def create_app(ctx: AppContext) -> FastAPI:
     except Exception as exc:
         if ctx.log:
             ctx.log(f"[Web] Jobs router could not load: {exc}")
+    try:
+        from .routers.files import router as files_router
+        app.include_router(files_router)
+    except Exception as exc:
+        if ctx.log:
+            ctx.log(f"[Web] Files router could not load: {exc}")
 
     # -- static frontend --------------------------------------------------------
 

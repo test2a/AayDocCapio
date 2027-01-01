@@ -36,6 +36,8 @@ export interface NavItem {
   path: string;
   icon: string;
   available: boolean;
+  dataEndpoint?: string;
+  plugin?: string;
 }
 
 export interface NavResponse {
@@ -55,11 +57,20 @@ export interface WidgetDefinition {
   defaultSize: WidgetSize;
   minSize: WidgetSize;
   order: number;
+  dataEndpoint?: string;
+  plugin?: string;
+}
+
+export interface PluginInfo {
+  id: string;
+  name: string;
+  description: string;
 }
 
 export interface RegistryResponse {
   version: 1;
   widgets: WidgetDefinition[];
+  plugins?: PluginInfo[];
 }
 
 export interface DocTypeOption {
@@ -194,10 +205,75 @@ export interface OverviewResponse {
   local_urls: string[];
 }
 
+export interface FileFolder {
+  id: string;
+  label: string;
+  folder_name: string;
+  client_folder: string;
+  file_count: number;
+  total_size: number;
+  total_size_label: string;
+}
+
+export interface FilesFoldersResponse {
+  client_id: string;
+  root_configured: boolean;
+  folders: FileFolder[];
+}
+
+export interface FileEntry {
+  name: string;
+  relative_path: string;
+  size: number;
+  size_label: string;
+  modified: string;
+  ext: string;
+  can_convert: boolean;
+}
+
+export interface FilesListResponse {
+  folder: string;
+  files: FileEntry[];
+}
+
+export interface ConvertFileBody {
+  client_id: string;
+  folder: string;
+  path: string;
+}
+
+export interface ConvertFileResponse {
+  ok: boolean;
+  message: string;
+  created: string[];
+  files: FileEntry[];
+}
+
+export interface DashboardLayoutItem {
+  id: string;
+  w: number;
+  h: number;
+  order: number;
+  hidden: boolean;
+}
+
+export interface DashboardLayout {
+  widgets: DashboardLayoutItem[];
+}
+
 export interface PreferencesResponse {
   profile: Profile | null;
   theme: ThemePreference;
   default_page: string;
+  dashboard?: DashboardLayout | null;
+}
+
+export interface PluginPageData {
+  title?: string;
+  markdown?: string;
+  items?: string[];
+  value?: string | number;
+  hint?: string;
 }
 
 export interface BrandingResponse {

@@ -1,14 +1,16 @@
 import type { ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Info, Users } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import type { OverviewResponse, WidgetDefinition } from "@/types";
+import { request } from "@/lib/api";
+import type { OverviewResponse, PluginPageData, WidgetDefinition } from "@/types";
 
 export interface WidgetProps {
   widget: WidgetDefinition;
   overview?: OverviewResponse;
 }
 
-function WidgetCard({
+export function WidgetCard({
   widget,
   children,
 }: {
@@ -118,6 +120,85 @@ export function ServerStatusWidget({ widget, overview }: WidgetProps) {
           : "Loading…"
       }
     />
+  );
+}
+
+/**
+ * Generic renderer for registry widgets that carry a `dataEndpoint` (plugins
+ * and future server widgets). The endpoint returns a small JSON object:
+ * `{markdown}`, `{value, hint}` or `{items}`. No core frontend change is
+ * needed to add a new widget of one of these kinds.
+ */
+export function PluginDataWidget({ widget }: WidgetProps) {
+  const endpoint = widget.dataEndpoint ?? "";
+  const query = useQuery({
+    queryKey: ["plugin-widget", widget.id, endpoint],
+    queryFn: () => request<PluginPageData>(endpoint),
+    enabled: Boolean(endpoint),
+    retry: false,
+  });
+
+  if (query.isPending) {
+    return (
+      <WidgetCard widget={widget}>
+        <p className="text-sm text-muted-foreground">Loading...</p>
+      </WidgetCard>
+    );
+  }
+  if (query.isError) {
+    return (
+      <WidgetCard widget={widget}>
+        <p className="text-sm text-destructive">
+          This widget could not load its data.
+        </p>
+      </WidgetCard>
+    );
+  }
+  const data = query.data ?? {};
+  if (typeof data.markdown === "string" && data.markdown.trim()) {
+    return (
+      <MarkdownWidget widget={widget}>
+        <p className="whitespace-pre-line">{data.markdown}</p>
+        {Array.isArray(data.items) && data.items.length > 0 ? (
+          <ul className="list-disc space-y-1 pl-5">
+            {data.items.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        ) : null}
+      </MarkdownWidget>
+    );
+  }
+  if (data.value !== undefined && data.value !== null) {
+    return (
+      <StatWidget
+        widget={widget}
+        value={String(data.value)}
+        hint={data.hint}
+      />
+    );
+  }
+  if (Array.isArray(data.items)) {
+    return (
+      <WidgetCard widget={widget}>
+        {data.items.length > 0 ? (
+          <ul className="list-disc space-y-1 pl-5 text-sm">
+            {data.items.map((item) => (
+              <li key={item}>{String(item)}</li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">Nothing to show.</p>
+        )}
+      </WidgetCard>
+    );
+  }
+  return (
+    <WidgetCard widget={widget}>
+      <p className="text-sm text-muted-foreground">
+        {data.hint || "No data was returned by this widget."}
+      </p>
+    </WidgetCard>
   );
 }
 

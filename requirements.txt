@@ -17,6 +17,8 @@ faster-whisper>=1.0.0  # Offline speech-to-text that reads the ITAT audio captch
 imageio-ffmpeg>=0.5.1  # Bundled ffmpeg binary: ITAT audio captcha (no system ffmpeg needed)
 fastapi>=0.115.0       # Local web frontend API (F-74)
 uvicorn>=0.30.0        # In-process ASGI server for the web frontend (F-74)
+python-multipart>=0.0.9  # Multipart uploads for web client import (F-74)
+sse-starlette>=2.0.0   # SSE helpers for job event streams (F-74)
 
 # ── Build-only dependencies (Windows Nuitka standalone executable) ─────────────
 # These are NOT needed to run the application — only to build the .exe on Windows.
@@ -26,5 +28,3 @@ uvicorn>=0.30.0        # In-process ASGI server for the web frontend (F-74)
 # nuitka          Python-to-C compiler (creates the standalone binary)
 # ordered-set     Required by Nuitka's dependency resolver
 # zstandard       Required by Nuitka for compressed output
-python-multipart>=0.0.9
-sse-starlette>=2.0.0

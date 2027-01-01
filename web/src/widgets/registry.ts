@@ -8,6 +8,7 @@ import {
   ServerStatusWidget,
   StatWidget,
   MarkdownWidget,
+  PluginDataWidget,
   type WidgetProps,
 } from "@/widgets/builtins";
 
@@ -38,7 +39,10 @@ export const builtinWidgetComponents: Record<string, ComponentType<WidgetProps>>
 export function resolveWidgetComponent(
   widget: WidgetDefinition,
 ): ComponentType<WidgetProps> | null {
-  return builtinWidgetComponents[widget.id] ?? null;
+  const builtin = builtinWidgetComponents[widget.id];
+  if (builtin) return builtin;
+  if (widget.dataEndpoint) return PluginDataWidget;
+  return null;
 }
 
 export function isKnownWidget(widget: WidgetDefinition): boolean {

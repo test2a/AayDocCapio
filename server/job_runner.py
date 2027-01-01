@@ -15,6 +15,7 @@ from automation.browser import BrowserManager
 from automation.errors import _friendly_error
 from config import _default_download_dir
 from core.batch_runner import BatchHooks, mask_pan, run_batch
+from core.log_history import log_store_for
 from core.years import load_ay_list, resolve_year_specs
 from vault import portal_login
 
@@ -71,7 +72,7 @@ def create_job_runner(vault, log: Callable[[str], None] | None = None):
         record = queue.get(job_id)
         if not record:
             return
-        params = record.get("params") or {}
+        params = queue.params(job_id)
         client_ids = [str(x) for x in (params.get("client_ids") or []) if str(x)]
         year_labels = [str(x) for x in (params.get("year_labels") or []) if str(x)]
         doc_type_ids = [str(x) for x in (params.get("doc_types") or []) if str(x)]
@@ -117,12 +118,9 @@ def create_job_runner(vault, log: Callable[[str], None] | None = None):
                 except Exception:
                     pass
 
-        # Mark all rows waiting/running transitions through callbacks.
-        cancel = queue._get_record(job_id).cancel_event if queue._get_record(job_id) else None
-
+        # Stop requests set the queue's cancel flag; the batch runner checks it.
         def is_running() -> bool:
-            rec = queue._get_record(job_id)
-            return rec is not None and not rec.cancel_event.is_set()
+            return not queue.is_cancelled(job_id)
 
         def row_id(client_id: str, year_label: str) -> str:
             return f"{client_id}::{year_label}"
@@ -136,8 +134,10 @@ def create_job_runner(vault, log: Callable[[str], None] | None = None):
             cid = str(target.get("id") or "")
             status = _redact_pan(str(text or ""))
             terminal = any(status.startswith(p) for p in ("\u2705", "\u274c", "\U0001f550", "\u23f9", "\u2b1c", "\u26a0"))
-            # "Queued for retry" is not a final row state.
-            if status.startswith("\U0001f550 Queued for retry"):
+            # "Logged in to ITD" and "Queued for retry" are progress states,
+            # not final row outcomes.
+            if status.startswith("\U0001f550 Queued for retry") or \
+                    status.startswith("\u2705 Logged in to ITD"):
                 terminal = False
             queue.set_row_status(job_id, cid, ay_label, status, terminal=terminal)
             queue.update_message(job_id, status)
@@ -146,10 +146,13 @@ def create_job_runner(vault, log: Callable[[str], None] | None = None):
             cid = str(target.get("id") or "")
             # Keep existing terminal status text when present.
             current = queue.row_status(job_id, cid, ay_label)
+            queued_retry = current.startswith("\U0001f550 Queued for retry")
             if not current or current == "Waiting":
                 queue.set_row_status(job_id, cid, ay_label, "Finished", terminal=True)
             else:
-                queue.set_row_status(job_id, cid, ay_label, current, terminal=True)
+                queue.set_row_status(
+                    job_id, cid, ay_label, current,
+                    terminal=not queued_retry)
 
         def on_target_path(target: dict, pan: str, ay_label: str, out_path: str) -> None:
             # Do not expose local filesystem paths in job rows/events beyond fixed output dir.
@@ -159,7 +162,7 @@ def create_job_runner(vault, log: Callable[[str], None] | None = None):
         hooks = BatchHooks(
             vault=vault,
             log=qlog,
-            log_store=None,
+            log_store=log_store_for(vault),
             browser_manager=manager,
             login_itd=login_itd,
             logout_itd=logout_itd,
@@ -202,7 +205,7 @@ def create_job_runner(vault, log: Callable[[str], None] | None = None):
             except Exception as exc:
                 qlog(f"[Warning] 26AS conversion could not run: {_friendly_error(str(exc))}")
 
-        if cancel is not None and cancel.is_set():
+        if queue.is_cancelled(job_id):
             qlog("Download stopped.")
         else:
             qlog("Download finished.")

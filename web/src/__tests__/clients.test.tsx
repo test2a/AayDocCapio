@@ -69,11 +69,11 @@ describe("clients page", () => {
     await user.click(await screen.findByRole("option", { name: /^gst$/i }));
 
     await waitFor(() => {
-      expect(screen.queryByText("Third Sample Client")).not.toBeInTheDocument();
+      expect(screen.queryByText("Sample Client")).not.toBeInTheDocument();
     });
     // Sample Client has no GST, so only the GST-enabled clients remain.
-    expect(screen.queryByText("Sample Client")).not.toBeInTheDocument();
     expect(screen.getByText("Second Sample Client")).toBeInTheDocument();
+    expect(screen.getByText("Third Sample Client")).toBeInTheDocument();
 
     await user.click(screen.getByRole("combobox", { name: /filter by source/i }));
     await user.click(await screen.findByRole("option", { name: /all sources/i }));

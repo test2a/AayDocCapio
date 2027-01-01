@@ -215,15 +215,17 @@ def test_registry_and_nav(build_client):
     client, _ = build_client()
     nav = client.get("/api/nav").json()["items"]
     ids = [item["id"] for item in nav]
-    assert ids == ["dashboard", "settings"]
+    assert ids == ["dashboard", "clients", "downloads", "documents", "settings"]
     assert all(item["available"] for item in nav)
+    assert [item["path"] for item in nav] == [
+        "/", "/clients", "/downloads", "/documents", "/settings"]
     registry = client.get("/api/registry").json()
     assert registry["version"] == 1
     widget_ids = [widget["id"] for widget in registry["widgets"]]
     assert {"client-count", "queue-status", "server-status",
             "sample-notice"}.issubset(widget_ids)
     for widget in registry["widgets"]:
-        assert widget["kind"] in ("stat", "markdown")
+        assert widget["kind"] in ("stat", "markdown", "list")
         assert widget["defaultSize"]["w"] >= widget["minSize"]["w"]
 
 

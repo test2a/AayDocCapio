@@ -2359,6 +2359,20 @@ class AayDocCapioApp(QMainWindow):
         self.vault.update_setting("web_port", port)
         self.vault.update_setting("web_bind_mode", mode)
         self.vault.update_setting("web_access_mode", access)
+        if hasattr(self, "chk_web_sample_plugin"):
+            enabled = self.vault.get_setting("web_plugins", [])
+            if isinstance(enabled, str):
+                enabled = [x.strip() for x in enabled.split(",") if x.strip()]
+            elif isinstance(enabled, (list, tuple, set)):
+                enabled = [str(x).strip() for x in enabled if str(x).strip()]
+            else:
+                enabled = []
+            if self.chk_web_sample_plugin.isChecked():
+                if "sample_notice" not in enabled:
+                    enabled.append("sample_notice")
+            else:
+                enabled = [x for x in enabled if x != "sample_notice"]
+            self.vault.update_setting("web_plugins", enabled)
         if access == "token":
             try:
                 from server.auth import ensure_access_token
@@ -2385,6 +2399,23 @@ class AayDocCapioApp(QMainWindow):
         self.chk_web_enabled.setStyleSheet(self.chk_headless.styleSheet())
         self.chk_web_enabled.stateChanged.connect(self._on_web_enabled_toggled)
         layout.addWidget(self.chk_web_enabled)
+
+        self.chk_web_sample_plugin = QCheckBox(
+            "Enable sample plugin (Sample Notice widget and page)")
+        saved_plugins = self.vault.get_setting("web_plugins", [])
+        if isinstance(saved_plugins, str):
+            saved_plugins = [x.strip() for x in saved_plugins.split(",") if x.strip()]
+        if not isinstance(saved_plugins, (list, tuple, set)):
+            saved_plugins = []
+        self.chk_web_sample_plugin.setChecked(
+            "sample_notice" in [str(x).strip() for x in saved_plugins])
+        self.chk_web_sample_plugin.setToolTip(
+            "Loads the example plugin in plugins/sample_notice. It adds a "
+            "dashboard widget and a page without changing the core web UI.\n"
+            "Click Apply & Restart after changing this.")
+        self.chk_web_sample_plugin.setStyleSheet(self.chk_headless.styleSheet())
+        self.chk_web_sample_plugin.stateChanged.connect(self._apply_web_settings)
+        layout.addWidget(self.chk_web_sample_plugin)
 
         field_style = (
             f"QLineEdit{{border:1px solid {t.border};border-radius:6px;"

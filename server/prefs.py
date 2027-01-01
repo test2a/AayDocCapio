@@ -12,7 +12,41 @@ import threading
 import uuid
 
 VALID_THEMES = ("system", "light", "dark")
-VALID_DEFAULT_PAGES = ("/", "/clients", "/downloads", "/settings")
+VALID_DEFAULT_PAGES = ("/", "/clients", "/downloads", "/documents", "/settings")
+
+
+def clean_dashboard_layout(value) -> dict:
+    """Validate and trim a saved dashboard layout from a profile."""
+    if value is None:
+        return {"widgets": []}
+    if not isinstance(value, dict):
+        raise ValueError("Dashboard layout is not valid.")
+    widgets = value.get("widgets")
+    if not isinstance(widgets, list) or len(widgets) > 60:
+        raise ValueError("Dashboard layout is not valid.")
+    cleaned = []
+    seen = set()
+    for item in widgets:
+        if not isinstance(item, dict):
+            raise ValueError("Dashboard layout is not valid.")
+        widget_id = str(item.get("id") or "").strip()[:100]
+        if not widget_id or widget_id in seen:
+            continue
+        seen.add(widget_id)
+        try:
+            w = int(item.get("w", 3))
+            h = int(item.get("h", 2))
+            order = int(item.get("order", len(cleaned)))
+        except (TypeError, ValueError):
+            raise ValueError("Dashboard layout is not valid.") from None
+        cleaned.append({
+            "id": widget_id,
+            "w": max(1, min(3, w)),
+            "h": max(1, min(4, h)),
+            "order": max(0, min(9999, order)),
+            "hidden": bool(item.get("hidden", False)),
+        })
+    return {"widgets": cleaned}
 
 
 class PreferencesStore:
@@ -74,6 +108,7 @@ class PreferencesStore:
                 "name": clean,
                 "theme": "system",
                 "default_page": "/",
+                "dashboard": None,
                 "updated_at": self._now(),
             }
             self._data["profiles"][profile_id] = record
@@ -82,7 +117,8 @@ class PreferencesStore:
 
     def update_profile(self, profile_id: str, *, name: str | None = None,
                        theme: str | None = None,
-                       default_page: str | None = None) -> dict:
+                       default_page: str | None = None,
+                       dashboard: dict | None = None) -> dict:
         with self._lock:
             record = self._data["profiles"].get(profile_id)
             if not isinstance(record, dict):
@@ -100,6 +136,8 @@ class PreferencesStore:
                 if default_page not in VALID_DEFAULT_PAGES:
                     raise ValueError("Choose a valid default page.")
                 record["default_page"] = default_page
+            if dashboard is not None:
+                record["dashboard"] = clean_dashboard_layout(dashboard)
             record["updated_at"] = self._now()
             self._data["profiles"][profile_id] = record
             self._save()

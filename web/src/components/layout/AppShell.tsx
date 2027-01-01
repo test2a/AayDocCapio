@@ -26,19 +26,22 @@ import { useUiStore } from "@/store/ui-store";
 import type { NavItem, Profile } from "@/types";
 import { ClientsPage } from "@/pages/ClientsPage";
 import { DashboardPage } from "@/pages/DashboardPage";
+import { DocumentsPage } from "@/pages/DocumentsPage";
 import { DownloadsPage } from "@/pages/DownloadsPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
 import { PlaceholderPage } from "@/pages/PlaceholderPage";
+import { PluginPage } from "@/pages/PluginPage";
 import { SettingsPage } from "@/pages/SettingsPage";
 
 const FALLBACK_NAV: NavItem[] = [
   { id: "dashboard", label: "Dashboard", path: "/", icon: "layout-dashboard", available: true },
   { id: "clients", label: "Clients", path: "/clients", icon: "users", available: true },
   { id: "downloads", label: "Downloads", path: "/downloads", icon: "download", available: true },
+  { id: "documents", label: "Documents", path: "/documents", icon: "files", available: true },
   { id: "settings", label: "Settings", path: "/settings", icon: "settings", available: true },
 ];
 
-const KNOWN_PATHS = new Set(["/", "/settings", "/clients", "/downloads"]);
+const KNOWN_PATHS = new Set(["/", "/settings", "/clients", "/downloads", "/documents"]);
 
 interface AppShellProps {
   profile: Profile;
@@ -262,6 +265,7 @@ export function AppShell({ profile, authMode, isTokenMode }: AppShellProps) {
             <Route path="/" element={<DashboardPage profileName={profile.name} />} />
             <Route path="/clients" element={<ClientsPage />} />
             <Route path="/downloads" element={<DownloadsPage />} />
+            <Route path="/documents" element={<DocumentsPage />} />
             <Route
               path="/settings"
               element={<SettingsPage profile={profile} authMode={authMode} />}
@@ -270,7 +274,13 @@ export function AppShell({ profile, authMode, isTokenMode }: AppShellProps) {
               <Route
                 key={item.id}
                 path={item.path}
-                element={<PlaceholderPage title={item.label} available={item.available} />}
+                element={
+                  item.dataEndpoint ? (
+                    <PluginPage item={item} />
+                  ) : (
+                    <PlaceholderPage title={item.label} available={item.available} />
+                  )
+                }
               />
             ))}
             <Route path="*" element={<NotFoundPage />} />

@@ -73,6 +73,32 @@ AayDocCapio/
 │   ├── widgets.py              # Reusable Qt widgets
 │   ├── dialogs.py              # Modal dialogs
 │   └── helpers.py              # UI helper functions
+├── core/                       # Qt-free shared modules (desktop + web)
+│   ├── automation_gate.py      # Process-wide gate: one browser batch at a time
+│   ├── batch_runner.py         # Shared download batch runner (run_batch, BatchHooks)
+│   ├── client_delete.py        # Quarantined client-deletion helpers
+│   ├── client_presence.py      # Vault-backed identity lookup for document lists
+│   ├── files.py                # Safe file listing, download, zip and conversion (Phase 2)
+│   ├── jobs.py                 # FIFO download job queue, history and SSE events
+│   ├── log_history.py          # Shared download log-history store
+│   ├── vault_lock.py           # Per-vault-path re-entrant lock
+│   └── years.py                # Assessment-year resolution helpers
+├── server/                     # FastAPI backend for the local web interface (F-74)
+│   ├── app.py                  # App factory, auth middleware, security headers, routes
+│   ├── auth.py                 # Access-token gate and in-memory sessions
+│   ├── job_runner.py           # Headless web job runner over core/batch_runner.py
+│   ├── net.py                  # LAN/loopback bind planning
+│   ├── prefs.py                # Per-profile web preferences (web_preferences.json)
+│   ├── registry.py             # Built-in nav/widgets plus local plugin discovery
+│   ├── runtime.py              # Background Uvicorn thread and JobQueue wiring
+│   └── routers/
+│       ├── clients.py          # Clients CRUD, meta, export, template, import API
+│       ├── files.py            # Documents API: folders, list, download, zip, convert
+│       └── jobs.py             # Download jobs API and SSE events
+├── plugins/                    # Local web plugins (F-74 Phase 4; disabled by default)
+│   └── sample_notice/          # Example plugin: nav page, endpoint and dashboard widget
+├── web/                        # React + TypeScript + Vite frontend (built to web/dist)
+├── tests/web/                  # Web backend/API tests (synthetic data only)
 ├── scripts/
 │   ├── bump.sh                 # Version bump helper
 │   ├── release.sh              # Full release automation (Linux/WSL)
@@ -97,6 +123,8 @@ AayDocCapio/
 - **`selected_ids` set** is the source of truth for client selection state. Checkbox visual state and count label must always be derived from this set, never the other way around.
 - **Theme detection** — use `getattr(_t(), "name", "").lower() != "light"` to check for dark mode. `_t()` returns the active `ThemeColors` instance.
 - **Document lists follow the vault (B-145)** — every view that lists downloaded files (`ui/eproceedings_model.build_cases`, `ui/gst_proceedings_model._scan_cases`, `automation/challan_index.scan_saved_challans`) skips a client folder whose PAN / GST username / TDS login is not in the vault, and never walks an underscore folder such as `_Deleted Clients`. The identities come from `core/client_presence.py`; a new document-list reader must call `identities_from_clients(...)` too. Filtering is read-side only — files are never renamed or erased.
+- **Web interface shares the automation layer (F-74)** — the desktop app and the browser UI (`server/` + `web/`, documented in `Documentation/WEB_FRONTEND.md`) both run downloads through the Qt-free `core/batch_runner.run_batch`. Desktop and web jobs share the process-wide `core/automation_gate.AUTOMATION_GATE` (one browser batch at a time) and the per-vault-path re-entrant lock in `core/vault_lock.py`. `core/jobs.py` runs one FIFO web job at a time on the server thread; `server/job_runner.py` creates a fresh headless `BrowserManager` per job. Web APIs require a session (implicit in open mode), mutating `/api/*` calls need `X-Requested-With: AayDocCapioWeb`, and responses/job records/logs never include secrets, DOB, full PANs or local file paths. Phases 1, 2 and 4 are available: Phase 2 Documents serves files from the configured server download folder through `core/files.py` / `server/routers/files.py` and rejects traversal, absolute/drive paths, symlinks and Windows junctions/reparse points; Phase 4 adds per-profile dashboard layouts (`server/prefs.py`) and local plugins under `plugins/` loaded by `server/registry.py`.
+- **Web plugin SDK convention (F-74 Phase 4)** — each folder under `plugins/` with `__init__.py` or `plugin.py` exposes `register(api)` and calls `api.add_nav(item)`, `api.add_widget(manifest)` and/or `api.add_router(router)`. Enabled plugin ids come from the vault setting `web_plugins` (list or comma-separated string, default off). Plugin routers are mounted with the session auth dependency; missing or broken plugins are logged and skipped. A widget/nav `dataEndpoint` returns `{markdown, items}` or `{value, hint}`, rendered generically by the frontend so no core frontend edit or rebuild is needed. `plugins/sample_notice/` is the example; keep sample/plugin content synthetic.
 
 ---
 
@@ -198,6 +226,11 @@ vault.save_client(pan, name, pwd, dob)       # add/update
 vault.record_download(pan, ay, status, path) # persist download status
 vault.get_download_history(ay_label)         # → {pan: {status, path, ts}}
 ```
+
+Every `VaultManager` for the same vault file shares a re-entrant lock from
+`core/vault_lock.py` (`vault_lock(path)`), so desktop edits, web API writes and
+job status updates cannot interleave their read-modify-write cycles. New vault
+write methods must stay under that lock.
 
 ---
 
@@ -536,6 +569,19 @@ item.setBackground(QColor(_bt.bg_table))
 
 Download workers run in a `QThread`. Update UI only via Qt signals — never call widget methods from a worker thread directly.
 
+The web job worker is a separate thread in `core/jobs.py` running jobs on the server runtime's asyncio loop (`server/runtime.py`); it must never touch Qt widgets. Shared vault writes are serialised by `core/vault_lock.py`, and browser automation from both desktop and web must hold `AUTOMATION_GATE` and run through `core/batch_runner.run_batch`.
+
+### Web backend and frontend (F-74)
+
+- Shared job/domain code belongs in `core/` and must stay Qt-free (no PyQt imports) so it can be tested without a display. `server/` code runs on a background thread and must not create or touch Qt widgets.
+- Every `/api/*` route except the public auth/health routes requires a session dependency. Client API responses must use the public field allowlist plus the booleans `has_it_credential`, `has_birth_date`, `has_gst_credential` and `has_tds_credential`; never return passwords, GST/TDS passwords, DOB, encrypted fields or the access token. Blank/omitted secrets on update keep the stored value.
+- Job rows, job logs and SSE events must not contain credentials, full PANs or local file paths. Log lines pass through `_safe_log_line` in `server/job_runner.py` (masks PANs, redacts `password`/`dob`/`token`/`secret` values). Validate every job request server-side (existing clients, enabled years, registered document types) and keep the output directory fixed server-side. Credentials are resolved from the vault only inside the running job.
+- `GET /api/clients/export` intentionally returns plain-text passwords like the desktop export; document that warning wherever export is exposed. Import accepts `.xlsx` or `.csv` with the template columns.
+- Tests in `tests/web/` use synthetic placeholders only and must send `X-Requested-With: AayDocCapioWeb` on mutating requests. Run `.venv\Scripts\python -m pytest tests/web -q` (or `.venv/bin/python`).
+- Frontend changes: run `cd web && npm run typecheck && npm run test && npm run build` and commit the updated `web/dist`. Node 20+ is required for contributors (CI uses Node 22). Any new dependency must be AGPL-compatible (`scripts/check_licenses.py`).
+- **Documents/files security (F-74 Phase 2)** — `core/files.py` is the only place that resolves downloaded file paths. Resolve against the configured server download root and the client's own vault-identity folders; reject `..`, absolute/drive paths, NUL bytes, symlinks and Windows junctions/reparse points (`_is_link_like` checks `is_symlink`, `is_junction`, `os.path.isjunction` and `FILE_ATTRIBUTE_REPARSE_POINT`). Do not replace this with a plain `Path.resolve()` containment check alone, because on Windows a junction resolves to its target and can escape the intended folder. Zip downloads use a temporary file cleaned up after the response. Conversion reads the client's PAN/DOB from the vault server-side and never returns secrets or DOB. Keep `POST /api/files/convert` behind the CSRF header.
+- **Dashboard layout and plugins (F-74 Phase 4)** — dashboard layout is stored per profile in `web_preferences.json` via `PUT /api/preferences` and validated/clamped in `server/prefs.py` (width 1–3, height 1–4, order 0–9999, at most 60 unique widget ids). It is a preference, not an auth boundary. Plugins are trusted local code: only load ids listed in `web_plugins`, catch and log failures, and mount plugin routers with the session auth dependency. Do not hardcode plugin widgets in core frontend files; use the generic `dataEndpoint` renderer. Sample plugin content must stay synthetic.
+
 ---
 
 ## Common Pitfalls
@@ -549,6 +595,9 @@ Download workers run in a `QThread`. Update UI only via Qt signals — never cal
 | AIS always flagged "too large" | Don't include `"ais utility"` in the too-large regex — it's always present in the modal |
 | `⚠️` statuses not shown in main grid | `"⚠"` must be in terminal prefixes in local `set_status` |
 | PDF unlock fails | Verify DOB in vault matches PAN card exactly (DD-MM-YYYY format) |
+| Web Documents exposes or follows a linked folder/file | Reject symlinks and Windows junctions/reparse points via `core/files.py` `_is_link_like`; never rely only on resolved-path checks |
+| Web plugin fails to load or is ignored | Check `plugins/<id>/__init__.py` exists, `register(api)` is defined, the id is in the `web_plugins` vault setting, and the web server was restarted |
+| Web dashboard layout not saved | A profile display name must be set first; layout is saved per profile in `web_preferences.json` with server-side clamping |
 
 ---
 

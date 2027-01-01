@@ -87,6 +87,32 @@ automation/
   downloader_ais_tis.py  — AIS/TIS download
   as26_converter.py      — 26AS TXT parser
   errors.py              — Human-readable error messages
+core/
+  automation_gate.py     — Process-wide gate: one browser batch at a time
+  batch_runner.py        — Qt-free shared download batch runner (desktop + web)
+  client_delete.py       — Quarantined client-deletion helpers
+  client_presence.py     — Vault-backed identity lookup for document lists
+  files.py               — Safe server-side file listing, download, zip and conversion
+  jobs.py                — FIFO download job queue, history and SSE events
+  log_history.py         — Shared download log-history store
+  vault_lock.py          — Per-vault-path re-entrant lock
+  years.py               — Assessment-year resolution helpers
+server/
+  app.py                 — FastAPI app, auth, security headers, shell and API routes
+  auth.py                — Access-token gate and in-memory sessions
+  job_runner.py          — Headless web job runner over core/batch_runner.py
+  net.py                 — LAN/loopback bind planning
+  prefs.py               — Per-profile web preferences (web_preferences.json)
+  registry.py            — Built-in nav/widgets plus local plugin discovery
+  runtime.py             — Background Uvicorn thread and JobQueue wiring
+  routers/
+    clients.py           — Clients CRUD, meta, export, template, import API
+    files.py             — Documents API: folders, list, download, zip, convert
+    jobs.py              — Download jobs API and SSE events
+plugins/
+  sample_notice/         — Example local plugin (Sample Notice nav page and widget)
+web/                     — React + TypeScript + Vite frontend (built into web/dist)
+tests/web/               — Web backend/API tests (synthetic data only)
 scripts/
   release.sh             — GitHub release automation (--dry-run, --rerun)
   bump.sh                — Version bump utility
@@ -94,6 +120,24 @@ scripts/
 resources/               — Icons, checkmark image
 assessment_years.json    — AY/TY list (editable via Settings → Manage Years)
 ```
+
+The local web interface (F-74 Phases 1, 2 and 4) runs inside the desktop app:
+`server/` serves the API and built `web/dist` on a background thread, and web
+download jobs run through `core/jobs.py` and `server/job_runner.py` using the
+same `core/batch_runner.py` as desktop batches. Phase 2 adds Documents
+(`server/routers/files.py` and `core/files.py`): files stay in the configured
+server download folder, only the client's own folders are listed or served,
+and traversal, absolute/drive paths, symlinks and Windows junctions/reparse
+points are rejected before download, zip or 26AS/AIS conversion. Phase 4 adds
+editable per-profile dashboard layouts, the plugin registry in
+`server/registry.py`, and the example plugin in `plugins/sample_notice/`.
+Plugins are enabled through the `web_plugins` vault setting (default off):
+each plugin folder exposes `register(api)` and calls `add_nav`, `add_widget`
+and/or `add_router`; broken plugins are logged and skipped. Desktop and web
+share the process-wide `core/automation_gate.py` gate and the per-vault-path
+lock in `core/vault_lock.py`; download log history lives in
+`core/log_history.py`. See [WEB_FRONTEND.md](WEB_FRONTEND.md) for setup,
+security, the browser API and the plugin SDK.
 
 New tables must sort with `ui/table_sort.py`. Do not call
 `QTableWidget.setSortingEnabled` when cells contain widgets (checkboxes,

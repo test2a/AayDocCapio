@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from config import _app_dir, _bundled_dir, _default_download_dir
 from core.years import ay_json_path, load_ay_list
 from server.app import AppContext
-from server.auth import Session
+from server.auth import SESSION_COOKIE, Session
 from automation.batch_handlers import DOC_TYPE_LABELS, HANDLERS
 from core.automation_gate import AUTOMATION_GATE
 
@@ -37,11 +37,11 @@ def _ctx(request: Request) -> AppContext:
 
 def require_auth_dep(request: Request, response: Response) -> Session:
     ctx = _ctx(request)
-    session = ctx.auth.get_session(request.cookies.get("adc_session"))
+    session = ctx.auth.get_session(request.cookies.get(SESSION_COOKIE))
     if session is None and ctx.auth.auth_mode == "open":
         session = ctx.auth.create_session()
         response.set_cookie(
-            key="adc_session",
+            key=SESSION_COOKIE,
             value=ctx.auth.cookie_value(session.sid),
             max_age=7 * 24 * 60 * 60,
             httponly=True,

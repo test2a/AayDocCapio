@@ -16,6 +16,7 @@ import copy
 import datetime
 import json
 import os
+import re
 import tempfile
 import threading
 import uuid
@@ -28,6 +29,16 @@ TERMINAL_STATUSES = ("completed", "stopped", "failed")
 
 def _now() -> str:
     return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+
+
+def _safe_error(text: str) -> str:
+    """Mask PAN-like identifiers and obvious secret pairs in job errors."""
+    value = re.sub(
+        r"\b[A-Z]{5}[0-9]{4}[A-Z]\b", "XXXXX0000A", str(text or ""),
+        flags=re.IGNORECASE)
+    return re.sub(
+        r"(?i)\b(password|dob|token|secret)\s*[:=]\s*[^\s,;]+",
+        r"\1=[hidden]", value)
 
 
 @dataclass
@@ -127,7 +138,12 @@ class JobQueue:
                 record.cancel_event.set()
                 self._jobs[record.id] = record
                 self._order.append(record.id)
-                self._seq[record.id] = len(record.logs)
+                max_log_seq = max((int(l.get("seq") or 0) for l in record.logs), default=0)
+                try:
+                    saved_seq = int(item.get("seq") or 0)
+                except (TypeError, ValueError):
+                    saved_seq = 0
+                self._seq[record.id] = max(len(record.logs), max_log_seq, saved_seq)
                 self._events[record.id] = []
             self._order = self._order[-self._max_history:]
         finally:
@@ -301,6 +317,17 @@ class JobQueue:
     def _get_record(self, job_id: str) -> JobRecord | None:
         with self._lock:
             return self._jobs.get(job_id)
+
+    def params(self, job_id: str) -> dict:
+        """Internal copy of the validated submit params (never sent in API)."""
+        with self._lock:
+            record = self._jobs.get(job_id)
+            return copy.deepcopy(record.params) if record is not None else {}
+
+    def is_cancelled(self, job_id: str) -> bool:
+        with self._lock:
+            record = self._jobs.get(job_id)
+            return bool(record is not None and record.cancel_event.is_set())
 
     def stats(self, job_id: str) -> dict:
         with self._lock:
@@ -517,7 +544,7 @@ class JobQueue:
             pass
         except Exception as exc:  # noqa: BLE001 - job failure must be reported
             if not record.cancel_event.is_set():
-                record.error = str(exc) or type(exc).__name__
+                record.error = _safe_error(str(exc) or type(exc).__name__)
         finally:
             with self._lock:
                 self._running = None
@@ -531,6 +558,10 @@ class JobQueue:
                 elif record.error:
                     record.status = "failed"
                     record.message = "The download job failed."
+                    for row in record.rows:
+                        if not row.get("terminal"):
+                            row["status"] = "Failed"
+                            row["terminal"] = True
                 else:
                     record.status = "completed"
                     record.message = "Download job finished."

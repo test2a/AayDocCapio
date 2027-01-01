@@ -6,7 +6,7 @@ Do not edit by hand; re-run the script after dependency changes.
 All listed licences are accepted as AGPL-3.0-or-later compatible by the
 decision recorded in `Documentation/ADR-web-frontend.md`.
 
-Total packages: 374
+Total packages: 376
 
 | Scope | Package | Version | Licence |
 |---|---|---|---|
@@ -373,8 +373,10 @@ Total packages: 374
 | python-runtime | PyQt6 | 6.12.2 | GPL-3.0-only |
 | python-runtime | PyQt6-Qt6 | 6.12.1 | LGPL-3.0-only |
 | python-runtime | PyQt6_sip | 13.13.2 | BSD-2-Clause |
+| python-runtime | python-multipart | 0.0.37 | Apache-2.0 |
 | python-runtime | PyYAML | 6.0.5 | MIT |
 | python-runtime | requests | 2.34.2 | Apache-2.0 |
+| python-runtime | sse-starlette | 5.0.1 | BSD-3-Clause |
 | python-runtime | starlette | 1.11.2 | BSD-3-Clause |
 | python-runtime | tokenizers | 0.23.3 | Apache-2.0 |
 | python-runtime | tqdm | 4.70.2 | MIT, MPL-2.0 |

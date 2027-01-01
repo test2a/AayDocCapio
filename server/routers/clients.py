@@ -14,10 +14,11 @@ from starlette.background import BackgroundTask
 from pydantic import BaseModel, Field
 
 from config import _app_dir, _bundled_dir, _default_download_dir
-from core.client_delete import delete_clients
+from core.client_delete import delete_clients, result_message
+from core.log_history import log_store_for
 from core.years import ay_json_path, load_ay_list
 from server.app import AppContext
-from server.auth import Session
+from server.auth import SESSION_COOKIE, Session
 from automation.batch_handlers import DOC_TYPE_LABELS
 
 router = APIRouter(prefix="/api/clients", tags=["clients"])
@@ -53,11 +54,11 @@ def _ctx(request: Request) -> AppContext:
 def require_auth_dep(request: Request, response: Response) -> Session:
     ctx = _ctx(request)
     # replicate app auth logic
-    session = ctx.auth.get_session(request.cookies.get("adc_session"))
+    session = ctx.auth.get_session(request.cookies.get(SESSION_COOKIE))
     if session is None and ctx.auth.auth_mode == "open":
         session = ctx.auth.create_session()
         response.set_cookie(
-            key="adc_session",
+            key=SESSION_COOKIE,
             value=ctx.auth.cookie_value(session.sid),
             max_age=7 * 24 * 60 * 60,
             httponly=True,
@@ -231,12 +232,14 @@ def delete_client(client_id: str, request: Request, response: Response,
     if existing is None:
         raise HTTPException(status_code=404, detail="Client not found.")
     root = _download_root(ctx.vault)
-    reports = delete_clients(ctx.vault, [client_id], root=root, permanent=False, quarantine=True)
+    reports = delete_clients(
+        ctx.vault, [client_id], root=root, permanent=False, quarantine=True,
+        log_store=log_store_for(ctx.vault))
     if not reports:
         raise HTTPException(status_code=404, detail="Client not found.")
-    report = reports[0]
-    message = report.to_line()
-    return {"ok": True, "deleted": 1, "message": message}
+    title, body, _warnings = result_message(reports)
+    message = f"{title}. {body}".strip() if title else body
+    return {"ok": True, "deleted": len(reports), "message": message or "Client deleted."}
 
 
 @router.get("/export")

@@ -1,8 +1,9 @@
 # ADR: Local Web Frontend on the LAN (F-74)
 
 - **Date:** 2027-01-01
-- **Status:** Accepted — Phase 0 implemented; Phases 1–4 are tracked in the
-  issue and the untracked plan `PlansofThisProject/F-74_extensible_web_frontend.md`.
+- **Status:** Accepted — Phases 0, 1, 2 and 4 implemented; Phase 3 workspace
+  screens are tracked in the issue and the untracked plan
+  `PlansofThisProject/F-74_extensible_web_frontend.md`.
 - **Issue:** [#74](https://github.com/test2a/AayDocCapio/issues/74)
 
 ## Context
@@ -22,8 +23,8 @@ the decisions that are hardest to change and the security trade-offs.
 React with TypeScript strict mode, Vite, Tailwind CSS and shadcn/ui-style
 components on Radix primitives. TanStack Query handles server state, React
 Router handles routes, Zustand holds small UI state, and Lucide supplies icons.
-The stack has a large component ecosystem for the workspace screens in later
-phases, and every direct dependency uses an accepted permissive licence.
+The stack has a large component ecosystem for the workspace screens in
+Phases 2–4, and every direct dependency uses an accepted permissive licence.
 
 ### D2 — LAN access: open on the LAN by default, optional access token
 
@@ -41,22 +42,132 @@ The implementation therefore:
 - offers "This device only (127.0.0.1)" as a one-click bind mode.
 
 **Risk accepted:** with open access, anyone who can reach the bound address on
-the network can view the client vault (without stored passwords, since APIs
-never return them) and use the web interface. Staff should use the access token
-or loopback mode on untrusted networks. This decision can be reversed in
-desktop Settings without a data migration.
+the network can view the client vault and use the web interface. APIs never
+return stored passwords, DOB or the access token, but `GET
+/api/clients/export` returns the client export workbook including decrypted
+passwords (mirroring the desktop export), so anyone with open access can also
+download client credentials. Staff should use the access token or loopback mode
+on untrusted networks. This decision can be reversed in desktop Settings
+without a data migration.
 
-### D3 — Build order: Phase 0 first, then Phase 1
+### D3 — Build order: Phase 0 skeleton, then Phase 1 clients and downloads
 
-Phase 0 delivers the walking skeleton: in-process server, bind/port settings,
-login gate, static SPA, dashboard shell, registry stub and tests. After it is
-verified, Phase 1 adds Clients and live Downloads on the shared job runner.
+Phase 0 delivered the walking skeleton: in-process server, bind/port settings,
+login gate, static SPA, dashboard shell, registry stub and tests. Phase 1 built
+Clients (list/add/edit/delete, import/export, template) and live Downloads
+(queue, stop, SSE progress and logs) on the shared job runner. Phase 2 added
+the Documents page and safe server-side file API (browse, download, zip,
+26AS/AIS conversions). Phase 4 added editable per-profile dashboard layouts,
+local plugin discovery and the sample plugin. Phase 3 workspaces remain.
 
 ### D4 — Commit the built frontend (`web/dist`)
 
 `web/dist` is committed so `python app.py` from a source checkout and packaged
 builds need no Node runtime. CI rebuilds the frontend, runs tests and fails if
 the committed build is stale. `node_modules` is ignored.
+
+### D5 — Shared Qt-free job layer and per-job browser runner
+
+Phase 1 extracted the batch execution out of `app.py` into Qt-free modules so
+desktop and web run the same code:
+
+- **`core/batch_runner.py` + `core/years.py`** — `run_batch()` with
+  `BatchHooks` performs portal login, document-type handlers in the same order,
+  a single transient-error retry pass, terminal status persistence
+  (`vault.record_download`), log-history recording (`core/log_history.py`) and
+  collection of 26AS TXT results. The desktop adapter in `app.py` supplies its
+  Qt/PAN-keyed callbacks; the web runner supplies target-aware callbacks so
+  GST-only clients sharing an empty PAN stay distinct. Status strings remain
+  identical across both UIs.
+- **`core/automation_gate.py`** — one process-wide `AUTOMATION_GATE`
+  (token-based acquire/release) ensures only one browser batch runs at a time
+  across desktop and web. Its holder label appears in the "already running"
+  message; the desktop refuses to start while a web job holds the gate, and a
+  queued web job waits and reports that it will start when the gate is free.
+  The gate is always released in `finally`, including on failure or stop.
+- **`core/vault_lock.py`** — a process-wide per-vault-path re-entrant lock
+  (`vault_lock(path)`) shared by every `VaultManager` instance for the same
+  vault file. It serialises public vault read-modify-write operations across
+  the desktop UI, web API handlers and the job worker so concurrent writes
+  cannot lose updates.
+- **`core/jobs.py` (`JobQueue`)** — one daemon FIFO worker thread
+  (`aaydoc-job-worker`) runs one job at a time and waits for the automation
+  gate when the desktop holds it. A job tracks per-client/year rows, logs,
+  progress, a cancellation event and a monotonically increasing per-job `seq`.
+  Retained events support SSE resume (`Last-Event-ID` or `?since=<seq>`) with a
+  fresh snapshot fallback when the cursor is older than the buffer. Recent
+  history (up to 50 jobs, last 200 logs each, no credentials) is persisted to
+  `web_jobs.json` next to the vault; non-terminal records reload as `stopped`
+  after a server restart. `server/runtime.py` creates the queue on the server's
+  asyncio loop so `stop()` can cancel the running asyncio task, and
+  `shutdown()` stops queued jobs when the web server stops.
+- **`server/job_runner.py`** — resolves selected clients, years and document
+  types fresh from the vault/config, creates a fresh `BrowserManager()` per
+  job and runs it headless (`interactive=False`, `warmup=True`), with
+  `BatchHooks` callbacks updating job rows/logs through the queue. It never
+  exposes local file paths in rows or events, masks PANs and redacts
+  secret-like `password`/`dob`/`token`/`secret` values in every logged line
+  (`_safe_log_line`), and runs best-effort post-batch 26AS TXT conversion like
+  the desktop. Job params reference client ids only; credentials stay in the
+  vault.
+
+### D6 — Phase 2: files stay on the server; browser downloads copies safely
+
+Downloaded files are not moved into the browser or a web upload store. They
+stay in the configured server download folder (`download_root_dir` vault
+setting or the default download folder) and the browser lists metadata and
+fetches copies.
+
+- `core/files.py` owns all file access. A client's folders are resolved from
+  the vault record (PAN / GST username / TDS username / TAN and safe folder
+  names), matching the desktop folder layout. Only folders and files inside
+  that client's own folders are listed or served.
+- Requests reject `..`, absolute and drive paths, NUL bytes, and paths that
+  resolve outside the client folder. Every path component is also checked for
+  symlinks and Windows junctions/reparse points; folder walks do not follow
+  links.
+- Single-file downloads use `FileResponse` with an attachment filename and
+  guessed MIME type. Zip downloads are built in a temporary file and removed
+  after the response with a background cleanup task (and on build errors).
+- 26AS TXT to Excel/HTML and AIS JSON to Excel conversions run server-side.
+  The AIS converter receives the client's PAN and DOB from the vault in memory
+  and never returns them in the API response; missing PAN/DOB returns `400`.
+  `POST /api/files/convert` is a mutating request, so it requires the
+  `X-Requested-With: AayDocCapioWeb` header.
+- File API errors return plain messages with `400`/`404`; local paths are not
+  exposed in responses or logs beyond the requested relative file name.
+
+### D7 — Phase 4: plugin registry and per-profile dashboard layout
+
+- `server/registry.py` registers built-in navigation (Dashboard, Clients,
+  Downloads, Documents, Settings) and widgets, then discovers local plugin
+  folders under `plugins/` (`__init__.py` or `plugin.py`, names not starting
+  with `_` or `.`). Enabled plugins come from the vault setting `web_plugins`
+  (list or comma-separated ids, default empty/off). Each plugin exposes
+  `register(api)` with `add_nav`, `add_widget` and `add_router` (plus short
+  aliases). A missing or broken plugin is logged and skipped so it cannot stop
+  the server. Plugin routers are mounted with the same session authentication
+  dependency as core `/api/*` routes. Plugins are trusted local Python code;
+  enabling one is an explicit administrator choice in desktop Settings or the
+  vault setting.
+- Widget manifests are declarative (`id, title, description, kind,
+  defaultSize, minSize, order`, optional `dataEndpoint`, `configSchema`,
+  `permissions`, `plugin`), and nav entries may carry `dataEndpoint` and
+  `plugin`. The frontend generic renderer fetches a widget or page
+  `dataEndpoint` returning `{markdown, items}` or `{value, hint}`, so a plugin
+  adds a page/widget without editing core frontend files or rebuilding.
+- Dashboard layout is stored per profile in `web_preferences.json` via
+  `PUT /api/preferences` (`dashboard: {widgets: [{id, w, h, order, hidden}]}`)
+  and returned by `GET /api/preferences`. `server/prefs.py` validates the
+  shape (at most 60 unique widget ids) and clamps width 1–3, height 1–4 and
+  order 0–9999. The frontend merges saved entries with the registry, skips
+  unknown ids, and supports move (drag or up/down), resize, hide/remove,
+  re-add and reset in edit mode. The layout is a preference, not an
+  authorisation boundary.
+- `plugins/sample_notice/` is the documented example (nav `/sample-notice`,
+  endpoint `/api/plugins/sample_notice/notice`, widget
+  `sample-plugin-notice`), off by default and enabled by the desktop Settings
+  checkbox or `web_plugins`.
 
 ### Backend and runtime model
 
@@ -67,17 +178,21 @@ the committed build is stale. `node_modules` is ignored.
   `127.0.0.1`) or `127.0.0.1` when loopback mode is chosen — not `0.0.0.0`.
 - A pre-bound socket is passed to Uvicorn so port conflicts surface as a plain
   error in Settings and the log without affecting the desktop app.
-- The desktop app keeps its existing PyQt UI and automation threads. Later
-  phases extract the batch loop into a Qt-free runner shared by desktop and web
-  jobs, with one process-wide automation gate and one shared browser-job queue.
+- The desktop app keeps its existing PyQt UI and automation threads. Its batch
+  path now calls the shared Qt-free runner (`core/batch_runner.run_batch`)
+  through an adapter in `app.py`, and it acquires/releases `AUTOMATION_GATE`
+  around desktop batches. Shared vault writes use the per-vault-path lock in
+  `core/vault_lock.py`. Web jobs run through `core/jobs.JobQueue` on the server
+  thread, so a desktop batch and a web job can never overlap.
 - Settings live in the encrypted vault: `web_enabled` (default true),
   `web_port` (default 8765), `web_bind_mode` (`lan` default, `localhost`
   option), `web_access_mode` (`open` default, `token` option) and
   `web_access_token_enc`. Changes apply without restarting the desktop app.
-- Web preferences (display name, theme, default page, later dashboards and
-  filters) live in `web_preferences.json` in the app data directory and are
-  keyed by a random profile id stored in an HttpOnly cookie. The profile is a
-  preference partition, not an authorisation boundary.
+- Web preferences (display name, theme, default page and dashboard layout;
+  filters and column visibility in later phases) live in
+  `web_preferences.json` in the app data directory and are keyed by a random
+  profile id stored in an HttpOnly cookie. The profile is a preference
+  partition, not an authorisation boundary.
 
 ### Security posture
 
@@ -93,8 +208,34 @@ the committed build is stale. `node_modules` is ignored.
   disabled.
 - API response models whitelist fields; client passwords, GST/TDS passwords,
   DOB, encrypted fields and the access token are never sent to the browser.
-  The access token can be copied or regenerated only in desktop Settings.
+  Client responses include only public fields plus `has_it_credential`,
+  `has_birth_date`, `has_gst_credential` and `has_tds_credential` booleans.
+  Write bodies accept secrets but never echo them, and blank/omitted secrets on
+  update keep the stored value. The access token can be copied or regenerated
+  only in desktop Settings.
+- Job params reference client ids only; the web job runner resolves credentials
+  from the vault inside the running job. Job records, logs and SSE events
+  contain only client ids/names, masked PANs (`first 3 + XXXXXXX`) and safe
+  status text; `server/job_runner.py` redacts secret-like `password`/`dob`/
+  `token`/`secret` values and masks PANs in every logged line. The job output
+  directory is fixed server-side (configured download root or default) and job
+  requests are validated against existing clients, enabled years and
+  registered document types. A missing job queue returns `503`.
+- `GET /api/clients/export` intentionally returns `AayDocCapio-clients.xlsx`
+  with decrypted passwords, matching the desktop export; `GET
+  /api/clients/template` returns the blank import template and `POST
+  /api/clients/import` accepts `.xlsx` or `.csv` with the template columns.
 - Static files are resolved inside `web/dist`; path traversal is rejected.
+- File API requests are confined to the configured server download root and
+  the client's own folders; traversal, absolute/drive paths, symlinks and
+  Windows junctions/reparse points are rejected. Downloads use attachment
+  responses, zips are cleaned up after sending, and secrets/DOB are never
+  returned by the files API. `POST /api/files/convert` requires the CSRF
+  header.
+- Plugin routers are included with the session auth dependency; only plugins
+  listed in the vault setting `web_plugins` are loaded, and load failures are
+  logged and skipped. Plugin manifests expose no secrets. Dashboard layouts
+  are validated and clamped before being saved in `web_preferences.json`.
 - Sessions are in memory; restarting the server (including changing web
   settings) signs browser sessions out and requires the token again in token
   mode. Regenerating the token invalidates existing sessions.
@@ -106,11 +247,23 @@ the committed build is stale. `node_modules` is ignored.
 - The vault's field-encryption key remains fixed in code (`vault.py`), as in
   the desktop app. Web access does not weaken that storage, but anyone with
   file-system access to the vault can still decrypt fields.
-- Any open browser tab with a valid session can use the interface. Per-action
-  audit logging and named staff accounts are not part of Phase 0.
-- Web-launched automation in later phases runs headless; portal flows that
-  require CAPTCHA interaction will report a clear "needs manual login" state
-  and the desktop app remains the fallback.
+- Any open browser tab with a valid session can use the interface, including
+  downloading the client export with plain-text passwords. Per-action audit
+  logging and named staff accounts are not part of Phase 1.
+- Web-launched automation runs headless with a fresh `BrowserManager` per job;
+  portal flows that require interactive CAPTCHA handling can fail or report a
+  clear "needs manual login" state, and the desktop app remains the fallback.
+  Jobs run one at a time, and a desktop batch and web job cannot overlap
+  because they share the process-wide automation gate.
+- Web job history (`web_jobs.json`) and job logs retain client names and
+  masked PANs, so protect those files and endpoints like other client data.
+- Local plugins are trusted Python code running inside the server process
+  with the same vault access as core routes. Only enable plugins from trusted
+  sources; the default is no plugins. A plugin endpoint mounted with session
+  auth can still return whatever its code chooses, so review plugin code.
+- The Documents page can download any file saved in a client's folder,
+  including converted workbooks, to any signed-in browser session (open by
+  default on the LAN). This mirrors access to the desktop download folder.
 
 ### Packaging and licensing
 

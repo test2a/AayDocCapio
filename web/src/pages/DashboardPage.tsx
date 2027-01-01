@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
   AlertTriangle,
@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useHealth, useOverview, useRegistry } from "@/lib/hooks";
-import { WidgetRenderer } from "@/widgets/WidgetRenderer";
+import { DashboardGrid } from "@/widgets/DashboardGrid";
 
 interface DashboardPageProps {
   profileName: string;
@@ -113,6 +113,10 @@ export function DashboardPage({ profileName }: DashboardPageProps) {
   const registryQuery = useRegistry();
   const healthQuery = useHealth();
   const overview = overviewQuery.data;
+  const widgets = useMemo(
+    () => registryQuery.data?.widgets ?? [],
+    [registryQuery.data],
+  );
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-6">
@@ -324,8 +328,8 @@ export function DashboardPage({ profileName }: DashboardPageProps) {
             </AlertDescription>
           </Alert>
         ) : (
-          <WidgetRenderer
-            widgets={registryQuery.data?.widgets ?? []}
+          <DashboardGrid
+            widgets={widgets}
             overview={overview}
             isLoading={registryQuery.isPending}
           />

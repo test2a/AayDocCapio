@@ -729,7 +729,7 @@ export function ClientsPage() {
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="clients-group-filter">Group</Label>
+            <Label htmlFor="clients-group-filter">Filter by group</Label>
             <Select value={groupFilter} onValueChange={setGroupFilter}>
               <SelectTrigger id="clients-group-filter" aria-label="Filter by group">
                 <SelectValue placeholder="All groups" />
