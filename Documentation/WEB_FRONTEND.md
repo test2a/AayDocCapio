@@ -29,7 +29,8 @@ Log shows one of:
 - `[Web] Web interface is disabled in Settings.`
 - `[Web] Could not start ...` (the desktop app keeps running)
 
-Open **Settings → Web Interface (LAN)** in the desktop app to:
+Open **Settings → Web Interface (LAN)** in the desktop app (or Settings → Web &
+plugins in the web interface) to:
 
 - turn the web interface on or off;
 - change the port (1024–65535, default 8765);
@@ -156,10 +157,11 @@ applied.
   the documents using the active email template. The page shows the active
   template name and subject, the sender firm name, attachment names and sizes,
   and per-client sent/failed results. Email sending requires SMTP to be
-  configured in the desktop app under **Settings → Email Settings**; the page
-  warns when it is not configured, but scanning still works. The server checks
-  SMTP settings and re-scans attachments when sending; each send is recorded in
-  the email log. Template editing and SMTP settings remain in the desktop app.
+  configured under **Settings → Email** (or in the desktop app); the page warns
+  when it is not configured and links to the Email settings section, but
+  scanning still works. The server checks SMTP settings and re-scans attachments
+  when sending; each send is recorded in the email log. SMTP settings, templates
+  and the active template can be edited from the web Settings page.
 - **Activity Log** — shows recent download jobs (status, created time, clients,
   progress, years and latest message) and the tail of the email log. **Refresh**
   reloads both. PANs are masked and `password`/`token` values are hidden before
@@ -170,16 +172,58 @@ applied.
 - **Help** — static help sections for the web interface and an About card
   showing the server version, sign-in mode and whether it is reachable on the
   local network, read from `/api/health`.
-- **Settings** — choose the theme and default page for the current browser
-  profile; preferences (including the dashboard layout) are saved in
-  `web_preferences.json` on the server. Any built-in page can be chosen as the
-  default page: `/`, `/clients`, `/downloads`, `/documents`, `/income-tax`,
-  `/income-tax/proceedings`, `/income-tax/computation`, `/gst`,
-  `/gst/proceedings`, `/tds`, `/litigation`, `/litigation/drafting`, `/mail`,
-  `/activity`, `/help` and `/settings`.
+- **Settings** — a section-navigated page (deep links like
+  `/settings?section=email` or `/settings?section=calendar`) covering:
+  - **Profile & appearance** — display name, theme and default page for the
+    current browser profile; preferences (including the dashboard layout) are
+    saved in `web_preferences.json` on the server. Any built-in page can be
+    chosen as the default page: `/`, `/clients`, `/downloads`, `/documents`,
+    `/income-tax`, `/income-tax/proceedings`, `/income-tax/computation`, `/gst`,
+    `/gst/proceedings`, `/tds`, `/litigation`, `/litigation/drafting`, `/mail`,
+    `/activity`, `/help` and `/settings`.
+  - **General** — desktop behaviour toggles (`headless`, `auto_minimise`,
+    `show_splash`) and the server output folder (`download_root_dir`). The
+    output folder must be an existing absolute folder on the server computer;
+    only an `output_folder_configured` boolean and the reset action are returned
+    to the browser.
+  - **Years & groups** — manage assessment/tax years (`assessment_years.json`,
+    toggle enabled, add AY/TY entries with FY) and client groups (add, rename,
+    delete-only-unlabels-clients). Saving years updates the pickers used by
+    Clients, Downloads, Mail Docs and Computation.
+  - **Web & plugins** — enable/disable the browser interface, port (1024–65535),
+    LAN or localhost binding, open or token sign-in mode and the local plugin
+    list (including the sample plugin toggle). Current addresses and loaded
+    plugins are shown read-only; the access token stays visible only in the
+    desktop app. Saving these server settings asks for a desktop app restart to
+    apply port, binding, enabled state or plugin changes.
+  - **Email** — SMTP host, port, username, Send As address, encryption,
+    password (write-only), firm name and BCC addresses plus template list,
+    active template and per-template document attachments. Blank password fields
+    keep the saved password; an explicit remove checkbox clears it. Secrets are
+    never returned.
+  - **Auto-fetch** — scheduled e-Proceedings and tribunal collection:
+    enabled/time/active days, client scope (all, selected groups or selected
+    clients), distribution and split boundary, clients per day, pacing and
+    backoff values, module toggles, last/next run status, remaining queue count
+    and the clear password warnings action.
+  - **Calendar** — CalDAV provider/server/username/calendar URL/app password
+    and privacy/auto-sync options, ntfy reminders (URL, topic, auth mode/secret,
+    priority, reminder days and morning reminder), and Google Calendar
+    client/calendar fields with privacy/auto-sync options. Changing a calendar
+    URL clears the old sync map; Google sign-in and OAuth tokens stay in the
+    desktop app and are never shown on the web page.
+  - **Backup** — backup folder (server-local absolute path; never returned),
+    schedule frequency/time/weekdays, every-N intervals, full backup cadence,
+    size/retention limits, documents/logs/deleted-client inclusions, encryption
+    flag, notifications and catch-up behaviour. Restore remains a desktop action
+    so the restore plan can be reviewed before files are written.
+  - **About** — app version, sign-in mode, shared-vault explanation and the
+    web keyboard shortcuts (Ctrl/Cmd+K command palette, arrow keys, Esc, skip
+    link).
 
 Local plugins can add extra menu entries such as **Sample Notice** when enabled
-in desktop Settings; see [Plugins and dashboard layout](#plugins-and-dashboard-layout).
+in desktop Settings or under Settings → Web & plugins; see
+[Plugins and dashboard layout](#plugins-and-dashboard-layout).
 
 ## Security
 
@@ -249,8 +293,20 @@ in desktop Settings; see [Plugins and dashboard layout](#plugins-and-dashboard-l
   default; enable only plugins you trust. Enabled plugin routers are mounted
   with the same session authentication dependency as the rest of the API, and
   a broken or missing plugin is logged and skipped.
-- Changing any web setting restarts the server; browser sessions are in memory
-  and must sign in again in token mode.
+- **Settings API (`/api/settings`)** requires a session for every endpoint and
+  the `X-Requested-With: AayDocCapioWeb` header on every mutation. Password and
+  secret fields are write-only: responses expose only booleans such as
+  `has_password`, `has_secret`, `has_client_secret` and `has_refresh_token`;
+  blank/omitted secrets keep the stored encrypted value, and explicit clear
+  flags (`clear_password`, `clear_secret`, `clear_secrets`) remove it. Absolute
+  server paths (`download_root_dir`, backup destination) and backup error text
+  containing paths are never returned; output folder paths must be existing
+  absolute folders and backup extra include/exclude entries must be safe
+  relative paths. The access token is never returned by settings endpoints even
+  when token mode is enabled from the page (the desktop app shows it). Changing
+  web interface enabled/port/bind/access/plugin settings requires a desktop app
+  restart; other settings save immediately to the shared vault. Browser
+  sessions are in memory and must sign in again in token mode after a restart.
 
 ## Firewall
 
@@ -581,14 +637,14 @@ It returns `{"year_label","clients":[...]}`; each client has `client_id`,
 `size_label` only — no local paths).
 
 `POST /api/mail/send` requires `year_label` and at least one existing
-`client_id`. It requires SMTP to be configured in the desktop app under
-**Settings → Email Settings** and returns `400` with that message otherwise.
-The server re-scans attachments for the year, requires an email address for
-each selected client, uses the active template (with the stored email
-subject/body as fallback) and calls `automation.emailer.send_batch`. The
-response is `{"results":[{"client_id","name","status","message"}],"sent":n,
-"failed":m}` where `status` is `sent` or `failed`. The send is recorded in the
-email log like desktop sends.
+`client_id`. It requires SMTP to be configured under **Settings → Email** (or
+in the desktop app) and returns `400` with that guidance otherwise. The server
+re-scans attachments for the year, requires an email address for each selected
+client, uses the active template (with the stored email subject/body as
+fallback) and calls `automation.emailer.send_batch`. The response is
+`{"results":[{"client_id","name","status","message"}],"sent":n,"failed":m}`
+where `status` is `sent` or `failed`. The send is recorded in the email log
+like desktop sends.
 
 ### Activity log (`/api/activity`)
 
@@ -602,6 +658,35 @@ three characters plus `XXXXXXX`) and `password`/`token` assignments are
 replaced with `[hidden]` before returning. Jobs are the recent job summaries
 from the server queue (at most 50, safe public fields only). When no job queue
 is running, `jobs` is empty.
+
+### Settings (`/api/settings`)
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| GET | `/api/settings` | session | Full settings payload: general, assessment years, groups, web interface, email, auto-fetch, calendar, backup |
+| PUT | `/api/settings/general` | session + CSRF | Update desktop toggles and/or server output folder (`output_folder` or `reset_output_folder`) |
+| PUT | `/api/settings/assessment-years` | session + CSRF | Replace the year list (`entries: [{label, enabled, year}]`); validates unique labels and AY/TY values |
+| POST | `/api/settings/groups` | session + CSRF | Add a group (`{name}`); returns `201` |
+| POST | `/api/settings/groups/rename` | session + CSRF | Rename a group across clients and roster (`{old_name, new_name}`) |
+| POST | `/api/settings/groups/delete` | session + CSRF | Remove a group label from clients and roster (`{name}`); never deletes clients |
+| PUT | `/api/settings/web` | session + CSRF | Update `enabled`, `port`, `bind_mode`, `access_mode` and/or `plugins` |
+| PUT | `/api/settings/email` | session + CSRF | Update SMTP fields, write-only `smtp_password`, `clear_password`, template list and `active_template` |
+| PUT | `/api/settings/eproc-autofetch` | session + CSRF | Update auto-fetch schedule, scope, pacing, backoff and module toggles; recomputes next run |
+| POST | `/api/settings/eproc-autofetch/clear-warnings` | session + CSRF | Clear `credential_invalid` password warnings from clients |
+| PUT | `/api/settings/calendar` | session + CSRF | Update `caldav`, `ntfy` and/or `google` settings with write-only secrets and clear flags |
+| PUT | `/api/settings/backup` | session + CSRF | Update backup destination, schedule, limits, inclusions, encryption and notification flags |
+
+Every mutation returns the full settings payload so the page can refresh all
+sections from one response. Responses are whitelisted: SMTP/CalDAV/ntfy/Google
+secrets and encrypted fields are absent, only `has_password`/`has_secret`/
+`has_client_secret`/`has_refresh_token` booleans are returned, the output folder
+and backup destination paths are reported only as configured booleans/labels,
+and the access token is never echoed. Validation errors return `400` with plain
+messages (for example invalid port, time format, SMTP host/user missing,
+duplicate group/year/template names, unknown active template, backup folder
+missing when enabling, invalid weekdays or unsafe backup include/exclude
+paths). The year list is written atomically to `assessment_years.json` beside
+the vault; all other settings use the existing vault settings methods.
 
 ## Plugins and dashboard layout
 
@@ -670,11 +755,11 @@ and widget without changing any core frontend file or rebuilding the app.
 - dashboard widget `sample-plugin-notice` ("Sample plugin notice").
 
 It is disabled by default. Enable it in desktop **Settings → Web Interface
-(LAN)** with the checkbox **"Enable sample plugin (Sample Notice widget and
-page)"** (which stores `sample_notice` in the `web_plugins` vault setting), or
-set `web_plugins` to `sample_notice` or `["sample_notice"]`, then apply and
-restart the web server. The new menu entry and widget appear without rebuilding
-the frontend.
+(LAN)** or in the web Settings page under **Web & plugins** with the checkbox
+**"Enable sample plugin (Sample Notice widget and page)"** (both store
+`sample_notice` in the `web_plugins` vault setting), or set `web_plugins` to
+`sample_notice` or `["sample_notice"]`, then apply and restart the web server.
+The new menu entry and widget appear without rebuilding the frontend.
 
 ### Write your own plugin
 
@@ -853,10 +938,10 @@ or a Python environment.
 | "Could not import that file" | Use `.xlsx` or `.csv` with the template columns and check the returned `errors` list. |
 | Documents shows "No downloaded files were found" | Check the download folder is set to the same folder where downloads were saved and that the client's PAN/GST/TDS username matches the folder name. |
 | A file or folder is refused in Documents | Paths outside the client's own folders, and symlinks or Windows junctions/reparse points, are rejected on purpose. |
-| A plugin menu item or widget does not appear | Check the folder is under `plugins/`, the plugin id is in the `web_plugins` setting, desktop Settings has the plugin enabled, and apply/restart the web server. Check the Activity Log for `[Web] Plugin ...` messages. |
+| A plugin menu item or widget does not appear | Check the folder is under `plugins/`, the plugin id is in the `web_plugins` setting (Settings → Web & plugins or desktop Settings), and apply/restart the web server. Check the Activity Log for `[Web] Plugin ...` messages. |
 | AIS JSON conversion says PAN and date of birth are needed | Save the client's PAN and date of birth in Clients first; conversion uses the vault values on the server. |
 | Dashboard changes did not save | Set a profile display name first; layouts are saved per profile in `web_preferences.json`. |
-| Mail Docs says email is not set up yet | Configure SMTP in the desktop app under Settings → Email Settings; the web page can still scan clients without SMTP. |
+| Mail Docs says email is not set up yet | Configure SMTP under Settings → Email (or in the desktop app); the web page can still scan clients without SMTP. |
 | Mail Docs send fails for a client | Check the client has an email address and saved documents for the selected year, then scan again; per-client results show the failure reason. |
 | Income Tax return status is empty | Return status is populated by earlier desktop return-status checks or downloads; the web page only reads saved status. |
 | TDS page cannot generate a new challan | Generating TDS/TCS challans remains a desktop action; the web page lists and downloads saved challans, and its Downloads link starts the TDS challan download preset. |
@@ -864,5 +949,5 @@ or a Python environment.
 | GST or challan file download is refused | Paths with `..`, absolute/drive parts, links/junctions or files outside the client's own folder (or not in the challan index) are rejected on purpose. |
 | e-Proceedings files cannot be found in Income Tax | Download e-Proceedings using the Income Tax quick link, then browse the saved files in Documents. |
 | Activity Log shows no email lines | No emails have been logged yet, or the email log file does not exist; send a test mail or check desktop email activity. |
-| LAN URL missing or wrong after switching networks | Reopen Settings and click Apply & Restart; if no LAN address exists the app falls back to 127.0.0.1. |
+| LAN URL missing or wrong after switching networks | Reopen desktop Settings and click Apply & Restart (web Settings → Web & plugins saves the choice and needs a restart to apply); if no LAN address exists the app falls back to 127.0.0.1. |
 | Want no network listener at all | Turn off Enable web interface or choose This device only. |

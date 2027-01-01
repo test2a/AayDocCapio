@@ -39,6 +39,7 @@ export const queryKeys = {
     ["computation", clientId, yearType, value] as const,
   draftingOverview: ["drafting-overview"] as const,
   draftingDraft: (id: string) => ["drafting-draft", id] as const,
+  settings: ["settings"] as const,
 };
 
 export function useHealth() {
@@ -343,6 +344,15 @@ export function useDraftingDraft(id: string | null | undefined, enabled = true) 
     queryKey: queryKeys.draftingDraft(id ?? ""),
     queryFn: () => api.getDraftingDraft(id as string),
     enabled: Boolean(id) && enabled,
+    retry: false,
+  });
+}
+
+export function useSettings(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.settings,
+    queryFn: () => api.getSettings(),
+    enabled,
     retry: false,
   });
 }

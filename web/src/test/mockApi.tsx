@@ -271,6 +271,197 @@ export const sampleFileEntries = [
   },
 ];
 
+export const sampleSettings = {
+  general: {
+    headless: true,
+    auto_minimise: false,
+    show_splash: true,
+    output_folder_configured: false,
+  },
+  assessment_years: [
+    {
+      label: "AY 2025-26 (FY 2024-25)",
+      enabled: true,
+      year: { AY: "2025-26", FY: "2024-25" },
+    },
+    {
+      label: "AY 2024-25 (FY 2023-24)",
+      enabled: true,
+      year: { AY: "2024-25", FY: "2023-24" },
+    },
+  ],
+  groups: [
+    { name: "Sample Group", client_count: 2 },
+    { name: "Family Group", client_count: 1 },
+  ],
+  web: {
+    enabled: true,
+    port: 8765,
+    bind_mode: "localhost",
+    access_mode: "open",
+    plugins: [],
+    sample_plugin_enabled: false,
+    token_configured: false,
+    current: {
+      url: "http://127.0.0.1:8765",
+      bind_mode: "localhost",
+      lan: false,
+      port: 8765,
+      auth_mode: "open",
+    },
+    restart_required: true,
+  },
+  email: {
+    smtp_host: "",
+    smtp_port: 587,
+    smtp_user: "",
+    smtp_from: "",
+    smtp_encryption: "STARTTLS",
+    firm_name: "Sample Firm",
+    bcc_addresses: "",
+    has_password: false,
+    templates: [
+      {
+        name: "Default",
+        subject: "Your Tax Documents - {ay}",
+        body: "<p>Dear {client_name},</p><p>Please find your documents.</p>",
+        docs: { "26as_pdf": true, "itr_v": true },
+      },
+    ],
+    active_template: "Default",
+    document_options: [
+      { id: "26as_pdf", label: "26AS PDF" },
+      { id: "26as_xlsx", label: "26AS Excel" },
+      { id: "168_pdf", label: "Form 168 PDF" },
+      { id: "168_xlsx", label: "Form 168 Excel" },
+      { id: "ais_pdf", label: "AIS PDF" },
+      { id: "ais_xlsx", label: "AIS Excel" },
+      { id: "tis_pdf", label: "TIS PDF" },
+      { id: "itr_form", label: "ITR form" },
+      { id: "itr_receipt", label: "ITR receipt" },
+      { id: "itr_v", label: "ITR-V" },
+      { id: "intimation", label: "Intimation order" },
+    ],
+  },
+  eproc_autofetch: {
+    enabled: false,
+    run_time: "21:00",
+    active_days: [0, 1, 2, 3, 4, 5, 6],
+    scope: "all",
+    scope_groups: [],
+    scope_pans: [],
+    distribution: "every_day",
+    distribute_days: 1,
+    split_boundary: "client_count",
+    alternate_cases: true,
+    clients_per_day: 20,
+    client_cooldown_sec: 90,
+    doc_cooldown_sec: 10,
+    jitter_sec: 20,
+    run_budget_min: 60,
+    backoff_min: 120,
+    on_backoff_action: "resume_same_evening",
+    timeout_retries: 2,
+    stop_keeps_remainder: true,
+    fetch_income_tax: true,
+    fetch_gst: true,
+    fetch_itat: true,
+    fetch_gstat: true,
+    fetch_cestat: true,
+    last_run_finished: "",
+    last_run_summary: {},
+    next_run_at: "",
+    rotation_cursor: 0,
+    split_phase: 0,
+    queue_remaining: [],
+    backoff_until: "",
+  },
+  calendar: {
+    status: "Calendar sync not connected",
+    caldav: {
+      enabled: false,
+      provider: "custom",
+      server_url: "",
+      username: "",
+      has_password: false,
+      url: "",
+      name: "",
+      hide_details: false,
+      include_pan: false,
+      auto_sync: false,
+      last_sync: "",
+      last_status: "",
+    },
+    ntfy: {
+      enabled: false,
+      url: "https://ntfy.sh",
+      topic: "",
+      secret_mode: "",
+      has_secret: false,
+      priority: "default",
+      notify_days: [7, 1],
+      notify_morning: true,
+      last_status: "",
+    },
+    google: {
+      enabled: false,
+      client_id: "",
+      has_client_secret: false,
+      has_refresh_token: false,
+      has_access_token: false,
+      email: "",
+      calendar_id: "",
+      calendar_name: "",
+      hide_details: false,
+      include_pan: false,
+      auto_sync: false,
+      last_sync: "",
+      last_status: "",
+    },
+    providers: [
+      { key: "icloud", name: "iCloud", server: "https://caldav.icloud.com" },
+      {
+        key: "fastmail",
+        name: "Fastmail",
+        server: "https://caldav.fastmail.com/dav/",
+      },
+      { key: "yandex", name: "Yandex", server: "https://caldav.yandex.ru" },
+      { key: "nextcloud", name: "Nextcloud", server: "" },
+      { key: "custom", name: "Custom CalDAV", server: "" },
+    ],
+    ntfy_priorities: ["min", "low", "default", "high", "max"],
+  },
+  backup: {
+    destination_configured: false,
+    destination_label: "",
+    enabled: false,
+    frequency: "manual",
+    run_time: "21:00",
+    weekdays: [0, 1, 2, 3, 4, 5, 6],
+    every_n_days: 1,
+    every_n_hours: 24,
+    full_every_n: 10,
+    full_every_days: 30,
+    max_size_mb: 10240,
+    keep_chains: 3,
+    max_age_days: 90,
+    include_documents: true,
+    include_logs: false,
+    include_deleted_clients: true,
+    extra_includes_count: 0,
+    extra_excludes_count: 0,
+    encryption_enabled: false,
+    notify: true,
+    catch_up_missed: true,
+    last_run_at: "",
+    last_result: "",
+    next_run_at: "",
+    warnings: [],
+    frequencies: ["manual", "daily", "weekly", "every_n_days", "every_n_hours"],
+    weekday_labels: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+  },
+};
+
 export const sampleJobOptions = {
   years: ["2025-26", "2024-25"],
   doc_types: [
@@ -410,6 +601,7 @@ export interface AppMockOverrides {
   filesList?: MockRoute | MockHandler;
   fileConvert?: MockRoute | MockHandler;
   litigation?: MockRoute | MockHandler;
+  settings?: MockRoute | MockHandler;
 }
 
 export function defaultAuthenticatedRoutes(
@@ -441,6 +633,7 @@ export function defaultAuthenticatedRoutes(
     default_page: "/",
     dashboard: null as unknown,
   };
+  const settingsState = structuredClone(sampleSettings);
   let clientCounter = clientsState.length;
   let jobCounter = 0;
 
@@ -775,6 +968,32 @@ export function defaultAuthenticatedRoutes(
         firm_name: "Sample Firm",
       },
     },
+    "GET /api/settings": overrides.settings ?? {
+      body: structuredClone(settingsState),
+    },
+    "PUT /api/settings/general": () => ({ body: structuredClone(settingsState) }),
+    "PUT /api/settings/assessment-years": () => ({
+      body: structuredClone(settingsState),
+    }),
+    "POST /api/settings/groups": () => ({ body: structuredClone(settingsState) }),
+    "POST /api/settings/groups/rename": () => ({
+      body: structuredClone(settingsState),
+    }),
+    "POST /api/settings/groups/delete": () => ({
+      body: structuredClone(settingsState),
+    }),
+    "PUT /api/settings/web": () => ({ body: structuredClone(settingsState) }),
+    "PUT /api/settings/email": () => ({ body: structuredClone(settingsState) }),
+    "PUT /api/settings/eproc-autofetch": () => ({
+      body: structuredClone(settingsState),
+    }),
+    "POST /api/settings/eproc-autofetch/clear-warnings": () => ({
+      body: structuredClone(settingsState),
+    }),
+    "PUT /api/settings/calendar": () => ({
+      body: structuredClone(settingsState),
+    }),
+    "PUT /api/settings/backup": () => ({ body: structuredClone(settingsState) }),
   };
   return routes;
 }

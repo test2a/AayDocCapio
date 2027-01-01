@@ -142,8 +142,14 @@ export function MailDocsPage() {
               <AlertTriangle aria-hidden="true" />
               <AlertTitle>Email is not set up yet</AlertTitle>
               <AlertDescription>
-                Email is not set up yet. Configure SMTP in the desktop app under
-                Settings &gt; Email Settings before sending.
+                Email is not set up yet. Configure SMTP under Settings &gt;
+                Email before sending.{" "}
+                <Link
+                  to="/settings?section=email"
+                  className="font-medium text-primary underline underline-offset-4 hover:no-underline"
+                >
+                  Open Email settings
+                </Link>
               </AlertDescription>
             </Alert>
           ) : null}
@@ -154,8 +160,14 @@ export function MailDocsPage() {
                 Email template
               </h2>
               <CardDescription>
-                The server uses the active template for every message. Change the
-                template in the desktop app.
+                The server uses the active template for every message.{" "}
+                <Link
+                  to="/settings?section=email"
+                  className="font-medium text-primary underline underline-offset-4 hover:no-underline"
+                >
+                  Manage templates and SMTP in Settings
+                </Link>
+                .
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
@@ -439,8 +451,8 @@ export function MailDocsPage() {
                         </Button>
                         {!smtpConfigured ? (
                           <span className="text-sm text-muted-foreground">
-                            Sending is turned off until email is set up in the
-                            desktop app.
+                            Sending is turned off until email is set up in
+                            Settings &gt; Email.
                           </span>
                         ) : null}
                       </div>

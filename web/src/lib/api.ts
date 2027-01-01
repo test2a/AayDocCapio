@@ -41,6 +41,8 @@ import type {
   RegistryResponse,
   ReturnStatusResponse,
   SessionResponse,
+  SettingsResponse,
+  SettingsYearEntry,
   ThemePreference,
 } from "@/types";
 
@@ -586,6 +588,108 @@ export const api = {
     return request<ComputationResponse>(
       `/api/income-tax/computation?${query.toString()}`,
     );
+  },
+  getSettings(): Promise<SettingsResponse> {
+    return request<SettingsResponse>("/api/settings");
+  },
+  updateSettingsGeneral(body: {
+    headless?: boolean;
+    auto_minimise?: boolean;
+    show_splash?: boolean;
+    output_folder?: string;
+    reset_output_folder?: boolean;
+  }): Promise<SettingsResponse> {
+    return request<SettingsResponse>("/api/settings/general", {
+      method: "PUT",
+      body,
+    });
+  },
+  updateSettingsYears(entries: SettingsYearEntry[]): Promise<SettingsResponse> {
+    return request<SettingsResponse>("/api/settings/assessment-years", {
+      method: "PUT",
+      body: { entries },
+    });
+  },
+  addSettingsGroup(name: string): Promise<SettingsResponse> {
+    return request<SettingsResponse>("/api/settings/groups", {
+      method: "POST",
+      body: { name },
+    });
+  },
+  renameSettingsGroup(oldName: string, newName: string): Promise<SettingsResponse> {
+    return request<SettingsResponse>("/api/settings/groups/rename", {
+      method: "POST",
+      body: { old_name: oldName, new_name: newName },
+    });
+  },
+  deleteSettingsGroup(name: string): Promise<SettingsResponse> {
+    return request<SettingsResponse>("/api/settings/groups/delete", {
+      method: "POST",
+      body: { name },
+    });
+  },
+  updateSettingsWeb(body: {
+    enabled?: boolean;
+    port?: number;
+    bind_mode?: string;
+    access_mode?: string;
+    plugins?: string[];
+  }): Promise<SettingsResponse> {
+    return request<SettingsResponse>("/api/settings/web", {
+      method: "PUT",
+      body,
+    });
+  },
+  updateSettingsEmail(body: {
+    smtp_host?: string;
+    smtp_port?: number;
+    smtp_user?: string;
+    smtp_from?: string;
+    smtp_encryption?: string;
+    smtp_password?: string;
+    clear_password?: boolean;
+    firm_name?: string;
+    bcc_addresses?: string;
+    templates?: Array<{
+      name: string;
+      subject: string;
+      body: string;
+      docs: Record<string, boolean>;
+    }>;
+    active_template?: string;
+  }): Promise<SettingsResponse> {
+    return request<SettingsResponse>("/api/settings/email", {
+      method: "PUT",
+      body,
+    });
+  },
+  updateSettingsEproc(body: Record<string, unknown>): Promise<SettingsResponse> {
+    return request<SettingsResponse>("/api/settings/eproc-autofetch", {
+      method: "PUT",
+      body,
+    });
+  },
+  clearEprocWarnings(): Promise<SettingsResponse> {
+    return request<SettingsResponse>("/api/settings/eproc-autofetch/clear-warnings", {
+      method: "POST",
+      body: {},
+    });
+  },
+  updateSettingsCalendar(body: {
+    caldav?: Record<string, unknown>;
+    ntfy?: Record<string, unknown>;
+    google?: Record<string, unknown>;
+  }): Promise<SettingsResponse> {
+    return request<SettingsResponse>("/api/settings/calendar", {
+      method: "PUT",
+      body,
+    });
+  },
+  updateSettingsBackup(body: Record<string, unknown>): Promise<SettingsResponse> {
+    return request<SettingsResponse>("/api/settings/backup", {
+      method: "PUT",
+      body,
+    });
   },
 };
 

@@ -245,8 +245,7 @@ def test_mail_send_validation_errors(build_client, vault, monkeypatch, tmp_path)
     )
     assert not_configured.status_code == 400
     assert not_configured.json()["detail"] == (
-        "Email is not set up yet. Configure SMTP in the desktop app "
-        "under Settings > Email Settings.")
+        "Email is not set up yet. Configure SMTP under Settings > Email.")
 
 
 def test_mail_send_success_and_template_usage(

@@ -911,3 +911,191 @@ export interface BrandingResponse {
   firm_name: string;
   logo_url: string | null;
 }
+
+export interface SettingsGeneral {
+  headless: boolean;
+  auto_minimise: boolean;
+  show_splash: boolean;
+  output_folder_configured: boolean;
+}
+
+export interface SettingsYearEntry {
+  label: string;
+  enabled: boolean;
+  year: {
+    AY?: string;
+    TY?: string;
+    FY?: string;
+  };
+}
+
+export interface SettingsGroup {
+  name: string;
+  client_count: number;
+}
+
+export interface SettingsWeb {
+  enabled: boolean;
+  port: number;
+  bind_mode: string;
+  access_mode: string;
+  plugins: string[];
+  sample_plugin_enabled: boolean;
+  token_configured: boolean;
+  current: {
+    url: string;
+    bind_mode: string;
+    lan: boolean;
+    port: number;
+    auth_mode: string;
+  };
+  restart_required: boolean;
+}
+
+export interface SettingsEmailTemplate {
+  name: string;
+  subject: string;
+  body: string;
+  docs: Record<string, boolean>;
+}
+
+export interface SettingsEmail {
+  smtp_host: string;
+  smtp_port: number;
+  smtp_user: string;
+  smtp_from: string;
+  smtp_encryption: string;
+  firm_name: string;
+  bcc_addresses: string;
+  has_password: boolean;
+  templates: SettingsEmailTemplate[];
+  active_template: string;
+  document_options: DocTypeOption[];
+}
+
+export interface SettingsEproc {
+  enabled: boolean;
+  run_time: string;
+  active_days: number[];
+  scope: "all" | "group" | "pan";
+  scope_groups: string[];
+  scope_pans: string[];
+  distribution: "every_day" | "distribute";
+  distribute_days: number;
+  split_boundary: "client_count" | "group";
+  alternate_cases: boolean;
+  clients_per_day: number;
+  client_cooldown_sec: number;
+  doc_cooldown_sec: number;
+  jitter_sec: number;
+  run_budget_min: number;
+  backoff_min: number;
+  on_backoff_action: "resume_same_evening" | "next_day";
+  timeout_retries: number;
+  stop_keeps_remainder: boolean;
+  fetch_income_tax: boolean;
+  fetch_gst: boolean;
+  fetch_itat: boolean;
+  fetch_gstat: boolean;
+  fetch_cestat: boolean;
+  last_run_finished: string;
+  last_run_summary: Record<string, number>;
+  next_run_at: string;
+  rotation_cursor: number;
+  split_phase: number;
+  queue_remaining: string[];
+  backoff_until: string;
+}
+
+export interface SettingsCalendarProvider {
+  key: string;
+  name: string;
+  server: string;
+}
+
+export interface SettingsCalendar {
+  status: string;
+  caldav: {
+    enabled: boolean;
+    provider: string;
+    server_url: string;
+    username: string;
+    has_password: boolean;
+    url: string;
+    name: string;
+    hide_details: boolean;
+    include_pan: boolean;
+    auto_sync: boolean;
+    last_sync: string;
+    last_status: string;
+  };
+  ntfy: {
+    enabled: boolean;
+    url: string;
+    topic: string;
+    secret_mode: string;
+    has_secret: boolean;
+    priority: string;
+    notify_days: number[];
+    notify_morning: boolean;
+    last_status: string;
+  };
+  google: {
+    enabled: boolean;
+    client_id: string;
+    has_client_secret: boolean;
+    has_refresh_token: boolean;
+    has_access_token: boolean;
+    email: string;
+    calendar_id: string;
+    calendar_name: string;
+    hide_details: boolean;
+    include_pan: boolean;
+    auto_sync: boolean;
+    last_sync: string;
+    last_status: string;
+  };
+  providers: SettingsCalendarProvider[];
+  ntfy_priorities: string[];
+}
+
+export interface SettingsBackup {
+  destination_configured: boolean;
+  destination_label: string;
+  enabled: boolean;
+  frequency: string;
+  run_time: string;
+  weekdays: number[];
+  every_n_days: number;
+  every_n_hours: number;
+  full_every_n: number;
+  full_every_days: number;
+  max_size_mb: number;
+  keep_chains: number;
+  max_age_days: number;
+  include_documents: boolean;
+  include_logs: boolean;
+  include_deleted_clients: boolean;
+  extra_includes_count: number;
+  extra_excludes_count: number;
+  encryption_enabled: boolean;
+  notify: boolean;
+  catch_up_missed: boolean;
+  last_run_at: string;
+  last_result: string;
+  next_run_at: string;
+  warnings: string[];
+  frequencies: string[];
+  weekday_labels: string[];
+}
+
+export interface SettingsResponse {
+  general: SettingsGeneral;
+  assessment_years: SettingsYearEntry[];
+  groups: SettingsGroup[];
+  web: SettingsWeb;
+  email: SettingsEmail;
+  eproc_autofetch: SettingsEproc;
+  calendar: SettingsCalendar;
+  backup: SettingsBackup;
+}

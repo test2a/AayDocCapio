@@ -184,8 +184,7 @@ def mail_send(body: SendBody, request: Request, response: Response,
     if not cfg.get("smtp_host") or not cfg.get("smtp_user"):
         raise HTTPException(
             status_code=400,
-            detail=("Email is not set up yet. Configure SMTP in the desktop app "
-                    "under Settings > Email Settings."))
+            detail=("Email is not set up yet. Configure SMTP under Settings > Email."))
 
     template = ctx.vault.get_active_template() or {}
     subject = (template.get("subject") or cfg.get("email_subject_tpl")

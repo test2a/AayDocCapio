@@ -158,9 +158,9 @@ const helpSections: HelpSection[] = [
     points: [
       "Pick a year and press Scan clients to see which clients have an email address and which documents were found.",
       "Tick the clients you want and press Send mail. Clients without an email address cannot be selected.",
-      "The server uses the active template from the desktop app for every message.",
-      "Email sending only works after SMTP is set up in the desktop app under Settings > Email Settings.",
-      "Email templates and SMTP settings remain managed in the desktop app.",
+      "The server uses the active email template for every message.",
+      "Email sending only works after SMTP is set up under Settings > Email.",
+      "SMTP settings, templates and the active template can be managed under Settings > Email in the web interface or in the desktop app.",
       "Every send is recorded in the email log on the Activity Log page.",
     ],
   },
@@ -181,7 +181,22 @@ const helpSections: HelpSection[] = [
     points: [
       "Use Edit dashboard on the Dashboard page to show, hide, resize and reorder cards.",
       "Your layout is saved per profile on this server, so each profile keeps its own arrangement.",
-      "A sample plugin is included. It is enabled in the desktop app under Settings and adds its own page and dashboard widget when turned on.",
+      "A sample plugin is included. It is enabled under Settings > Web & plugins (or in the desktop app) and adds its own page and dashboard widget after the server restarts.",
+    ],
+  },
+  {
+    id: "settings",
+    title: "Settings",
+    intro: "Manage the server, shared vault and desktop app preferences from one page.",
+    points: [
+      "Profile & appearance sets your display name, theme and default start page for this browser profile, saved in web_preferences.json on the server.",
+      "General sets desktop app behaviour (background browser, system tray and splash screen) and the output folder for downloaded documents. The folder must already exist on the server computer.",
+      "Years & groups manages assessment/tax years and client groups. Renaming a group updates its clients; deleting a group only removes the label.",
+      "Web & plugins controls browser access, port, network binding, sign-in mode and local plugins. Changing server settings needs a desktop app restart. The access token stays visible only in the desktop app.",
+      "Email configures SMTP settings, passwords, templates and the active template for Mail Docs. Saved passwords and secrets are never sent back to the browser.",
+      "Auto-fetch configures scheduled e-Proceedings and tribunal collection, pacing, modules and password warnings.",
+      "Calendar configures CalDAV, ntfy reminders and Google Calendar sync. Google sign-in and tokens are completed in the desktop app.",
+      "Backup configures the backup folder, schedule, limits, inclusions and encryption. Restoring backups stays in the desktop app so you can review the restore plan first.",
     ],
   },
   {
@@ -190,8 +205,8 @@ const helpSections: HelpSection[] = [
     intro: "Reach the web interface from another device on the same network.",
     points: [
       "If another device cannot connect, allow the server port through Windows Firewall on this computer.",
-      "The desktop app shows a warning before opening access on the local network. Only use this on a network you trust.",
-      "Open mode lets anyone on the allowed network use the page without a token. Token mode asks for the access token shown in the desktop app.",
+      "The desktop app shows a warning before opening access on the local network. Only use this on a network you trust. Server access is also configured under Settings > Web & plugins.",
+      "Open mode lets anyone on the allowed network use the page without a token. Token mode asks for the access token shown in the desktop app; the token is never shown on the settings page.",
     ],
   },
   {

@@ -146,8 +146,13 @@ scan and send) and `activity.py` (Activity Log), with shared helpers in
 `_deps.py`. These pages show saved or vault data and start new downloads
 through the Downloads presets; live portal fetches and TDS/TCS challan
 generation remain desktop-only actions. Web Mail Docs requires SMTP to be
-configured in the desktop app under Settings → Email Settings (scanning works
-without it), and SMTP settings are never returned by the web API. Phase 4 adds
+configured under Settings → Email in the web interface or desktop app (scanning
+works without it), and SMTP passwords are never returned by the web API. The
+web Settings page covers all shared settings through `server/routers/settings.py`
+(`/api/settings`): profile/appearance, general toggles and output folder, years
+and groups, web interface and plugins, email templates/SMTP, e-Proceedings
+auto-fetch, calendar sync (CalDAV, ntfy, Google), backup and about/shortcuts.
+Secrets are write-only and server-local paths are never returned. Phase 4 adds
 editable per-profile dashboard layouts, the plugin registry in
 `server/registry.py`, and the example plugin in `plugins/sample_notice/`.
 Plugins are enabled through the `web_plugins` vault setting (default off):

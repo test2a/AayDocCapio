@@ -230,11 +230,12 @@ do not duplicate desktop-only portal actions.
   clients to find attachments for a year and returns client ids, PAN, name,
   email, cc, `has_email` and attachment names/sizes (no paths).
   `POST /api/mail/send` re-scans attachments server-side, requires SMTP to be
-  configured in the desktop app under Settings > Email Settings, uses the
-  active template and calls `automation.emailer.send_batch`; it returns
-  per-client sent/failed results and records the send in the email log. The UI
-  warns when SMTP is missing and still allows scanning; template and SMTP
-  editing remain desktop-only.
+  configured under Settings > Email (web page or desktop app), uses the active
+  template and calls `automation.emailer.send_batch`; it returns per-client
+  sent/failed results and records the send in the email log. The UI warns when
+  SMTP is missing, links to Settings > Email and still allows scanning. SMTP
+  settings, passwords, templates and the active template are editable from the
+  web Settings page through `/api/settings/email`, with write-only secrets.
 - **Activity Log (`activity.py`)** — `GET /api/activity?limit=200` returns the
   tail of the email log and recent job summaries. Email log lines are masked
   (PAN first three characters plus `XXXXXXX`) and `password`/`token` values are
@@ -244,9 +245,10 @@ do not duplicate desktop-only portal actions.
 - **Default page** — `server/prefs.py` accepts every built-in page path,
   including the new workspaces, as a profile default page.
 - **Desktop-only limits** — live portal fetches (including return-status
-  checks and GST/e-Proceedings downloads beyond the existing download handlers)
-  and TDS/TCS challan generation stay in the desktop app; the web starts
-  download jobs through Downloads presets and displays saved/vault data.
+  checks and GST/e-Proceedings downloads beyond the existing download handlers),
+  TDS/TCS challan generation, Google OAuth sign-in and backup restore stay in
+  the desktop app; the web starts download jobs through Downloads presets,
+  displays saved/vault data and manages the remaining shared settings (see D10).
 
 ### D9 — Web UX refresh: litigation hub and drafting workspace not tied to Qt
 
@@ -278,6 +280,38 @@ litigation drafting tools, plus GitHub issues #129 (reviewed mockup) and #131
   paths against a case whitelist, and no server paths, secrets or DOB appear in
   responses.
 
+### D10 — Settings parity on the web Settings page
+
+The web Settings page exposes the shared vault and desktop Settings sections
+through a session-gated `/api/settings` router (`server/routers/settings.py`):
+
+- **Sections** — Profile & appearance (per-profile display name, theme, default
+  page), General (desktop toggles + server output folder), Years & groups
+  (`assessment_years.json` and client groups), Web & plugins (enabled, port,
+  bind mode, sign-in mode, plugin list, current addresses, loaded plugins),
+  Email (SMTP fields, write-only password, templates and active template),
+  Auto-fetch (schedule, scope, pacing, backoff and module toggles, clear
+  password warnings), Calendar (CalDAV, ntfy and Google Calendar fields), Backup
+  (destination, schedule, limits, inclusions and encryption flag) and About
+  (version, sign-in mode, shortcuts). The layout uses section navigation with
+  `?section=` deep links so the page stays scannable on desktop and mobile.
+- **Secrets and privacy** — responses are whitelisted; SMTP/CalDAV/ntfy/Google
+  secrets and encrypted fields are never returned (only `has_*` booleans).
+  Blank/omitted secrets keep the stored value; explicit clear flags remove it.
+  Client passwords/DOB remain excluded. Absolute server paths (output folder,
+  backup destination) and backup error messages are never returned; the output
+  folder must be an existing absolute directory and backup extra include/exclude
+  paths must be safe relative paths.
+- **Server controls** — port, bind mode, access mode, enabled state and plugin
+  list are saved to the shared vault, but the running Uvicorn server only reads
+  them at start, so the page tells the user to restart the desktop app. Enabling
+  token mode prepares the encrypted access token, but the token itself remains
+  visible only in the desktop app (the settings API never returns it).
+- **Desktop-only remainder** — the desktop keyboard shortcut editor, output
+  folder chooser dialog, Google OAuth browser flow and backup restore wizard
+  remain desktop UI; the corresponding values are editable on the web where
+  practical (the output folder accepts a server-local absolute path).
+
 ### Backend and runtime model
 
 - **FastAPI + Uvicorn + Pydantic**, run in-process on a dedicated background
@@ -296,7 +330,11 @@ litigation drafting tools, plus GitHub issues #129 (reviewed mockup) and #131
 - Settings live in the encrypted vault: `web_enabled` (default true),
   `web_port` (default 8765), `web_bind_mode` (`lan` default, `localhost`
   option), `web_access_mode` (`open` default, `token` option) and
-  `web_access_token_enc`. Changes apply without restarting the desktop app.
+  `web_access_token_enc`; email, calendar, ntfy, Google, e-proc auto-fetch and
+  backup settings use their existing vault keys. Web server settings are read
+  at server start (save and restart/apply in the desktop app or restart from
+  web Settings); other settings are read by the relevant desktop/web features
+  from the shared vault.
 - Web preferences (display name, theme, default page and dashboard layout;
   filters and column visibility in later phases) live in
   `web_preferences.json` in the app data directory and are keyed by a random
@@ -320,8 +358,9 @@ litigation drafting tools, plus GitHub issues #129 (reviewed mockup) and #131
   Client responses include only public fields plus `has_it_credential`,
   `has_birth_date`, `has_gst_credential` and `has_tds_credential` booleans.
   Write bodies accept secrets but never echo them, and blank/omitted secrets on
-  update keep the stored value. The access token can be copied or regenerated
-  only in desktop Settings.
+  update keep the stored value (settings clear flags remove them explicitly).
+  The access token can be copied or regenerated only in desktop Settings; the
+  settings API reports only whether a token exists.
 - Job params reference client ids only; the web job runner resolves credentials
   from the vault inside the running job. Job records, logs and SSE events
   contain only client ids/names, masked PANs (`first 3 + XXXXXXX`) and safe
@@ -345,7 +384,11 @@ litigation drafting tools, plus GitHub issues #129 (reviewed mockup) and #131
   (`POST /api/litigation/matters`, `/hearings`, `/notes`, `/api/mail/scan`,
   `/api/mail/send`) require the CSRF header. No email settings or SMTP secrets
   are returned by `/api/mail/options`; scan responses expose attachment names
-  and sizes only, not server paths. Challan and GST file downloads validate
+  and sizes only, not server paths. The `/api/settings` router follows the same
+  session + CSRF rules; responses expose only whitelisted settings and `has_*`
+  secret flags, never secret values, absolute server paths or the access token,
+  and validation rejects invalid ports/times/days/paths and unsafe backup
+  include/exclude entries. Challan and GST file downloads validate
   relative paths, reject link-like components, stay inside the download
   root/client folder, and challan downloads are further limited to files in the
   challan index for that type. `GET /api/activity` masks PANs and redacts

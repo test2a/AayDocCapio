@@ -1,10 +1,28 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Info, Save } from "lucide-react";
+import {
+  Archive,
+  Calendar,
+  CalendarDays,
+  Globe2,
+  Info,
+  Mail,
+  RefreshCw,
+  Save,
+  SlidersHorizontal,
+  User,
+  type LucideIcon,
+} from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -19,36 +37,73 @@ import { ApiError, api } from "@/lib/api";
 import {
   queryKeys,
   useHealth,
-  useMailOptions,
   useOverview,
   usePreferences,
-  useRegistry,
+  useSettings,
 } from "@/lib/hooks";
 import { useTheme } from "@/lib/theme";
+import { cn } from "@/lib/utils";
 import type { Profile, ThemePreference } from "@/types";
+import { AboutSection } from "./settings/AboutSection";
+import { BackupSection } from "./settings/BackupSection";
+import { CalendarSection } from "./settings/CalendarSection";
+import { EmailSection } from "./settings/EmailSection";
+import { EprocSection } from "./settings/EprocSection";
+import { GeneralSection } from "./settings/GeneralSection";
+import { WebPluginsSection } from "./settings/WebPluginsSection";
+import { YearsGroupsSection } from "./settings/YearsGroupsSection";
 
 interface SettingsPageProps {
   profile: Profile;
   authMode: string;
 }
 
+type SectionId =
+  | "profile"
+  | "general"
+  | "years"
+  | "web"
+  | "email"
+  | "autofetch"
+  | "calendar"
+  | "backup"
+  | "about";
+
+const SECTIONS: Array<{
+  id: SectionId;
+  label: string;
+  icon: LucideIcon;
+}> = [
+  { id: "profile", label: "Profile & appearance", icon: User },
+  { id: "general", label: "General", icon: SlidersHorizontal },
+  { id: "years", label: "Years & groups", icon: Calendar },
+  { id: "web", label: "Web & plugins", icon: Globe2 },
+  { id: "email", label: "Email", icon: Mail },
+  { id: "autofetch", label: "Auto-fetch", icon: RefreshCw },
+  { id: "calendar", label: "Calendar", icon: CalendarDays },
+  { id: "backup", label: "Backup", icon: Archive },
+  { id: "about", label: "About", icon: Info },
+];
+
 function errorText(error: unknown, fallback: string): string {
   return error instanceof ApiError ? error.message : fallback;
 }
 
-export function SettingsPage({ profile, authMode }: SettingsPageProps) {
+function isSectionId(value: string | null): value is SectionId {
+  return SECTIONS.some((section) => section.id === value);
+}
+
+function ProfileSection({ profile }: { profile: Profile }) {
   const queryClient = useQueryClient();
   const { theme, setThemePersisted } = useTheme();
   const preferencesQuery = usePreferences();
-  const overviewQuery = useOverview();
-  const healthQuery = useHealth();
-  const mailOptionsQuery = useMailOptions();
-  const registryQuery = useRegistry();
 
   const [displayName, setDisplayName] = useState(profile.name);
   const [nameFeedback, setNameFeedback] = useState<string | null>(null);
   const [defaultPage, setDefaultPage] = useState<string>("/");
-  const [preferencesFeedback, setPreferencesFeedback] = useState<string | null>(null);
+  const [preferencesFeedback, setPreferencesFeedback] = useState<string | null>(
+    null,
+  );
 
   useEffect(() => {
     setDisplayName(profile.name);
@@ -80,15 +135,14 @@ export function SettingsPage({ profile, authMode }: SettingsPageProps) {
     },
   });
 
-  const appVersion =
-    overviewQuery.data?.app_version ?? healthQuery.data?.version ?? null;
-
   const savedName = profileMutation.isSuccess ? displayName.trim() : profile.name;
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-6">
+    <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
+        <h2 className="text-lg font-semibold tracking-tight">
+          Profile and appearance
+        </h2>
         <p className="text-sm text-muted-foreground">
           Preferences for this browser profile, saved on this server.
         </p>
@@ -147,7 +201,7 @@ export function SettingsPage({ profile, authMode }: SettingsPageProps) {
               }
             >
               <Save aria-hidden="true" />
-              {profileMutation.isPending ? "Saving…" : "Save display name"}
+              {profileMutation.isPending ? "Saving..." : "Save display name"}
             </Button>
           </form>
         </CardContent>
@@ -155,7 +209,9 @@ export function SettingsPage({ profile, authMode }: SettingsPageProps) {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Appearance and start page</CardTitle>
+          <CardTitle className="text-base">
+            Appearance and start page
+          </CardTitle>
           <CardDescription>
             Changes are saved on the server and apply straight away.
           </CardDescription>
@@ -252,132 +308,162 @@ export function SettingsPage({ profile, authMode }: SettingsPageProps) {
               <AlertDescription>{preferencesFeedback}</AlertDescription>
             </Alert>
           ) : null}
+          <p className="text-xs text-muted-foreground">
+            Need to change SMTP, calendar, backup or auto-fetch settings? Pick a
+            section from the list.{" "}
+            <Link
+              to="/help"
+              className="font-medium text-primary underline underline-offset-4 hover:no-underline"
+            >
+              Open Help
+            </Link>
+            .
+          </p>
         </CardContent>
       </Card>
+    </div>
+  );
+}
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Server and remote access</CardTitle>
-          <CardDescription>
-            Read-only details of this server. Port, network address, access
-            token and email settings are managed in the desktop app.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3 text-sm">
-          <div>
-            <p className="font-medium">Local addresses</p>
-            {overviewQuery.data?.local_urls?.length ? (
-              <ul className="list-disc pl-5 font-mono text-xs">
-                {overviewQuery.data.local_urls.map((url) => (
-                  <li key={url}>{url}</li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-muted-foreground">
-                {overviewQuery.isPending ? "Loading..." : "Not available."}
-              </p>
-            )}
-          </div>
-          <div>
-            <p className="font-medium">Local network addresses</p>
-            {overviewQuery.data?.lan_urls?.length ? (
-              <ul className="list-disc pl-5 font-mono text-xs">
-                {overviewQuery.data.lan_urls.map((url) => (
-                  <li key={url}>{url}</li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-muted-foreground">
-                Limited to this computer.
-              </p>
-            )}
-          </div>
-          <div>
-            <p className="font-medium">Email sending</p>
-            {mailOptionsQuery.isPending ? (
-              <p className="text-muted-foreground">Loading...</p>
-            ) : mailOptionsQuery.isError ? (
-              <p className="text-muted-foreground">
-                Could not read email settings.
-              </p>
-            ) : (
-              <p className="text-muted-foreground">
-                {mailOptionsQuery.data?.smtp_configured
-                  ? "SMTP is configured in the desktop app."
-                  : "SMTP is not configured yet. Configure it in the desktop app under Settings then Email Settings."}
-                {mailOptionsQuery.data?.active_template
-                  ? ` Active template: ${mailOptionsQuery.data.active_template}.`
-                  : ""}{" "}
-                <Link
-                  to="/mail"
-                  className="font-medium text-primary underline underline-offset-4 hover:no-underline"
+export function SettingsPage({ profile, authMode }: SettingsPageProps) {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const settingsQuery = useSettings();
+  const overviewQuery = useOverview();
+  const healthQuery = useHealth();
+
+  const requested = searchParams.get("section");
+  const activeSection: SectionId = isSectionId(requested)
+    ? requested
+    : "profile";
+
+  const appVersion =
+    overviewQuery.data?.app_version ?? healthQuery.data?.version ?? null;
+
+  return (
+    <div className="mx-auto w-full max-w-6xl space-y-6">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
+        <p className="text-sm text-muted-foreground">
+          Manage this server, your workspace and the desktop app settings.
+          Changes are saved to the shared vault.
+        </p>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
+        <nav
+          aria-label="Settings sections"
+          className="flex gap-1 overflow-x-auto pb-1 lg:sticky lg:top-6 lg:flex-col lg:self-start lg:overflow-visible lg:pb-0"
+        >
+          {SECTIONS.map((section) => {
+            const Icon = section.icon;
+            const active = activeSection === section.id;
+            return (
+              <button
+                key={section.id}
+                type="button"
+                aria-current={active ? "page" : undefined}
+                onClick={() => setSearchParams({ section: section.id })}
+                className={cn(
+                  "flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-left text-sm transition-colors lg:w-full",
+                  active
+                    ? "bg-primary/10 font-medium text-primary"
+                    : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+                )}
+              >
+                <Icon className="size-4 shrink-0" aria-hidden="true" />
+                <span className="whitespace-nowrap">{section.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        <section
+          aria-label={
+            SECTIONS.find((section) => section.id === activeSection)?.label ??
+            "Settings"
+          }
+          className="min-w-0 animate-page-in"
+        >
+          {activeSection === "profile" ? (
+            <ProfileSection profile={profile} />
+          ) : settingsQuery.isPending ? (
+            <div className="space-y-4">
+              <Skeleton className="h-7 w-48" />
+              <Card>
+                <CardHeader className="space-y-2">
+                  <Skeleton className="h-5 w-40" />
+                  <Skeleton className="h-4 w-72" />
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <Skeleton className="h-10 w-full" />
+                  <Skeleton className="h-10 w-full" />
+                  <Skeleton className="h-10 w-32" />
+                </CardContent>
+              </Card>
+              <Card>
+                <CardHeader className="space-y-2">
+                  <Skeleton className="h-5 w-48" />
+                  <Skeleton className="h-4 w-64" />
+                </CardHeader>
+                <CardContent>
+                  <Skeleton className="h-24 w-full" />
+                </CardContent>
+              </Card>
+            </div>
+          ) : settingsQuery.isError ? (
+            <Alert variant="destructive">
+              <AlertTitle>Could not load settings</AlertTitle>
+              <AlertDescription className="space-y-3">
+                <p>
+                  {errorText(settingsQuery.error, "Please try again.")}
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void settingsQuery.refetch()}
                 >
-                  Open Mail Docs
-                </Link>
-              </p>
-            )}
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Plugins</CardTitle>
-          <CardDescription>
-            Local plugins are enabled in the desktop app under Settings then Web
-            Interface (LAN). Save and apply there to load or unload a plugin.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="text-sm">
-          {registryQuery.isPending ? (
-            <p className="text-muted-foreground">Loading plugins...</p>
-          ) : registryQuery.isError ? (
-            <p className="text-muted-foreground">Could not load plugins.</p>
-          ) : registryQuery.data?.plugins?.length ? (
-            <ul className="list-disc space-y-1 pl-5">
-              {registryQuery.data.plugins.map((plugin) => (
-                <li key={plugin.id}>
-                  <span className="font-medium">{plugin.name}</span>{" "}
-                  <span className="font-mono text-xs text-muted-foreground">
-                    ({plugin.id})
-                  </span>
-                  {plugin.description ? (
-                    <span className="block text-xs text-muted-foreground">
-                      {plugin.description}
-                    </span>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-muted-foreground">
-              No plugins are loaded. The sample plugin can be enabled from the
-              desktop app.
-            </p>
-          )}
-        </CardContent>
-      </Card>
-
-      <Alert>
-        <Info aria-hidden="true" />
-        <AlertTitle>About this server</AlertTitle>
-        <AlertDescription className="space-y-1">
-          <p>
-            App version:{" "}
-            <span className="font-medium">{appVersion ?? "—"}</span>
-            {" · "}
-            Sign-in mode:{" "}
-            <span className="font-medium">
-              {authMode === "token" ? "Token required" : "Open (no sign-in)"}
-            </span>
-          </p>
-          <p>
-            Server settings such as the port, network address (bind) and
-            access token are managed in the desktop app under Settings.
-            They cannot be changed from this web page.
-          </p>
-        </AlertDescription>
-      </Alert>
+                  Try again
+                </Button>
+              </AlertDescription>
+            </Alert>
+          ) : activeSection === "about" ? (
+            <AboutSection appVersion={appVersion} authMode={authMode} />
+          ) : settingsQuery.data ? (
+            (() => {
+              const data = settingsQuery.data;
+              switch (activeSection) {
+                case "general":
+                  return <GeneralSection general={data.general} />;
+                case "years":
+                  return (
+                    <YearsGroupsSection
+                      years={data.assessment_years}
+                      groups={data.groups}
+                    />
+                  );
+                case "web":
+                  return <WebPluginsSection web={data.web} />;
+                case "email":
+                  return <EmailSection email={data.email} />;
+                case "autofetch":
+                  return (
+                    <EprocSection
+                      eproc={data.eproc_autofetch}
+                      groups={data.groups}
+                    />
+                  );
+                case "calendar":
+                  return <CalendarSection calendar={data.calendar} />;
+                case "backup":
+                  return <BackupSection backup={data.backup} />;
+                default:
+                  return <ProfileSection profile={profile} />;
+              }
+            })()
+          ) : null}
+        </section>
+      </div>
     </div>
   );
 }

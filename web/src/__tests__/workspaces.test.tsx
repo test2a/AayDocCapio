@@ -481,7 +481,7 @@ describe("mail docs page", () => {
 
     expect(
       await screen.findByText(
-        /Configure SMTP in the desktop app under Settings > Email Settings before sending/i,
+        /Configure SMTP under Settings >\s*Email before sending/i,
       ),
     ).toBeInTheDocument();
     expect(screen.getAllByText(/Sample subject line/).length).toBeGreaterThan(0);
