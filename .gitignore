@@ -35,6 +35,9 @@ build/
 automation/gst/tools/build/
 dist/
 *.egg-info/
+web/node_modules/
+!web/dist/
+!web/dist/**
 .eggs/
 *.spec
 installer_output/

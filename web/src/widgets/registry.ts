@@ -1,0 +1,43 @@
+import type { ComponentType } from "react";
+import type { WidgetDefinition } from "@/types";
+import {
+  ClientCountWidget,
+  QueueStatusWidget,
+  SampleNoticeWidget,
+  ServerStatusWidget,
+  StatWidget,
+  MarkdownWidget,
+  type WidgetProps,
+} from "@/widgets/builtins";
+
+/**
+ * Widget render layer.
+ *
+ * `widgetKindComponents` maps a registry `kind` to a generic renderer.
+ * `builtinWidgetComponents` maps the built-in widget ids served by
+ * GET /api/registry to a concrete component. Phase 4 plugins register a
+ * new id (and, when needed, a new kind renderer) here instead of editing
+ * the dashboard: `resolveWidgetComponent` is the only lookup the
+ * renderer uses, and unknown ids resolve to `null` so they are skipped.
+ */
+export const widgetKindComponents: Record<string, ComponentType<WidgetProps>> = {
+  stat: StatWidget,
+  markdown: MarkdownWidget,
+};
+
+export const builtinWidgetComponents: Record<string, ComponentType<WidgetProps>> = {
+  "client-count": ClientCountWidget,
+  "queue-status": QueueStatusWidget,
+  "server-status": ServerStatusWidget,
+  "sample-notice": SampleNoticeWidget,
+};
+
+export function resolveWidgetComponent(
+  widget: WidgetDefinition,
+): ComponentType<WidgetProps> | null {
+  return builtinWidgetComponents[widget.id] ?? null;
+}
+
+export function isKnownWidget(widget: WidgetDefinition): boolean {
+  return resolveWidgetComponent(widget) !== null;
+}

@@ -202,6 +202,7 @@ if (Test-Path "dist\app.dist")  { Remove-Item -Recurse -Force "dist\app.dist";  
     --output-filename=AayDocCapio.exe `
     --include-data-file=assessment_years.json=assessment_years.json `
     --include-data-dir=resources=resources `
+    --include-data-dir=web\dist=web\dist `
     --include-data-dir=Documentation/screenshots=Documentation/screenshots `
     --include-data-file=automation/gst/model.onnx=automation/gst/model.onnx `
     --include-package-data=ddddocr `
@@ -209,6 +210,10 @@ if (Test-Path "dist\app.dist")  { Remove-Item -Recurse -Force "dist\app.dist";  
     --include-package-data=onnxruntime `
     --include-package=imageio_ffmpeg `
     --include-package=automation `
+    --include-package=server `
+    --include-package=uvicorn `
+    --include-package=fastapi `
+    --include-package=starlette `
     --include-module=vault `
     --enable-plugin=pyqt6 `
     --assume-yes-for-downloads `

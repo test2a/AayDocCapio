@@ -1,0 +1,3002 @@
+[
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "annotated-doc",
+    "scope": "python-runtime",
+    "version": "0.0.7"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "annotated-types",
+    "scope": "python-runtime",
+    "version": "0.9.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "anyio",
+    "scope": "python-runtime",
+    "version": "4.17.0"
+  },
+  {
+    "licenses": [
+      "BSD-3-Clause"
+    ],
+    "name": "av",
+    "scope": "python-runtime",
+    "version": "19.2.0"
+  },
+  {
+    "licenses": [
+      "MPL-2.0"
+    ],
+    "name": "certifi",
+    "scope": "python-runtime",
+    "version": "2026.11.20"
+  },
+  {
+    "licenses": [
+      "MIT-0"
+    ],
+    "name": "cffi",
+    "scope": "python-runtime",
+    "version": "2.1.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "charset-normalizer",
+    "scope": "python-runtime",
+    "version": "3.5.3"
+  },
+  {
+    "licenses": [
+      "BSD-3-Clause"
+    ],
+    "name": "click",
+    "scope": "python-runtime",
+    "version": "8.5.1"
+  },
+  {
+    "licenses": [
+      "BSD-3-Clause"
+    ],
+    "name": "colorama",
+    "scope": "python-runtime",
+    "version": "0.4.6"
+  },
+  {
+    "licenses": [
+      "Apache-2.0",
+      "BSD-3-Clause"
+    ],
+    "name": "cryptography",
+    "scope": "python-runtime",
+    "version": "51.0.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "ctranslate2",
+    "scope": "python-runtime",
+    "version": "4.9.5"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "ddddocr",
+    "scope": "python-runtime",
+    "version": "1.6.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "et_xmlfile",
+    "scope": "python-runtime",
+    "version": "2.0.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "fastapi",
+    "scope": "python-runtime",
+    "version": "0.170.9"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "faster-whisper",
+    "scope": "python-runtime",
+    "version": "1.2.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "filelock",
+    "scope": "python-runtime",
+    "version": "4.7.0"
+  },
+  {
+    "licenses": [
+      "Apache-2.0"
+    ],
+    "name": "flatbuffers",
+    "scope": "python-runtime",
+    "version": "26.12.11"
+  },
+  {
+    "licenses": [
+      "BSD-3-Clause"
+    ],
+    "name": "fsspec",
+    "scope": "python-runtime",
+    "version": "2026.9.0"
+  },
+  {
+    "licenses": [
+      "MIT",
+      "PSF-2.0"
+    ],
+    "name": "greenlet",
+    "scope": "python-runtime",
+    "version": "3.5.6"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "h11",
+    "scope": "python-runtime",
+    "version": "0.16.0"
+  },
+  {
+    "licenses": [
+      "Apache-2.0"
+    ],
+    "name": "hf-xet",
+    "scope": "python-runtime",
+    "version": "1.8.2"
+  },
+  {
+    "licenses": [
+      "BSD-3-Clause"
+    ],
+    "name": "httpcore2",
+    "scope": "python-runtime",
+    "version": "2.18.4"
+  },
+  {
+    "licenses": [
+      "BSD-3-Clause",
+      "MIT"
+    ],
+    "name": "httpx2",
+    "scope": "python-runtime",
+    "version": "2.18.4"
+  },
+  {
+    "licenses": [
+      "Apache-2.0"
+    ],
+    "name": "huggingface_hub",
+    "scope": "python-runtime",
+    "version": "2.9.0"
+  },
+  {
+    "licenses": [
+      "BSD-3-Clause"
+    ],
+    "name": "idna",
+    "scope": "python-runtime",
+    "version": "3.22"
+  },
+  {
+    "licenses": [
+      "BSD-2-Clause"
+    ],
+    "name": "imageio-ffmpeg",
+    "scope": "python-runtime",
+    "version": "0.8.2"
+  },
+  {
+    "licenses": [
+      "BSD-3-Clause"
+    ],
+    "name": "lxml",
+    "scope": "python-runtime",
+    "version": "6.2.1"
+  },
+  {
+    "licenses": [
+      "0BSD",
+      "BSD-3-Clause",
+      "CC0-1.0",
+      "MIT"
+    ],
+    "name": "numpy",
+    "scope": "python-runtime",
+    "version": "2.6.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "onnxruntime",
+    "scope": "python-runtime",
+    "version": "1.32.0"
+  },
+  {
+    "licenses": [
+      "Apache-2.0"
+    ],
+    "name": "opencv-python",
+    "scope": "python-runtime",
+    "version": "5.1.0.95"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "openpyxl",
+    "scope": "python-runtime",
+    "version": "3.1.5"
+  },
+  {
+    "licenses": [
+      "Apache-2.0"
+    ],
+    "name": "opentelemetry-api",
+    "scope": "python-runtime",
+    "version": "1.46.2"
+  },
+  {
+    "licenses": [
+      "Apache-2.0",
+      "BSD-2-Clause"
+    ],
+    "name": "packaging",
+    "scope": "python-runtime",
+    "version": "26.4"
+  },
+  {
+    "licenses": [
+      "MPL-2.0"
+    ],
+    "name": "pikepdf",
+    "scope": "python-runtime",
+    "version": "10.21.0"
+  },
+  {
+    "licenses": [
+      "MIT-CMU"
+    ],
+    "name": "pillow",
+    "scope": "python-runtime",
+    "version": "13.0.0"
+  },
+  {
+    "licenses": [
+      "Apache-2.0"
+    ],
+    "name": "playwright",
+    "scope": "python-runtime",
+    "version": "1.66.1"
+  },
+  {
+    "licenses": [
+      "BSD-3-Clause"
+    ],
+    "name": "protobuf",
+    "scope": "python-runtime",
+    "version": "7.37.1"
+  },
+  {
+    "licenses": [
+      "BSD-3-Clause"
+    ],
+    "name": "pycparser",
+    "scope": "python-runtime",
+    "version": "3.12"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "pydantic",
+    "scope": "python-runtime",
+    "version": "2.14.4"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "pydantic_core",
+    "scope": "python-runtime",
+    "version": "2.50.5"
+  },
+  {
+    "licenses": [
+      "GPL-3.0-only"
+    ],
+    "name": "PyQt6",
+    "scope": "python-runtime",
+    "version": "6.12.2"
+  },
+  {
+    "licenses": [
+      "LGPL-3.0-only"
+    ],
+    "name": "PyQt6-Qt6",
+    "scope": "python-runtime",
+    "version": "6.12.1"
+  },
+  {
+    "licenses": [
+      "BSD-2-Clause"
+    ],
+    "name": "PyQt6_sip",
+    "scope": "python-runtime",
+    "version": "13.13.2"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "PyYAML",
+    "scope": "python-runtime",
+    "version": "6.0.5"
+  },
+  {
+    "licenses": [
+      "Apache-2.0"
+    ],
+    "name": "requests",
+    "scope": "python-runtime",
+    "version": "2.34.2"
+  },
+  {
+    "licenses": [
+      "BSD-3-Clause"
+    ],
+    "name": "starlette",
+    "scope": "python-runtime",
+    "version": "1.11.2"
+  },
+  {
+    "licenses": [
+      "Apache-2.0"
+    ],
+    "name": "tokenizers",
+    "scope": "python-runtime",
+    "version": "0.23.3"
+  },
+  {
+    "licenses": [
+      "MIT",
+      "MPL-2.0"
+    ],
+    "name": "tqdm",
+    "scope": "python-runtime",
+    "version": "4.70.2"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "truststore",
+    "scope": "python-runtime",
+    "version": "0.10.5"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "typing-inspection",
+    "scope": "python-runtime",
+    "version": "0.4.5"
+  },
+  {
+    "licenses": [
+      "PSF-2.0"
+    ],
+    "name": "typing_extensions",
+    "scope": "python-runtime",
+    "version": "4.16.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "urllib3",
+    "scope": "python-runtime",
+    "version": "2.8.1"
+  },
+  {
+    "licenses": [
+      "BSD-3-Clause"
+    ],
+    "name": "uvicorn",
+    "scope": "python-runtime",
+    "version": "0.58.0"
+  },
+  {
+    "licenses": [
+      "BSD-2-Clause"
+    ],
+    "name": "xlsxwriter",
+    "scope": "python-runtime",
+    "version": "3.3.8"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@adobe/css-tools",
+    "scope": "node-development",
+    "version": "4.5.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@alloc/quick-lru",
+    "scope": "node-development",
+    "version": "5.3.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@asamuzakjp/css-color",
+    "scope": "node-development",
+    "version": "3.2.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@babel/code-frame",
+    "scope": "node-development",
+    "version": "7.29.20"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@babel/compat-data",
+    "scope": "node-development",
+    "version": "7.29.17"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@babel/core",
+    "scope": "node-development",
+    "version": "7.29.21"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@babel/generator",
+    "scope": "node-development",
+    "version": "7.29.21"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@babel/helper-compilation-targets",
+    "scope": "node-development",
+    "version": "7.29.17"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@babel/helper-globals",
+    "scope": "node-development",
+    "version": "7.29.17"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@babel/helper-module-imports",
+    "scope": "node-development",
+    "version": "7.29.17"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@babel/helper-module-transforms",
+    "scope": "node-development",
+    "version": "7.29.20"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@babel/helper-plugin-utils",
+    "scope": "node-development",
+    "version": "7.29.17"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@babel/helper-string-parser",
+    "scope": "node-development",
+    "version": "7.29.20"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@babel/helper-validator-identifier",
+    "scope": "node-development",
+    "version": "7.29.20"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@babel/helper-validator-option",
+    "scope": "node-development",
+    "version": "7.29.17"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@babel/helpers",
+    "scope": "node-development",
+    "version": "7.29.20"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@babel/parser",
+    "scope": "node-development",
+    "version": "7.29.21"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@babel/plugin-transform-react-jsx-self",
+    "scope": "node-development",
+    "version": "7.29.7"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@babel/plugin-transform-react-jsx-source",
+    "scope": "node-development",
+    "version": "7.29.7"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@babel/runtime",
+    "scope": "node-development",
+    "version": "7.29.20"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@babel/template",
+    "scope": "node-development",
+    "version": "7.29.17"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@babel/traverse",
+    "scope": "node-development",
+    "version": "7.29.20"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@babel/types",
+    "scope": "node-development",
+    "version": "7.29.20"
+  },
+  {
+    "licenses": [
+      "MIT-0"
+    ],
+    "name": "@csstools/color-helpers",
+    "scope": "node-development",
+    "version": "5.1.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@csstools/css-calc",
+    "scope": "node-development",
+    "version": "2.1.4"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@csstools/css-color-parser",
+    "scope": "node-development",
+    "version": "3.1.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@csstools/css-parser-algorithms",
+    "scope": "node-development",
+    "version": "3.0.5"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@csstools/css-tokenizer",
+    "scope": "node-development",
+    "version": "3.0.4"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@esbuild/aix-ppc64",
+    "scope": "node-development",
+    "version": "0.25.12"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@esbuild/android-arm",
+    "scope": "node-development",
+    "version": "0.25.12"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@esbuild/android-arm64",
+    "scope": "node-development",
+    "version": "0.25.12"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@esbuild/android-x64",
+    "scope": "node-development",
+    "version": "0.25.12"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@esbuild/darwin-arm64",
+    "scope": "node-development",
+    "version": "0.25.12"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@esbuild/darwin-x64",
+    "scope": "node-development",
+    "version": "0.25.12"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@esbuild/freebsd-arm64",
+    "scope": "node-development",
+    "version": "0.25.12"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@esbuild/freebsd-x64",
+    "scope": "node-development",
+    "version": "0.25.12"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@esbuild/linux-arm",
+    "scope": "node-development",
+    "version": "0.25.12"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@esbuild/linux-arm64",
+    "scope": "node-development",
+    "version": "0.25.12"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@esbuild/linux-ia32",
+    "scope": "node-development",
+    "version": "0.25.12"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@esbuild/linux-loong64",
+    "scope": "node-development",
+    "version": "0.25.12"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@esbuild/linux-mips64el",
+    "scope": "node-development",
+    "version": "0.25.12"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@esbuild/linux-ppc64",
+    "scope": "node-development",
+    "version": "0.25.12"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@esbuild/linux-riscv64",
+    "scope": "node-development",
+    "version": "0.25.12"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@esbuild/linux-s390x",
+    "scope": "node-development",
+    "version": "0.25.12"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@esbuild/linux-x64",
+    "scope": "node-development",
+    "version": "0.25.12"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@esbuild/netbsd-arm64",
+    "scope": "node-development",
+    "version": "0.25.12"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@esbuild/netbsd-x64",
+    "scope": "node-development",
+    "version": "0.25.12"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@esbuild/openbsd-arm64",
+    "scope": "node-development",
+    "version": "0.25.12"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@esbuild/openbsd-x64",
+    "scope": "node-development",
+    "version": "0.25.12"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@esbuild/openharmony-arm64",
+    "scope": "node-development",
+    "version": "0.25.12"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@esbuild/sunos-x64",
+    "scope": "node-development",
+    "version": "0.25.12"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@esbuild/win32-arm64",
+    "scope": "node-development",
+    "version": "0.25.12"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@esbuild/win32-ia32",
+    "scope": "node-development",
+    "version": "0.25.12"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@esbuild/win32-x64",
+    "scope": "node-development",
+    "version": "0.25.12"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@floating-ui/core",
+    "scope": "node-runtime",
+    "version": "1.8.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@floating-ui/dom",
+    "scope": "node-runtime",
+    "version": "1.8.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@floating-ui/react-dom",
+    "scope": "node-runtime",
+    "version": "2.1.10"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@floating-ui/utils",
+    "scope": "node-runtime",
+    "version": "0.2.13"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@jridgewell/gen-mapping",
+    "scope": "node-development",
+    "version": "0.3.13"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@jridgewell/remapping",
+    "scope": "node-development",
+    "version": "2.3.5"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@jridgewell/resolve-uri",
+    "scope": "node-development",
+    "version": "3.1.3"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@jridgewell/sourcemap-codec",
+    "scope": "node-development",
+    "version": "1.6.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@jridgewell/trace-mapping",
+    "scope": "node-development",
+    "version": "0.3.31"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@nodelib/fs.scandir",
+    "scope": "node-development",
+    "version": "2.1.5"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@nodelib/fs.stat",
+    "scope": "node-development",
+    "version": "2.0.5"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@nodelib/fs.walk",
+    "scope": "node-development",
+    "version": "1.2.8"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@radix-ui/react-arrow",
+    "scope": "node-runtime",
+    "version": "1.1.23"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@radix-ui/react-collection",
+    "scope": "node-runtime",
+    "version": "1.2.6"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@radix-ui/react-compose-refs",
+    "scope": "node-runtime",
+    "version": "1.1.7"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@radix-ui/react-context",
+    "scope": "node-runtime",
+    "version": "1.3.2"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@radix-ui/react-dialog",
+    "scope": "node-runtime",
+    "version": "1.3.8"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@radix-ui/react-direction",
+    "scope": "node-runtime",
+    "version": "1.2.2"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@radix-ui/react-dismissable-layer",
+    "scope": "node-runtime",
+    "version": "1.3.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@radix-ui/react-focus-guards",
+    "scope": "node-runtime",
+    "version": "1.2.4"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@radix-ui/react-focus-scope",
+    "scope": "node-runtime",
+    "version": "1.4.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@radix-ui/react-id",
+    "scope": "node-runtime",
+    "version": "1.1.9"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@radix-ui/react-popper",
+    "scope": "node-runtime",
+    "version": "1.5.3"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@radix-ui/react-portal",
+    "scope": "node-runtime",
+    "version": "1.3.3"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@radix-ui/react-presence",
+    "scope": "node-runtime",
+    "version": "1.1.17"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@radix-ui/react-primitive",
+    "scope": "node-runtime",
+    "version": "2.2.6"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@radix-ui/react-select",
+    "scope": "node-runtime",
+    "version": "2.5.3"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@radix-ui/react-slot",
+    "scope": "node-runtime",
+    "version": "1.5.6"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@radix-ui/react-use-callback-ref",
+    "scope": "node-runtime",
+    "version": "1.1.9"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@radix-ui/react-use-controllable-state",
+    "scope": "node-runtime",
+    "version": "1.3.6"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@radix-ui/react-use-effect-event",
+    "scope": "node-runtime",
+    "version": "0.0.9"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@radix-ui/react-use-layout-effect",
+    "scope": "node-runtime",
+    "version": "1.1.8"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@radix-ui/react-use-size",
+    "scope": "node-runtime",
+    "version": "1.1.10"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@radix-ui/react-visually-hidden",
+    "scope": "node-runtime",
+    "version": "1.2.19"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@radix-ui/utils",
+    "scope": "node-runtime",
+    "version": "0.0.8"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@rolldown/pluginutils",
+    "scope": "node-development",
+    "version": "1.0.0-beta.27"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@rollup/rollup-android-arm-eabi",
+    "scope": "node-development",
+    "version": "4.71.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@rollup/rollup-android-arm64",
+    "scope": "node-development",
+    "version": "4.71.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@rollup/rollup-android-x64",
+    "scope": "node-development",
+    "version": "4.71.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@rollup/rollup-darwin-arm64",
+    "scope": "node-development",
+    "version": "4.71.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@rollup/rollup-darwin-x64",
+    "scope": "node-development",
+    "version": "4.71.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@rollup/rollup-freebsd-arm64",
+    "scope": "node-development",
+    "version": "4.71.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@rollup/rollup-freebsd-x64",
+    "scope": "node-development",
+    "version": "4.71.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@rollup/rollup-linux-arm-gnueabihf",
+    "scope": "node-development",
+    "version": "4.71.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@rollup/rollup-linux-arm-musleabihf",
+    "scope": "node-development",
+    "version": "4.71.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@rollup/rollup-linux-arm64-gnu",
+    "scope": "node-development",
+    "version": "4.71.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@rollup/rollup-linux-arm64-musl",
+    "scope": "node-development",
+    "version": "4.71.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@rollup/rollup-linux-loong64-gnu",
+    "scope": "node-development",
+    "version": "4.71.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@rollup/rollup-linux-loong64-musl",
+    "scope": "node-development",
+    "version": "4.71.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@rollup/rollup-linux-ppc64-gnu",
+    "scope": "node-development",
+    "version": "4.71.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@rollup/rollup-linux-ppc64-musl",
+    "scope": "node-development",
+    "version": "4.71.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@rollup/rollup-linux-riscv64-gnu",
+    "scope": "node-development",
+    "version": "4.71.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@rollup/rollup-linux-riscv64-musl",
+    "scope": "node-development",
+    "version": "4.71.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@rollup/rollup-linux-s390x-gnu",
+    "scope": "node-development",
+    "version": "4.71.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@rollup/rollup-linux-x64-gnu",
+    "scope": "node-development",
+    "version": "4.71.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@rollup/rollup-linux-x64-musl",
+    "scope": "node-development",
+    "version": "4.71.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@rollup/rollup-openbsd-x64",
+    "scope": "node-development",
+    "version": "4.71.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@rollup/rollup-openharmony-arm64",
+    "scope": "node-development",
+    "version": "4.71.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@rollup/rollup-win32-arm64-msvc",
+    "scope": "node-development",
+    "version": "4.71.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@rollup/rollup-win32-ia32-msvc",
+    "scope": "node-development",
+    "version": "4.71.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@rollup/rollup-win32-x64-gnu",
+    "scope": "node-development",
+    "version": "4.71.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@rollup/rollup-win32-x64-msvc",
+    "scope": "node-development",
+    "version": "4.71.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@tanstack/query-core",
+    "scope": "node-runtime",
+    "version": "5.109.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@tanstack/react-query",
+    "scope": "node-runtime",
+    "version": "5.109.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@testing-library/dom",
+    "scope": "node-development",
+    "version": "10.4.2"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@testing-library/jest-dom",
+    "scope": "node-development",
+    "version": "6.9.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@testing-library/react",
+    "scope": "node-development",
+    "version": "16.3.3"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@testing-library/user-event",
+    "scope": "node-development",
+    "version": "14.6.15"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@types/aria-query",
+    "scope": "node-development",
+    "version": "5.0.4"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@types/babel__core",
+    "scope": "node-development",
+    "version": "7.20.5"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@types/babel__generator",
+    "scope": "node-development",
+    "version": "7.27.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@types/babel__template",
+    "scope": "node-development",
+    "version": "7.4.4"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@types/babel__traverse",
+    "scope": "node-development",
+    "version": "7.28.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@types/chai",
+    "scope": "node-development",
+    "version": "5.2.3"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@types/deep-eql",
+    "scope": "node-development",
+    "version": "4.0.2"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@types/estree",
+    "scope": "node-development",
+    "version": "1.0.11"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@types/node",
+    "scope": "node-development",
+    "version": "22.20.8"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@types/react",
+    "scope": "node-runtime",
+    "version": "19.3.4"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@types/react-dom",
+    "scope": "node-runtime",
+    "version": "19.3.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@vitejs/plugin-react",
+    "scope": "node-development",
+    "version": "4.7.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@vitest/expect",
+    "scope": "node-development",
+    "version": "3.2.7"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@vitest/mocker",
+    "scope": "node-development",
+    "version": "3.2.7"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@vitest/pretty-format",
+    "scope": "node-development",
+    "version": "3.2.7"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@vitest/runner",
+    "scope": "node-development",
+    "version": "3.2.7"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@vitest/snapshot",
+    "scope": "node-development",
+    "version": "3.2.7"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@vitest/spy",
+    "scope": "node-development",
+    "version": "3.2.7"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "@vitest/utils",
+    "scope": "node-development",
+    "version": "3.2.7"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "agent-base",
+    "scope": "node-development",
+    "version": "7.1.4"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "ansi-regex",
+    "scope": "node-development",
+    "version": "5.0.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "ansi-styles",
+    "scope": "node-development",
+    "version": "5.2.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "any-promise",
+    "scope": "node-development",
+    "version": "1.3.0"
+  },
+  {
+    "licenses": [
+      "ISC"
+    ],
+    "name": "anymatch",
+    "scope": "node-development",
+    "version": "3.1.3"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "arg",
+    "scope": "node-development",
+    "version": "5.0.2"
+  },
+  {
+    "licenses": [
+      "Apache-2.0"
+    ],
+    "name": "aria-query",
+    "scope": "node-development",
+    "version": "5.3.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "assertion-error",
+    "scope": "node-development",
+    "version": "2.0.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "autoprefixer",
+    "scope": "node-development",
+    "version": "10.7.1"
+  },
+  {
+    "licenses": [
+      "Apache-2.0"
+    ],
+    "name": "baseline-browser-mapping",
+    "scope": "node-development",
+    "version": "2.11.46"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "binary-extensions",
+    "scope": "node-development",
+    "version": "2.3.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "braces",
+    "scope": "node-development",
+    "version": "3.0.3"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "browserslist",
+    "scope": "node-development",
+    "version": "4.30.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "cac",
+    "scope": "node-development",
+    "version": "6.7.14"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "camelcase-css",
+    "scope": "node-development",
+    "version": "2.0.1"
+  },
+  {
+    "licenses": [
+      "CC-BY-4.0"
+    ],
+    "name": "caniuse-lite",
+    "scope": "node-development",
+    "version": "1.0.30001835"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "chai",
+    "scope": "node-development",
+    "version": "5.3.3"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "check-error",
+    "scope": "node-development",
+    "version": "2.1.3"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "chokidar",
+    "scope": "node-development",
+    "version": "3.6.0"
+  },
+  {
+    "licenses": [
+      "Apache-2.0"
+    ],
+    "name": "class-variance-authority",
+    "scope": "node-runtime",
+    "version": "0.7.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "clsx",
+    "scope": "node-runtime",
+    "version": "2.1.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "commander",
+    "scope": "node-development",
+    "version": "4.1.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "convert-source-map",
+    "scope": "node-development",
+    "version": "2.0.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "cookie",
+    "scope": "node-runtime",
+    "version": "1.1.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "css.escape",
+    "scope": "node-development",
+    "version": "1.5.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "cssstyle",
+    "scope": "node-development",
+    "version": "4.6.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "csstype",
+    "scope": "node-runtime",
+    "version": "3.2.4"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "data-urls",
+    "scope": "node-development",
+    "version": "5.0.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "debug",
+    "scope": "node-development",
+    "version": "4.4.3"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "decimal.js",
+    "scope": "node-development",
+    "version": "10.6.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "deep-eql",
+    "scope": "node-development",
+    "version": "5.0.2"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "dequal",
+    "scope": "node-development",
+    "version": "2.0.3"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "detect-node-es",
+    "scope": "node-runtime",
+    "version": "1.1.0"
+  },
+  {
+    "licenses": [
+      "Apache-2.0"
+    ],
+    "name": "didyoumean",
+    "scope": "node-development",
+    "version": "1.2.2"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "dlv",
+    "scope": "node-development",
+    "version": "1.1.3"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "dom-accessibility-api",
+    "scope": "node-development",
+    "version": "0.5.16"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "dom-accessibility-api",
+    "scope": "node-development",
+    "version": "0.6.3"
+  },
+  {
+    "licenses": [
+      "ISC"
+    ],
+    "name": "electron-to-chromium",
+    "scope": "node-development",
+    "version": "1.5.518"
+  },
+  {
+    "licenses": [
+      "BSD-2-Clause"
+    ],
+    "name": "entities",
+    "scope": "node-development",
+    "version": "6.0.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "es-errors",
+    "scope": "node-development",
+    "version": "1.3.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "es-module-lexer",
+    "scope": "node-development",
+    "version": "1.7.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "esbuild",
+    "scope": "node-development",
+    "version": "0.25.12"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "escalade",
+    "scope": "node-development",
+    "version": "3.2.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "estree-walker",
+    "scope": "node-development",
+    "version": "3.0.3"
+  },
+  {
+    "licenses": [
+      "Apache-2.0"
+    ],
+    "name": "expect-type",
+    "scope": "node-development",
+    "version": "1.4.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "fast-glob",
+    "scope": "node-development",
+    "version": "3.3.3"
+  },
+  {
+    "licenses": [
+      "ISC"
+    ],
+    "name": "fastq",
+    "scope": "node-development",
+    "version": "1.20.5"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "fdir",
+    "scope": "node-development",
+    "version": "6.5.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "fill-range",
+    "scope": "node-development",
+    "version": "7.1.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "fraction.js",
+    "scope": "node-development",
+    "version": "5.3.4"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "fsevents",
+    "scope": "node-development",
+    "version": "2.3.3"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "function-bind",
+    "scope": "node-development",
+    "version": "1.1.2"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "gensync",
+    "scope": "node-development",
+    "version": "1.0.0-beta.2"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "get-nonce",
+    "scope": "node-runtime",
+    "version": "1.0.1"
+  },
+  {
+    "licenses": [
+      "ISC"
+    ],
+    "name": "glob-parent",
+    "scope": "node-development",
+    "version": "5.1.2"
+  },
+  {
+    "licenses": [
+      "ISC"
+    ],
+    "name": "glob-parent",
+    "scope": "node-development",
+    "version": "6.0.2"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "hasown",
+    "scope": "node-development",
+    "version": "2.0.4"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "html-encoding-sniffer",
+    "scope": "node-development",
+    "version": "4.0.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "http-proxy-agent",
+    "scope": "node-development",
+    "version": "7.0.2"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "https-proxy-agent",
+    "scope": "node-development",
+    "version": "7.0.7"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "iconv-lite",
+    "scope": "node-development",
+    "version": "0.6.3"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "indent-string",
+    "scope": "node-development",
+    "version": "4.0.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "is-binary-path",
+    "scope": "node-development",
+    "version": "2.1.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "is-core-module",
+    "scope": "node-development",
+    "version": "2.19.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "is-extglob",
+    "scope": "node-development",
+    "version": "2.1.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "is-glob",
+    "scope": "node-development",
+    "version": "4.0.3"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "is-number",
+    "scope": "node-development",
+    "version": "7.0.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "is-potential-custom-element-name",
+    "scope": "node-development",
+    "version": "1.0.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "jiti",
+    "scope": "node-development",
+    "version": "1.21.7"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "js-tokens",
+    "scope": "node-development",
+    "version": "4.0.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "js-tokens",
+    "scope": "node-development",
+    "version": "9.0.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "jsdom",
+    "scope": "node-development",
+    "version": "26.1.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "jsesc",
+    "scope": "node-development",
+    "version": "3.1.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "json5",
+    "scope": "node-development",
+    "version": "2.2.3"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "lilconfig",
+    "scope": "node-development",
+    "version": "3.1.5"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "lines-and-columns",
+    "scope": "node-development",
+    "version": "1.2.4"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "loupe",
+    "scope": "node-development",
+    "version": "3.2.1"
+  },
+  {
+    "licenses": [
+      "ISC"
+    ],
+    "name": "lru-cache",
+    "scope": "node-development",
+    "version": "10.4.3"
+  },
+  {
+    "licenses": [
+      "ISC"
+    ],
+    "name": "lru-cache",
+    "scope": "node-development",
+    "version": "5.1.1"
+  },
+  {
+    "licenses": [
+      "ISC"
+    ],
+    "name": "lucide-react",
+    "scope": "node-runtime",
+    "version": "0.460.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "lz-string",
+    "scope": "node-development",
+    "version": "1.5.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "magic-string",
+    "scope": "node-development",
+    "version": "0.30.21"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "merge2",
+    "scope": "node-development",
+    "version": "1.4.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "micromatch",
+    "scope": "node-development",
+    "version": "4.0.8"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "min-indent",
+    "scope": "node-development",
+    "version": "1.0.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "ms",
+    "scope": "node-development",
+    "version": "2.1.3"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "mz",
+    "scope": "node-development",
+    "version": "2.7.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "nanoid",
+    "scope": "node-development",
+    "version": "3.3.20"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "node-releases",
+    "scope": "node-development",
+    "version": "2.0.72"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "normalize-path",
+    "scope": "node-development",
+    "version": "3.0.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "nwsapi",
+    "scope": "node-development",
+    "version": "2.2.28"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "object-assign",
+    "scope": "node-development",
+    "version": "4.1.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "object-hash",
+    "scope": "node-development",
+    "version": "3.0.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "parse5",
+    "scope": "node-development",
+    "version": "7.3.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "path-parse",
+    "scope": "node-development",
+    "version": "1.0.7"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "pathe",
+    "scope": "node-development",
+    "version": "2.0.3"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "pathval",
+    "scope": "node-development",
+    "version": "2.0.1"
+  },
+  {
+    "licenses": [
+      "ISC"
+    ],
+    "name": "picocolors",
+    "scope": "node-development",
+    "version": "1.1.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "picomatch",
+    "scope": "node-development",
+    "version": "2.3.2"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "picomatch",
+    "scope": "node-development",
+    "version": "4.0.7"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "pirates",
+    "scope": "node-development",
+    "version": "4.0.7"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "postcss",
+    "scope": "node-development",
+    "version": "8.5.35"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "postcss-import",
+    "scope": "node-development",
+    "version": "15.1.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "postcss-js",
+    "scope": "node-development",
+    "version": "4.1.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "postcss-load-config",
+    "scope": "node-development",
+    "version": "6.0.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "postcss-nested",
+    "scope": "node-development",
+    "version": "6.2.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "postcss-selector-parser",
+    "scope": "node-development",
+    "version": "6.1.6"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "postcss-value-parser",
+    "scope": "node-development",
+    "version": "4.2.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "pretty-format",
+    "scope": "node-development",
+    "version": "27.5.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "punycode",
+    "scope": "node-development",
+    "version": "2.3.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "queue-microtask",
+    "scope": "node-development",
+    "version": "1.2.3"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "react",
+    "scope": "node-runtime",
+    "version": "19.3.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "react-dom",
+    "scope": "node-runtime",
+    "version": "19.3.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "react-is",
+    "scope": "node-development",
+    "version": "17.0.2"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "react-refresh",
+    "scope": "node-development",
+    "version": "0.17.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "react-remove-scroll",
+    "scope": "node-runtime",
+    "version": "2.7.2"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "react-remove-scroll-bar",
+    "scope": "node-runtime",
+    "version": "2.3.9"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "react-router",
+    "scope": "node-runtime",
+    "version": "7.18.8"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "react-router-dom",
+    "scope": "node-runtime",
+    "version": "7.18.8"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "react-style-singleton",
+    "scope": "node-runtime",
+    "version": "2.2.3"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "read-cache",
+    "scope": "node-development",
+    "version": "1.0.2"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "readdirp",
+    "scope": "node-development",
+    "version": "3.6.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "redent",
+    "scope": "node-development",
+    "version": "3.0.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "resolve",
+    "scope": "node-development",
+    "version": "1.22.14"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "reusify",
+    "scope": "node-development",
+    "version": "1.1.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "rollup",
+    "scope": "node-development",
+    "version": "4.71.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "rrweb-cssom",
+    "scope": "node-development",
+    "version": "0.8.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "run-parallel",
+    "scope": "node-development",
+    "version": "1.2.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "safer-buffer",
+    "scope": "node-development",
+    "version": "2.1.2"
+  },
+  {
+    "licenses": [
+      "ISC"
+    ],
+    "name": "saxes",
+    "scope": "node-development",
+    "version": "6.0.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "scheduler",
+    "scope": "node-runtime",
+    "version": "0.28.0"
+  },
+  {
+    "licenses": [
+      "ISC"
+    ],
+    "name": "semver",
+    "scope": "node-development",
+    "version": "6.3.2"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "set-cookie-parser",
+    "scope": "node-runtime",
+    "version": "2.7.3"
+  },
+  {
+    "licenses": [
+      "ISC"
+    ],
+    "name": "siginfo",
+    "scope": "node-development",
+    "version": "2.0.0"
+  },
+  {
+    "licenses": [
+      "BSD-3-Clause"
+    ],
+    "name": "source-map-js",
+    "scope": "node-development",
+    "version": "1.3.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "stackback",
+    "scope": "node-development",
+    "version": "0.0.2"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "std-env",
+    "scope": "node-development",
+    "version": "3.10.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "strip-indent",
+    "scope": "node-development",
+    "version": "3.0.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "strip-literal",
+    "scope": "node-development",
+    "version": "3.1.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "sucrase",
+    "scope": "node-development",
+    "version": "3.35.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "supports-preserve-symlinks-flag",
+    "scope": "node-development",
+    "version": "1.0.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "symbol-tree",
+    "scope": "node-development",
+    "version": "3.2.4"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "tailwind-merge",
+    "scope": "node-runtime",
+    "version": "3.7.3"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "tailwindcss",
+    "scope": "node-development",
+    "version": "3.4.19"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "thenify",
+    "scope": "node-development",
+    "version": "3.3.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "thenify-all",
+    "scope": "node-development",
+    "version": "1.6.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "tinybench",
+    "scope": "node-development",
+    "version": "2.9.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "tinyexec",
+    "scope": "node-development",
+    "version": "0.3.2"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "tinyglobby",
+    "scope": "node-development",
+    "version": "0.2.17"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "tinypool",
+    "scope": "node-development",
+    "version": "1.1.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "tinyrainbow",
+    "scope": "node-development",
+    "version": "2.0.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "tinyspy",
+    "scope": "node-development",
+    "version": "4.0.6"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "tldts",
+    "scope": "node-development",
+    "version": "6.1.86"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "tldts-core",
+    "scope": "node-development",
+    "version": "6.1.86"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "to-regex-range",
+    "scope": "node-development",
+    "version": "5.0.1"
+  },
+  {
+    "licenses": [
+      "BSD-3-Clause"
+    ],
+    "name": "tough-cookie",
+    "scope": "node-development",
+    "version": "5.1.2"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "tr46",
+    "scope": "node-development",
+    "version": "5.1.1"
+  },
+  {
+    "licenses": [
+      "Apache-2.0"
+    ],
+    "name": "ts-interface-checker",
+    "scope": "node-development",
+    "version": "0.1.13"
+  },
+  {
+    "licenses": [
+      "0BSD"
+    ],
+    "name": "tslib",
+    "scope": "node-runtime",
+    "version": "2.9.1"
+  },
+  {
+    "licenses": [
+      "Apache-2.0"
+    ],
+    "name": "typescript",
+    "scope": "node-development",
+    "version": "5.9.3"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "undici-types",
+    "scope": "node-development",
+    "version": "6.21.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "update-browserslist-db",
+    "scope": "node-development",
+    "version": "1.4.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "use-callback-ref",
+    "scope": "node-runtime",
+    "version": "1.3.3"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "use-sidecar",
+    "scope": "node-runtime",
+    "version": "1.1.3"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "util-deprecate",
+    "scope": "node-development",
+    "version": "1.0.2"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "vite",
+    "scope": "node-development",
+    "version": "6.4.6"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "vite-node",
+    "scope": "node-development",
+    "version": "3.2.4"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "vitest",
+    "scope": "node-development",
+    "version": "3.2.7"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "w3c-xmlserializer",
+    "scope": "node-development",
+    "version": "5.0.0"
+  },
+  {
+    "licenses": [
+      "BSD-2-Clause"
+    ],
+    "name": "webidl-conversions",
+    "scope": "node-development",
+    "version": "7.0.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "whatwg-encoding",
+    "scope": "node-development",
+    "version": "3.1.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "whatwg-mimetype",
+    "scope": "node-development",
+    "version": "4.0.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "whatwg-url",
+    "scope": "node-development",
+    "version": "14.2.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "why-is-node-running",
+    "scope": "node-development",
+    "version": "2.3.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "ws",
+    "scope": "node-development",
+    "version": "8.23.4"
+  },
+  {
+    "licenses": [
+      "Apache-2.0"
+    ],
+    "name": "xml-name-validator",
+    "scope": "node-development",
+    "version": "5.0.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "xmlchars",
+    "scope": "node-development",
+    "version": "2.2.0"
+  },
+  {
+    "licenses": [
+      "ISC"
+    ],
+    "name": "yallist",
+    "scope": "node-development",
+    "version": "3.1.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "zustand",
+    "scope": "node-runtime",
+    "version": "5.1.1"
+  }
+]

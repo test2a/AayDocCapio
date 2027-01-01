@@ -13,6 +13,8 @@ description = "ITD Bulk Document Downloader (Form 26AS, AIS, TIS)"
 icon = "resources/icon"
 sources = [
     "automation",
+    "server",
+    "web/dist",
     "vault.py",
     "assessment_years.json",
     "tax_vault.json",
@@ -24,6 +26,8 @@ requires = [
     "xlsxwriter",
     "playwright",
     "cryptography",
+    "fastapi",
+    "uvicorn",
 ]
 
 [tool.briefcase.app.aaydoccapio.windows]

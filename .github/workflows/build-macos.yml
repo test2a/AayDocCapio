@@ -64,8 +64,11 @@ jobs:
             --noconfirm \
             --name AayDocCapio \
             --add-data "resources:resources" \
+            --add-data "web/dist:web/dist" \
             --add-data "assessment_years.json:." \
             --add-data "automation/gst/model.onnx:automation/gst" \
+            --collect-submodules server \
+            --collect-submodules uvicorn \
             --collect-all ddddocr \
             --collect-all imageio_ffmpeg \
             --collect-all onnxruntime \

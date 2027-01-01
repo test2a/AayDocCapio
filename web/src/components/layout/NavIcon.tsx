@@ -1,0 +1,43 @@
+import {
+  Circle,
+  Download,
+  FileText,
+  Folder,
+  HelpCircle,
+  LayoutDashboard,
+  Receipt,
+  Settings,
+  Users,
+  type LucideIcon,
+} from "lucide-react";
+
+/** Maps the icon names served by GET /api/nav to Lucide components. */
+const iconMap: Record<string, LucideIcon> = {
+  "layout-dashboard": LayoutDashboard,
+  dashboard: LayoutDashboard,
+  settings: Settings,
+  users: Users,
+  clients: Users,
+  download: Download,
+  folder: Folder,
+  files: Folder,
+  "file-text": FileText,
+  receipt: Receipt,
+  help: HelpCircle,
+  circle: Circle,
+};
+
+export function navIconComponent(name: string): LucideIcon {
+  return iconMap[name.trim().toLowerCase()] ?? Circle;
+}
+
+export function NavIcon({
+  name,
+  className,
+}: {
+  name: string;
+  className?: string;
+}) {
+  const Icon = navIconComponent(name);
+  return <Icon className={className} aria-hidden="true" />;
+}

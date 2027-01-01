@@ -1,0 +1,105 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * AayDocCapio design tokens.
+ * Light: cream/gold. Dark: navy/gold (matches the desktop themes).
+ * The bright gold (#C8A951, hsl 43 52% 55%) is used decoratively and with
+ * dark text on top of it. Solid primary buttons use a darker gold in the
+ * light theme so cream text on them meets WCAG AA contrast.
+ */
+@layer base {
+  :root {
+    --background: 43 40% 96%;
+    --foreground: 221 39% 11%;
+    --card: 0 0% 100%;
+    --card-foreground: 221 39% 11%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 221 39% 11%;
+    --primary: 43 62% 32%;
+    --primary-foreground: 45 100% 97%;
+    --secondary: 43 35% 90%;
+    --secondary-foreground: 221 39% 11%;
+    --muted: 43 32% 91%;
+    --muted-foreground: 30 12% 30%;
+    --accent: 43 52% 55%;
+    --accent-foreground: 43 60% 12%;
+    --destructive: 0 68% 42%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 40 30% 68%;
+    --input: 40 30% 56%;
+    --ring: 43 62% 32%;
+    --radius: 0.75rem;
+  }
+
+  .dark {
+    --background: 218 57% 10%;
+    --foreground: 43 40% 94%;
+    --card: 219 52% 15%;
+    --card-foreground: 43 40% 94%;
+    --popover: 219 52% 13%;
+    --popover-foreground: 43 40% 94%;
+    --primary: 43 52% 55%;
+    --primary-foreground: 43 70% 12%;
+    --secondary: 218 45% 20%;
+    --secondary-foreground: 43 40% 94%;
+    --muted: 218 45% 18%;
+    --muted-foreground: 210 35% 82%;
+    --accent: 43 52% 55%;
+    --accent-foreground: 43 70% 12%;
+    --destructive: 0 72% 62%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 213 35% 47%;
+    --input: 213 35% 52%;
+    --ring: 43 65% 62%;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  html {
+    scrollbar-color: hsl(var(--input)) transparent;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: "rlig" 1, "calt" 1;
+  }
+
+  :focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
+  }
+}
+
+@layer utilities {
+  .animate-dialog-in {
+    animation: aay-dialog-in 160ms ease-out;
+  }
+
+  .animate-fade-in {
+    animation: aay-fade-in 140ms ease-out;
+  }
+}
+
+@keyframes aay-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes aay-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}

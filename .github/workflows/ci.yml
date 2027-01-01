@@ -37,3 +37,40 @@ jobs:
         run: python -m pytest test_theme_contrast.py -q
       - name: No real client identifiers
         run: python -m pytest test_no_real_identifiers.py -q
+
+  web-backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt pytest httpx
+      - name: Web backend tests
+        run: python -m pytest tests/web -q
+      - name: Licence inventory check
+        run: python scripts/check_licenses.py
+
+  web-frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - name: Type check
+        run: npm run typecheck
+      - name: Frontend tests
+        run: npm run test
+      - name: Build
+        run: npm run build
+      - name: Committed dist is up to date
+        run: |
+          cd ..
+          git diff --exit-code -- web/dist

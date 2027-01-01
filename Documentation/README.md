@@ -23,6 +23,8 @@ See the full [CHANGELOG](CHANGELOG.md) for details.
 - [Full Documentation](Documentation/README.md)
 - [Windows Build Guide](Documentation/windows_build.md) — Nuitka, Inno Setup, WiX MSI
 - [macOS Support](Documentation/macos_support.md) — setup, what changed, app-bundle build
+- [Web Interface (LAN)](Documentation/WEB_FRONTEND.md) — browser UI, settings, firewall, security
+- [ADR: Local Web Frontend](Documentation/ADR-web-frontend.md) — web frontend decisions
 - [Development Log](Documentation/DEVELOPMENT_LOG.md) — design decisions & debugging history
 - [Fork catch-up verification](fork-catchup-verification.md) — tests, fixes, PII clean-up and known gaps
 - [Changelog](CHANGELOG.md)

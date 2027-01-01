@@ -498,6 +498,7 @@ class AayDocCapioApp(QMainWindow):
         import ui._theme as _theme_mod_build
         _theme_mod_build._active_theme = get_theme(self._current_theme)
         self._apply_palette(get_theme(self._current_theme))
+        self._web = self._make_web_controller()
         self._build_ui()
         self.refresh_grid()
         # Re-sync menu checks and widgets after the UI exists (no rebuild on
@@ -517,6 +518,10 @@ class AayDocCapioApp(QMainWindow):
         QTimer.singleShot(3000, self._check_for_update)
 
         self._eproc_auto_init_timer()
+
+        # F-74: start the local web interface after the window is up so a slow
+        # network bind never delays the desktop app appearing.
+        QTimer.singleShot(300, self._start_web_interface)
 
     # ── System Tray ───────────────────────────────────────────────────────────
 
@@ -642,6 +647,12 @@ class AayDocCapioApp(QMainWindow):
                     shutdown()
                 except Exception as exc:
                     self.log(f"[Warning] {attr} shutdown: {exc}")
+        web = getattr(self, "_web", None)
+        if web is not None:
+            try:
+                web.shutdown()
+            except Exception as exc:
+                self.log(f"[Warning] Web interface shutdown: {exc}")
 
     def closeEvent(self, event):
         self.log("[System] AayDocCapio closed.")
@@ -2174,6 +2185,8 @@ class AayDocCapioApp(QMainWindow):
             lambda v: self.vault.update_setting("show_splash", bool(v)))
         layout.addWidget(self.chk_show_splash)
 
+        self._build_web_settings_section(layout, _section)
+
         _section("E-PROCEEDINGS AUTO-FETCH")
         _auto_cfg = self.vault.get_eproc_autofetch_config()
         self.chk_eproc_autofetch = QCheckBox("Enable scheduled e-Proceedings auto-fetch")
@@ -2284,6 +2297,367 @@ class AayDocCapioApp(QMainWindow):
         wrap_layout.setContentsMargins(0, 0, 0, 0)
         wrap_layout.addWidget(scroll)
         return wrapper
+
+    # ── Web interface (F-74) ──────────────────────────────────────────────────
+
+    def _make_web_controller(self):
+        try:
+            from server.runtime import BackendRuntime, WebServerController
+            return WebServerController(
+                vault=self.vault,
+                runtime=BackendRuntime(),
+                static_dir=os.path.join(_bundled_dir(), "web", "dist"),
+                version=APP_VERSION,
+                prefs_path=os.path.join(_app_dir(), "web_preferences.json"),
+                log=self.log,
+            )
+        except Exception as exc:
+            try:
+                self.log(f"[Web] Web interface unavailable: {exc}")
+            except Exception:
+                pass
+            return None
+
+    def _start_web_interface(self):
+        controller = getattr(self, "_web", None)
+        if controller is None:
+            self._refresh_web_settings_ui()
+            return
+        controller.start()
+        self._refresh_web_settings_ui()
+
+    def _apply_web_settings(self, *_args):
+        if not self._save_web_form():
+            return
+        controller = getattr(self, "_web", None)
+        if controller is None:
+            self._refresh_web_settings_ui()
+            return
+        controller.start()
+        self._refresh_web_settings_ui()
+
+    def _save_web_form(self) -> bool:
+        if not hasattr(self, "edit_web_port"):
+            return True
+        try:
+            from server.net import normalize_bind_mode, validate_port
+            port = validate_port(self.edit_web_port.text())
+        except Exception as exc:
+            self._set_web_status(str(exc), error=True)
+            return False
+        try:
+            mode = normalize_bind_mode(self.cmb_web_bind.currentData())
+        except ValueError as exc:
+            self._set_web_status(str(exc), error=True)
+            return False
+        access = str(self.cmb_web_access.currentData() or "open")
+        if access not in ("open", "token"):
+            access = "open"
+        self.vault.update_setting(
+            "web_enabled", bool(self.chk_web_enabled.isChecked()))
+        self.vault.update_setting("web_port", port)
+        self.vault.update_setting("web_bind_mode", mode)
+        self.vault.update_setting("web_access_mode", access)
+        if access == "token":
+            try:
+                from server.auth import ensure_access_token
+                ensure_access_token(self.vault)
+            except Exception as exc:
+                self._set_web_status(
+                    f"Could not prepare the access token: {exc}", error=True)
+                return False
+        return True
+
+    def _build_web_settings_section(self, layout, _section):
+        _section("WEB INTERFACE (LAN)")
+        t = _t()
+
+        self.chk_web_enabled = QCheckBox("Enable web interface (browser access)")
+        saved_enabled = self.vault.get_setting("web_enabled", True)
+        if isinstance(saved_enabled, str):
+            saved_enabled = saved_enabled.strip().lower() not in (
+                "0", "false", "no", "off")
+        self.chk_web_enabled.setChecked(bool(saved_enabled))
+        self.chk_web_enabled.setToolTip(
+            "Serve the browser interface from this app while it is running.\n"
+            "Turn off to close the network port; the desktop app keeps working.")
+        self.chk_web_enabled.setStyleSheet(self.chk_headless.styleSheet())
+        self.chk_web_enabled.stateChanged.connect(self._on_web_enabled_toggled)
+        layout.addWidget(self.chk_web_enabled)
+
+        field_style = (
+            f"QLineEdit{{border:1px solid {t.border};border-radius:6px;"
+            f"padding:5px 10px;font-size:12px;background:{t.bg_input};"
+            f"color:{t.text_primary};}}"
+            f"QComboBox{{border:1px solid {t.border};border-radius:6px;"
+            f"padding:4px 10px;font-size:12px;background:{t.bg_input};"
+            f"color:{t.text_primary};}}"
+            f"QComboBox::drop-down{{border:none;width:20px;}}"
+        )
+        muted = f"color:{t.text_muted};font-size:11px;background:transparent;"
+
+        row_port = QHBoxLayout()
+        row_port.setSpacing(8)
+        lbl_port = QLabel("Port")
+        lbl_port.setStyleSheet(muted)
+        row_port.addWidget(lbl_port)
+        self.edit_web_port = QLineEdit(
+            str(self.vault.get_setting("web_port", 8765)))
+        self.edit_web_port.setFixedWidth(90)
+        self.edit_web_port.setStyleSheet(field_style)
+        self.edit_web_port.setValidator(
+            QRegularExpressionValidator(QRegularExpression(r"[0-9]{0,5}"), self))
+        self.edit_web_port.setToolTip(
+            "Port for the web interface (1024 to 65535). Default is 8765.")
+        row_port.addWidget(self.edit_web_port)
+
+        lbl_bind = QLabel("Access from")
+        lbl_bind.setStyleSheet(muted)
+        row_port.addWidget(lbl_bind)
+        self.cmb_web_bind = QComboBox()
+        self.cmb_web_bind.addItem("Local network (LAN)", "lan")
+        self.cmb_web_bind.addItem("This device only (127.0.0.1)", "localhost")
+        saved_mode = str(self.vault.get_setting("web_bind_mode", "lan")).strip().lower()
+        saved_mode = "localhost" if saved_mode in (
+            "localhost", "local", "loopback") else "lan"
+        idx = self.cmb_web_bind.findData(saved_mode)
+        if idx >= 0:
+            self.cmb_web_bind.setCurrentIndex(idx)
+        self.cmb_web_bind.setStyleSheet(field_style)
+        self.cmb_web_bind.setToolTip(
+            "Local network binds this computer's LAN address so phones and "
+            "laptops on the same network can connect.\n"
+            "This device only binds 127.0.0.1 and is not reachable from other devices.")
+        row_port.addWidget(self.cmb_web_bind)
+        row_port.addStretch(1)
+        layout.addLayout(row_port)
+
+        row_access = QHBoxLayout()
+        row_access.setSpacing(8)
+        lbl_access = QLabel("Sign-in")
+        lbl_access.setStyleSheet(muted)
+        row_access.addWidget(lbl_access)
+        self.cmb_web_access = QComboBox()
+        self.cmb_web_access.addItem("Open on LAN (no sign-in)", "open")
+        self.cmb_web_access.addItem("Access token required", "token")
+        saved_access = str(
+            self.vault.get_setting("web_access_mode", "open")).strip().lower()
+        saved_access = "token" if saved_access in (
+            "token", "token_required", "login") else "open"
+        idx = self.cmb_web_access.findData(saved_access)
+        if idx >= 0:
+            self.cmb_web_access.setCurrentIndex(idx)
+        self.cmb_web_access.setStyleSheet(field_style)
+        self.cmb_web_access.setToolTip(
+            "Open on LAN lets anyone who can reach the address use the app.\n"
+            "Access token required asks for the token below before opening.")
+        self.cmb_web_access.currentIndexChanged.connect(
+            lambda _i: self._refresh_web_token_field())
+        row_access.addWidget(self.cmb_web_access)
+
+        btn_apply = _btn("Apply & Restart", "primary", height=32)
+        btn_apply.setToolTip(
+            "Save these web settings and restart the web server in the background.")
+        btn_apply.clicked.connect(self._apply_web_settings)
+        row_access.addWidget(btn_apply)
+
+        btn_copy_url = _btn("Copy Address", "secondary", height=32)
+        btn_copy_url.clicked.connect(self._on_web_copy_url)
+        row_access.addWidget(btn_copy_url)
+        row_access.addStretch(1)
+        layout.addLayout(row_access)
+
+        row_token = QHBoxLayout()
+        row_token.setSpacing(8)
+        lbl_token = QLabel("Access token")
+        lbl_token.setStyleSheet(muted)
+        row_token.addWidget(lbl_token)
+        self.edit_web_token = QLineEdit()
+        self.edit_web_token.setReadOnly(True)
+        self.edit_web_token.setMinimumWidth(240)
+        self.edit_web_token.setStyleSheet(field_style)
+        self.edit_web_token.setToolTip(
+            "Shown only in this desktop app. Share it with people who should "
+            "sign in through the browser. The browser never receives it.")
+        row_token.addWidget(self.edit_web_token, stretch=1)
+        self.btn_web_copy_token = _btn("Copy Token", "secondary", height=32)
+        self.btn_web_copy_token.clicked.connect(self._on_web_copy_token)
+        row_token.addWidget(self.btn_web_copy_token)
+        self.btn_web_regen_token = _btn("Regenerate Token", "outline", height=32)
+        self.btn_web_regen_token.clicked.connect(self._on_web_regenerate_token)
+        row_token.addWidget(self.btn_web_regen_token)
+        layout.addLayout(row_token)
+
+        self.lbl_web_url = QLabel("")
+        self.lbl_web_url.setWordWrap(True)
+        self.lbl_web_url.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.lbl_web_url.setStyleSheet(
+            f"color:{t.text_primary};font-size:12px;font-weight:bold;"
+            "background:transparent;")
+        layout.addWidget(self.lbl_web_url)
+
+        self.lbl_web_status = QLabel("")
+        self.lbl_web_status.setWordWrap(True)
+        self.lbl_web_status.setStyleSheet(muted)
+        layout.addWidget(self.lbl_web_status)
+
+        self.lbl_web_warning = QLabel("")
+        self.lbl_web_warning.setWordWrap(True)
+        self.lbl_web_warning.setStyleSheet(
+            f"color:{t.warning};font-size:11px;background:transparent;")
+        layout.addWidget(self.lbl_web_warning)
+
+        note = QLabel(
+            "Changes apply immediately; the desktop app does not need to restart. "
+            "If another device cannot connect, allow the port through your computer's firewall.")
+        note.setWordWrap(True)
+        note.setStyleSheet(muted)
+        layout.addWidget(note)
+
+        self._refresh_web_settings_ui()
+
+    def _on_web_enabled_toggled(self, _state):
+        self._apply_web_settings()
+
+    def _set_web_status(self, text: str, *, error: bool = False):
+        if not hasattr(self, "lbl_web_status"):
+            return
+        t = _t()
+        color = t.error if error else t.text_muted
+        self.lbl_web_status.setStyleSheet(
+            f"color:{color};font-size:11px;background:transparent;")
+        self.lbl_web_status.setText(text)
+
+    def _refresh_web_token_field(self):
+        if not hasattr(self, "edit_web_token"):
+            return
+        try:
+            from server.auth import get_access_token
+            token = get_access_token(self.vault)
+        except Exception:
+            token = ""
+        self.edit_web_token.setText(token)
+        token_mode = (
+            hasattr(self, "cmb_web_access")
+            and self.cmb_web_access.currentData() == "token")
+        self.edit_web_token.setEnabled(token_mode)
+        self.btn_web_copy_token.setEnabled(token_mode and bool(token))
+        self.btn_web_regen_token.setEnabled(token_mode)
+
+    def _refresh_web_settings_ui(self):
+        if not hasattr(self, "lbl_web_status"):
+            return
+        t = _t()
+        controller = getattr(self, "_web", None)
+        self.lbl_web_url.setText("")
+        self.lbl_web_warning.setText("")
+        self.lbl_web_warning.setVisible(False)
+        if controller is None:
+            self._set_web_status(
+                "Web interface is not available because the server components "
+                "could not be loaded.", error=True)
+            self._refresh_web_token_field()
+            return
+
+        state = controller.state
+        if not state.enabled:
+            self._set_web_status(
+                "Disabled. Turn on Enable web interface and click Apply & Restart.")
+        elif state.error:
+            self._set_web_status(f"Could not start: {state.error}", error=True)
+        elif state.running:
+            self.lbl_web_url.setText(f"Address: {state.primary_url}")
+            access_text = (
+                "access token required" if state.auth_mode == "token"
+                else "open access")
+            status = (
+                f"Running on {state.host}:{state.port} ({access_text}).")
+            if not state.frontend_built:
+                status += (
+                    " Web interface files are not built yet; run "
+                    "npm install and npm run build in the web folder.")
+            self._set_web_status(status)
+            if state.lan:
+                self.lbl_web_warning.setVisible(True)
+                if state.auth_mode == "open":
+                    self.lbl_web_warning.setText(
+                        "Warning: anyone on your local network who can reach this "
+                        "address can open AayDocCapio without signing in. Turn on "
+                        "the access token or choose This device only if you do not "
+                        "trust the network.")
+                else:
+                    self.lbl_web_warning.setText(
+                        "Reachable on your local network. People need the access "
+                        "token to sign in.")
+            elif state.bind_mode == "lan" and state.host == "127.0.0.1":
+                self._set_web_status(
+                    status + " No local network address was found, so the server "
+                    "is available on this computer only.")
+        else:
+            self._set_web_status("Not running. Click Apply & Restart to try again.")
+        self._refresh_web_token_field()
+
+    def _on_web_copy_url(self):
+        controller = getattr(self, "_web", None)
+        state = controller.state if controller is not None else None
+        url = state.primary_url if state is not None and state.running else ""
+        if not url:
+            self._set_web_status("No web address to copy yet.", error=True)
+            return
+        QApplication.clipboard().setText(url)
+        self._set_web_status("Address copied to clipboard.")
+        self.log(f"[Web] Web address copied: {url}")
+
+    def _on_web_copy_token(self):
+        try:
+            from server.auth import get_access_token
+            token = get_access_token(self.vault)
+        except Exception:
+            token = ""
+        if not token:
+            self._set_web_status(
+                "No access token yet. Choose Access token required and click Apply & Restart.",
+                error=True)
+            return
+        QApplication.clipboard().setText(token)
+        self._set_web_status("Access token copied to clipboard.")
+        self.log("[Web] Access token copied to clipboard.")
+
+    def _on_web_regenerate_token(self):
+        if not hasattr(self, "cmb_web_access") or (
+                self.cmb_web_access.currentData() != "token"):
+            self._set_web_status(
+                "Choose Access token required before regenerating the token.",
+                error=True)
+            return
+        answer = QMessageBox.question(
+            self, "Regenerate Access Token",
+            "Replace the access token?\n\n"
+            "Anyone already signed in through the browser will need the new token.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            from server.auth import rotate_access_token
+            token = rotate_access_token(self.vault)
+        except Exception as exc:
+            self._set_web_status(f"Could not regenerate the token: {exc}", error=True)
+            return
+        controller = getattr(self, "_web", None)
+        if controller is not None:
+            controller.start()
+        self._refresh_web_settings_ui()
+        try:
+            QApplication.clipboard().setText(token)
+        except Exception:
+            pass
+        self._set_web_status(
+            "New access token generated and copied to clipboard. "
+            "Share it only with people who should sign in.")
+        self.log("[Web] Access token regenerated.")
 
     def _mk_help_page(self):
         """F-77a Help hub page — same handlers the old Help menu used."""

@@ -19,6 +19,7 @@ TEXT_SUFFIXES = (
     ".py", ".md", ".json", ".html", ".txt", ".yml", ".yaml",
     ".toml", ".iss", ".wxs", ".sh", ".ps1", ".bat", ".command", ".cfg",
     ".csv", ".xml", ".log",
+    ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs",
 )
 
 FORBIDDEN_HASHES = {
@@ -83,7 +84,7 @@ def _candidate_hashes(text):
             if i + n <= len(tokens):
                 cand = " ".join(tokens[i:i + n]).lower()
                 yield hashlib.sha256(cand.encode()).hexdigest()
-SKIP_DIRS = {".git", ".venv", "venv", "__pycache__", ".pytest_cache", "build", "dist"}
+SKIP_DIRS = {".git", ".venv", "venv", "__pycache__", ".pytest_cache", "build", "dist", "node_modules"}
 
 
 def _tracked_files():
@@ -104,6 +105,12 @@ def _tracked_files():
 def _iter_text_files():
     for rel in _tracked_files():
         if not rel.lower().endswith(TEXT_SUFFIXES):
+            continue
+        normalized = rel.replace("\\", "/")
+        # Generated assets and installed packages are not hand-written source.
+        if ("/" + "node_modules" + "/") in ("/" + normalized + "/"):
+            continue
+        if normalized.startswith("web/dist/"):
             continue
         path = os.path.join(REPO_ROOT, rel)
         try:
