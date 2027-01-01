@@ -183,6 +183,7 @@ class WebServerController:
         self._serve_future: concurrent.futures.Future | None = None
         self._sock: socket.socket | None = None
         self._ctx: AppContext | None = None
+        self._jobs = None
         self._state = WebServerState()
 
     def _emit(self, message: str) -> None:
@@ -216,10 +217,17 @@ class WebServerController:
         future = self._serve_future
         sock = self._sock
         ctx = self._ctx
+        jobs = self._jobs
         self._server = None
         self._serve_future = None
         self._sock = None
         self._ctx = None
+        self._jobs = None
+        if jobs is not None:
+            try:
+                jobs.shutdown()
+            except Exception:
+                pass
         if ctx is not None:
             ctx.auth.clear_sessions()
         if server is not None:
@@ -309,6 +317,21 @@ class WebServerController:
                 )
                 prefs = PreferencesStore(prefs_path)
                 auth = AuthManager(self.vault, auth_mode=state.auth_mode)
+                jobs = None
+                try:
+                    from core.jobs import JobQueue
+                    from .job_runner import create_job_runner
+                    jobs = JobQueue(
+                        runner=create_job_runner(self.vault, log=self.log),
+                        loop=self.runtime.loop,
+                        history_path=os.path.join(
+                            os.path.dirname(os.path.abspath(self.vault.vault_file)),
+                            "web_jobs.json"),
+                    )
+                    jobs.start()
+                except Exception as exc:
+                    jobs = None
+                    self._emit(f"[Web] Job queue could not start: {exc}")
                 ctx = AppContext(
                     vault=self.vault,
                     prefs=prefs,
@@ -317,7 +340,9 @@ class WebServerController:
                     static_dir=static_dir,
                     bind=bind,
                     log=self.log,
+                    jobs=jobs,
                 )
+                self._jobs = jobs
                 app = create_app(ctx)
                 config = uvicorn.Config(
                     app,

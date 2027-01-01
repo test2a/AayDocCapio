@@ -12,7 +12,7 @@ import threading
 import uuid
 
 VALID_THEMES = ("system", "light", "dark")
-VALID_DEFAULT_PAGES = ("/", "/settings")
+VALID_DEFAULT_PAGES = ("/", "/clients", "/downloads", "/settings")
 
 
 class PreferencesStore:

@@ -77,6 +77,7 @@ class AppContext:
     bind: BindPlan
     allowed_hosts: set[str] = field(default_factory=set)
     log: Callable[[str], None] | None = None
+    jobs: Any = None
 
     @property
     def index_path(self) -> Path:
@@ -147,6 +148,7 @@ def create_app(ctx: AppContext) -> FastAPI:
         redoc_url=None,
         openapi_url=None,
     )
+    app.state.ctx = ctx
     allowed_hosts = _allowed_hostnames(ctx)
 
     @app.middleware("http")
@@ -321,11 +323,21 @@ def create_app(ctx: AppContext) -> FastAPI:
             client_count = len(ctx.vault.get_all_assessees())
         except Exception:
             client_count = 0
+        active_jobs = 0
+        queued_jobs = 0
+        recent_jobs = []
+        jobs = ctx.jobs
+        if jobs is not None:
+            try:
+                active_jobs, queued_jobs = jobs.counts()
+                recent_jobs = jobs.list_jobs(limit=5)
+            except Exception:
+                pass
         return {
             "client_count": client_count,
-            "active_jobs": 0,
-            "queued_jobs": 0,
-            "recent_jobs": [],
+            "active_jobs": active_jobs,
+            "queued_jobs": queued_jobs,
+            "recent_jobs": recent_jobs,
             "app_version": ctx.version,
             "auth_mode": ctx.auth.auth_mode,
             "lan_urls": list(ctx.bind.lan_urls),
@@ -375,6 +387,20 @@ def create_app(ctx: AppContext) -> FastAPI:
             "theme": updated.get("theme", "system"),
             "default_page": updated.get("default_page", "/"),
         }
+
+    # -- domain routers (Phase 1+) ------------------------------------------
+    try:
+        from .routers.clients import router as clients_router
+        app.include_router(clients_router)
+    except Exception as exc:
+        if ctx.log:
+            ctx.log(f"[Web] Clients router could not load: {exc}")
+    try:
+        from .routers.jobs import router as jobs_router
+        app.include_router(jobs_router)
+    except Exception as exc:
+        if ctx.log:
+            ctx.log(f"[Web] Jobs router could not load: {exc}")
 
     # -- static frontend --------------------------------------------------------
 

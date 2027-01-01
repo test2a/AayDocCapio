@@ -26,3 +26,5 @@ uvicorn>=0.30.0        # In-process ASGI server for the web frontend (F-74)
 # nuitka          Python-to-C compiler (creates the standalone binary)
 # ordered-set     Required by Nuitka's dependency resolver
 # zstandard       Required by Nuitka for compressed output
+python-multipart>=0.0.9
+sse-starlette>=2.0.0

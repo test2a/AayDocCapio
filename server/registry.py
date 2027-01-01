@@ -17,6 +17,20 @@ NAV_ITEMS = [
         "available": True,
     },
     {
+        "id": "clients",
+        "label": "Clients",
+        "path": "/clients",
+        "icon": "users",
+        "available": True,
+    },
+    {
+        "id": "downloads",
+        "label": "Downloads",
+        "path": "/downloads",
+        "icon": "download",
+        "available": True,
+    },
+    {
         "id": "settings",
         "label": "Settings",
         "path": "/settings",
