@@ -74,6 +74,26 @@ describe("api client", () => {
     expect((error as ApiError).message).toBe("Too many attempts. Wait a minute.");
   });
 
+  it("uploads import files as FormData without a JSON content type", async () => {
+    const fetchMock = stubFetch(() =>
+      jsonResponse({ added: 1, updated: 0, errors: [] }),
+    );
+
+    const result = await api.importClients(
+      new File(["name,pan\n"], "clients.xlsx", {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      }),
+    );
+
+    expect(result).toEqual({ added: 1, updated: 0, errors: [] });
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    const headers = init.headers as Record<string, string>;
+    expect(headers["X-Requested-With"]).toBe("AayDocCapioWeb");
+    expect(headers["Content-Type"]).toBeUndefined();
+    expect(init.body).toBeInstanceOf(FormData);
+    expect((init.body as FormData).get("file")).toBeInstanceOf(File);
+  });
+
   it("falls back to a friendly message when the server cannot be reached", async () => {
     stubFetch(() => {
       throw new TypeError("fetch failed");

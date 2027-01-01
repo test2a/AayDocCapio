@@ -80,6 +80,18 @@ const DialogTitle = forwardRef<
 ));
 DialogTitle.displayName = "DialogTitle";
 
+const DialogFooter = forwardRef<
+  HTMLDivElement,
+  React.HTMLAttributes<HTMLDivElement>
+>(({ className, ...props }, ref) => (
+  <div
+    ref={ref}
+    className={cn("flex flex-col-reverse gap-2 sm:flex-row sm:justify-end", className)}
+    {...props}
+  />
+));
+DialogFooter.displayName = "DialogFooter";
+
 const DialogDescription = forwardRef<
   HTMLParagraphElement,
   ComponentPropsWithoutRef<typeof DialogPrimitive.Description>
@@ -100,6 +112,7 @@ export {
   DialogOverlay,
   DialogContent,
   DialogHeader,
+  DialogFooter,
   DialogTitle,
   DialogDescription,
 };

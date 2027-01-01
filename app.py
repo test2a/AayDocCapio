@@ -100,6 +100,7 @@ from ui.dialogs import (
     ReturnStatusProgressDialog, ReturnStatusTab, EmailLogDialog,
     EProceedingsDialog, EAutoFetchSettingsDialog, DeleteClientsConfirmDialog,
 )
+from core.years import ay_json_path as _core_ay_json_path, load_ay_list as _core_load_ay_list, resolve_ay_fy as _core_resolve_ay_fy
 from core.client_delete import (
     client_inventories, delete_clients as _cascade_delete_clients,
     result_message,
@@ -6074,112 +6075,16 @@ class AayDocCapioApp(QMainWindow):
             self.log(f"[Settings] Output folder: {chosen}")
 
     def _ay_json_path(self) -> str:
-        """
-        Writable path for assessment_years.json in the user data dir.
-
-        The bundled copy lists the years shipped with the release; the writable
-        copy holds the user's enable/disable choices and any years they added.
-        Both are merged on every launch so years introduced by a new release
-        show up for existing installs while their edits survive. Seeding only
-        when the file was missing left upgraded installs pinned to the year
-        list from whenever the app first ran.
-        """
-        writable = os.path.join(_app_dir(), "assessment_years.json")
-        bundled = os.path.join(_bundled_dir(), "assessment_years.json")
-
-        # Running from source: both resolve to the repo file — nothing to merge.
-        if os.path.abspath(writable) == os.path.abspath(bundled):
-            return writable
-
-        try:
-            with open(bundled, "r", encoding="utf-8") as f:
-                bundled_entries = json.load(f)
-        except Exception:
-            return writable
-
-        if not os.path.exists(writable):
-            try:
-                import shutil
-                shutil.copy2(bundled, writable)
-            except Exception:
-                pass
-            return writable
-
-        try:
-            with open(writable, "r", encoding="utf-8") as f:
-                loaded = json.load(f)
-            user_entries = [e for e in loaded if isinstance(e, dict)] if isinstance(loaded, list) else []
-            known = {e.get("label") for e in user_entries}
-            missing = [e for e in bundled_entries if isinstance(e, dict) and e.get("label") not in known]
-            if missing:
-                user_entries.extend(missing)
-                with open(writable, "w", encoding="utf-8") as f:
-                    json.dump(user_entries, f, indent=2)
-        except Exception:
-            # Runs during UI construction, before the log widget exists — a bad
-            # merge must never block startup; the user keeps their existing list.
-            pass
-
-        return writable
+        """Writable assessment_years.json path, merged with bundled years."""
+        return _core_ay_json_path(_app_dir(), _bundled_dir())
 
     def _load_ay_list(self):
-        path = self._ay_json_path()
-        try:
-            with open(path, "r", encoding="utf-8") as f:
-                loaded = json.load(f)
-            entries = []
-            for entry in loaded if isinstance(loaded, list) else []:
-                if not isinstance(entry, dict):
-                    continue
-                label = entry.get("label")
-                if not isinstance(label, str) or not label.strip():
-                    # Recover a missing label from the year it describes;
-                    # drop entries that do not even carry a year.
-                    year = entry.get("year")
-                    if not isinstance(year, dict):
-                        continue
-                    value = year.get("AY") or year.get("TY") or year.get("FY") or ""
-                    kind = "TY" if year.get("TY") else ("AY" if year.get("AY") else "FY")
-                    if not value:
-                        continue
-                    label = f"{kind} {value}"
-                    if kind != "FY" and year.get("FY"):
-                        label += f" (FY {year['FY']})"
-                    entry = {**entry, "label": label}
-                if not isinstance(entry.get("year"), dict):
-                    entry = {**entry, "year": {}}
-                entries.append(entry)
-            # Sort: disabled (future TY) first, then descending by year
-            def _sort_key(e):
-                y = e.get("year", {})
-                label_year = (y.get("AY") or y.get("TY") or y.get("FY") or "0000-00")
-                try:
-                    return (0 if not e.get("enabled", True) else 1, -int(str(label_year)[:4]))
-                except ValueError:
-                    return (1, 0)
-            return sorted(entries, key=_sort_key)
-        except Exception:
-            return [
-                {"label": "AY 2025-26 (FY 2024-25)", "enabled": True, "year": {"AY": "2025-26", "FY": "2024-25"}},
-                {"label": "AY 2024-25 (FY 2023-24)", "enabled": True, "year": {"AY": "2024-25", "FY": "2023-24"}},
-            ]
+        """Load and clean the assessment/tax year list."""
+        return _core_load_ay_list(self._ay_json_path())
 
     def _resolve_ay_fy(self, label: str):
-        """
-        Returns (ay_or_ty_value, fy_value, year_type, form_type) where year_type
-        is 'AY' or 'TY'. The form is derived from the year type (see forms.py),
-        not read from the year entry, so an installed copy of
-        assessment_years.json written by an older release can't disagree with
-        the code about which form to fetch.
-        """
-        for e in self._ay_entries:
-            if e["label"] == label:
-                y = e["year"]
-                if y.get("AY"):
-                    return y["AY"], y.get("FY"), "AY", form_for("AY", y["AY"])
-                if y.get("TY"):
-                    return y["TY"], y.get("FY"), "TY", form_for("TY", y["TY"])
-        return None, None, "AY", DEFAULT_FORM
+        """Return (value, fy, year_type, form_type) for a year label."""
+        return _core_resolve_ay_fy(self._ay_entries, label)
 
     def open_manage_years(self):
         ManageYearsDialog(self, self._ay_json_path(), on_save=self.refresh_ay_combo).exec()
@@ -6481,6 +6386,14 @@ class AayDocCapioApp(QMainWindow):
         if not year_specs:
             QMessageBox.warning(self, "Invalid", "None of the selected years could be resolved.")
             return
+
+        from core.automation_gate import AUTOMATION_GATE
+        gate_token = AUTOMATION_GATE.try_acquire("desktop", "desktop app")
+        if gate_token is None:
+            QMessageBox.warning(self, "Download Already Running",
+                                AUTOMATION_GATE.busy_message("desktop"))
+            return
+        self._automation_gate_token = gate_token
 
         self.is_running = True
         self._batch_aborted = False
@@ -7370,6 +7283,13 @@ class AayDocCapioApp(QMainWindow):
         """Called from the dialog Resume button — restart batch with unfinished clients."""
         if not self._last_batch_params or not remaining_targets:
             return
+        from core.automation_gate import AUTOMATION_GATE
+        gate_token = AUTOMATION_GATE.try_acquire("desktop", "desktop app")
+        if gate_token is None:
+            QMessageBox.warning(self, "Download Already Running",
+                                AUTOMATION_GATE.busy_message("desktop"))
+            return
+        self._automation_gate_token = gate_token
         year_specs, root_dir, selected_docs = self._last_batch_params
         self.is_running = True
         self._batch_aborted = False
@@ -8284,6 +8204,9 @@ class AayDocCapioApp(QMainWindow):
             self._batch_task = None
             self._batch_loop = None
             loop.close()
+            from core.automation_gate import AUTOMATION_GATE
+            AUTOMATION_GATE.release(getattr(self, "_automation_gate_token", None))
+            self._automation_gate_token = None
             self.is_running = False
             self._last_selected_docs = selected_docs
             if self._progress_dialog:
@@ -8612,334 +8535,60 @@ class AayDocCapioApp(QMainWindow):
             self.log(f"[Victory] Auto-converted {converted} 26AS TXT file(s) to Excel + HTML.")
 
     async def _execute_batch(self, targets, year_specs, root_dir, selected_docs):
+        from core.batch_runner import BatchHooks, run_batch
         from vault import portal_login
-        selected_docs = set(selected_docs)
-        _tds_only_run = selected_docs == {"tds_challans"}
-        years_desc = ", ".join(s["ay_label"] for s in year_specs)
-        self.log(f"[System] Batch: {len(targets)} client(s) | Year(s): {years_desc} | Docs: {', '.join(sorted(selected_docs))}")
-        self._ais_results = {}
-        self._last_errors = {}
-        self._batch_26as_txts = []
 
-        _client_out      = {}   # (pan, ay_label) → out path, populated below
-        _last_terminal   = {}   # (pan, ay_label) → last terminal status text this run
-        _retried:  dict  = {}   # pan → True if already retried once
-        _retry_queue     = []   # targets queued for one retry after main loop
+        def _dialog():
+            return getattr(self, "_progress_dialog", None)
 
-        def _is_transient(err: str) -> bool:
-            e = err.lower()
-            return any(x in e for x in [
-                "timeout", "assessmentyear", "could not find asses",
-                "ais failed", "tis failed", "navigation", "net::",
-            ])
+        def on_status(pan, ay_label, text, doc_type=None):
+            dlg = _dialog()
+            if dlg:
+                dlg.set_status(pan, ay_label, text)
 
-        def set_status(pan, ay_label, text, doc_type=None):
-            """Update progress dialog and persist terminal status to vault,
-            keyed per (pan, ay_label, doc_type) so one document type's status
-            can't overwrite another's, and one year can't overwrite another's,
-            within a multi-select multi-year batch."""
-            if self._progress_dialog:
-                self._progress_dialog.set_status(pan, ay_label, text)
-            terminal = ("✅", "❌", "🕐", "⏹", "⬜", "⚠")
-            if ay_label and any(text.startswith(p) for p in terminal):
-                key = (pan, ay_label)
-                _last_terminal[key] = text
-                if doc_type:
-                    try:
-                        self.vault.record_download(
-                            pan, ay_label, doc_type, text, _client_out.get(key, ""))
-                    except Exception:
-                        pass
+        def on_client_started():
+            dlg = _dialog()
+            if dlg:
+                dlg.client_started()
 
-        try:
-            interactive = not self.chk_headless.isChecked()
-            context = await browser_manager.get_context(
-                log_callback=self.log, interactive=interactive)
-        except Exception as e:
-            self.log(f"[System Error] Browser init failed: {e}"); return
+        def on_client_finished(pan, ay_label):
+            dlg = _dialog()
+            if dlg:
+                dlg.client_finished(pan, ay_label)
 
-        # Warm up the ITD portal before the first client — loads the Angular bundle,
-        # CDN assets and sets session cookies so the first client's dashboard renders
-        # at the same speed as subsequent clients.
-        try:
-            self.log("[System] Warming up ITD portal...")
-            _warmup_page = await context.new_page()
-            await _warmup_page.goto(
-                "https://eportal.incometax.gov.in/iec/foservices/#/login",
-                wait_until="domcontentloaded", timeout=60000)
-            await asyncio.sleep(5)
-            await _warmup_page.close()
-            self.log("[System] Portal warm-up done.")
-        except Exception as _wu_err:
-            self.log(f"[System] Portal warm-up skipped: {_wu_err}")
+        def on_client_path(pan, ay_label, out):
+            dlg = _dialog()
+            if dlg:
+                dlg.set_client_path(pan, ay_label, out)
 
-        try:
-            for i, target in enumerate(targets):
-                if not self.is_running:
-                    self.log("[System] Aborted."); break
-
-                pan  = target.get("pan", "")
-                name = target.get("name", "")
-                dob  = target.get("dob", "")
-                self._skip_current = False   # reset skip flag for each new client
-                if self._progress_dialog:
-                    self._progress_dialog.client_started()
-                self.log("──────────────────────────────────────────────────")
-                self.log(f"[{i+1}/{len(targets)}] {name}")
-
-                name_safe = "".join(c if c.isalnum() or c in " _-" else "" for c in name)
-
-                def _out_for_year(year_type, value, _root=root_dir, _pan=pan, _name_safe=name_safe):
-                    return os.path.join(_root, f"{_pan}-{_name_safe}", f"{year_type}_{value.replace('-','_')}")
-
-                # Tell the progress dialog each year's save folder immediately
-                for _spec in year_specs:
-                    _out = _out_for_year(_spec["year_type"], _spec["value"])
-                    _client_out[(pan, _spec["ay_label"])] = _out
-                    if self._progress_dialog:
-                        self._progress_dialog.set_client_path(pan, _spec["ay_label"], _out)
-
-                page = None
-                try:
-                    # ── Login ────────────────────────────────────────────────────
-                    for _spec in year_specs:
-                        set_status(pan, _spec["ay_label"], "⏳ Logging in to ITD...")
-                    if _tds_only_run:
-                        # Deductor TDS/TCS challans use the client's own TDS
-                        # login, not the Income Tax password (B-140).
-                        _login_user, _login_pwd = portal_login(target, "tds")
-                    else:
-                        _login_user, _login_pwd = portal_login(target)
-                    page = await login_itd(_login_user, _login_pwd, self.log, context,
-                                           is_running=lambda: self.is_running and not self._skip_current)
-                    for _spec in year_specs:
-                        set_status(pan, _spec["ay_label"], "⏳ Logged in to ITD")
-
-                    # ── Skip check ───────────────────────────────────────────────
-                    if self._skip_current:
-                        # Update progress dialog only — do NOT persist to vault or log history
-                        if self._progress_dialog:
-                            for _spec in year_specs:
-                                self._progress_dialog.set_status(pan, _spec["ay_label"], "⬜ Skipped")
-                                self._progress_dialog.client_finished(pan, _spec["ay_label"])
-                        self.log(f"[Skip] {pan[:3]}XXXXXXX skipped by user.")
-                        if page:
-                            try: await logout_itd(page, self.log)
-                            except Exception: pass
-                        page = None
-                        await asyncio.sleep(1)
-                        continue
-
-                    # ── Selected document types, one client fully before the next ──
-                    # Dispatch order is deterministic (not raw set iteration)
-                    # so Filed Returns always runs before 26AS — see
-                    # ordered_doc_types() docstring for why. Every doc type
-                    # runs once per client and loops all selected years
-                    # internally (F-14: doc-type-by-doc-type across years).
-                    for doc_type in ordered_doc_types(selected_docs):
-                        if not self.is_running:
-                            break
-                        handler = HANDLERS.get(doc_type)
-                        if handler is None:
-                            continue
-                        doc_set_status = (lambda p, yl, t, _dt=doc_type: set_status(p, yl, t, _dt))
-                        result = await handler(
-                            page, pan, dob, year_specs, _out_for_year, self.log, doc_set_status,
-                            filing_scope=getattr(self, "_batch_filing_scope", "all"),
-                            is_running=(lambda: self.is_running),
-                        ) or {}
-
-                        if doc_type == "26as":
-                            for _txt_path in (result.get("txt_paths") or {}).values():
-                                self._batch_26as_txts.append((pan, _txt_path))
-                        elif doc_type == "filed_returns":
-                            # F-67 "kill two birds": persist whatever ITR
-                            # processing status handle_filed_returns()
-                            # already read while downloading, so a
-                            # Downloads run also keeps the ITR Processing
-                            # Status window's data fresh without a
-                            # separate Check Processing Status pass.
-                            for _ay_value, _status_info in (result.get("return_statuses") or {}).items():
-                                try:
-                                    self.vault.record_return_status(
-                                        pan, _ay_value, _status_info.get("status", ""),
-                                        status_date=_status_info.get("status_date", ""),
-                                        filing_date=_status_info.get("filing_date", ""),
-                                        ack_no=_status_info.get("ack_no", ""),
-                                        filed=_status_info.get("filed"),
-                                        section=_status_info.get("section", ""),
-                                        revised=_status_info.get("revised"),
-                                        revised_section=_status_info.get("revised_section", ""),
-                                        rectified=_status_info.get("rectified"),
-                                        e_verified=_status_info.get("e_verified"),
-                                        processed=_status_info.get("processed"),
-                                        refund_status=_status_info.get("refund_status", ""),
-                                        everify_pending=_status_info.get("everify_pending"))
-                                except Exception as _rs_err:
-                                    self.log(f"[Warning] Could not save processing status for AY {_ay_value}: {_rs_err}")
-                        elif doc_type == "request_ais":
-                            for _ay_lbl, _ais_status in (result.get("ais_statuses") or {}).items():
-                                _key = (pan, _ay_lbl)
-                                if _ais_status == "downloaded":
-                                    self._ais_results[_key] = "instant"
-                                elif _ais_status == "requested":
-                                    self._ais_results[_key] = "queued"
-                                elif _ais_status == "skipped":
-                                    self._ais_results[_key] = "skipped"
-                                else:
-                                    self._ais_results[_key] = "failed"
-
-                    if self.is_running:
-                        await logout_itd(page, self.log)
-                        page = None
-
-                    pan_masked = pan[:3] + "XXXXXXX" if pan and len(pan) >= 3 else "UNKNOWN"
-                    self.log(f"[Victory] {pan_masked} done.")
-
-                except Exception as e:
-                    pan_masked = pan[:3] + "XXXXXXX" if pan and len(pan) >= 3 else "UNKNOWN"
-                    self.log(f"[Error] {pan_masked}: {e}")
-                    if _is_transient(str(e)) and not _retried.get(pan) and self.is_running:
-                        # Transient error — logout cleanly and queue for one retry
-                        _retried[pan] = True
-                        self.log(f"[Retry] Transient error detected — will retry {pan_masked} after batch.")
-                        for _spec in year_specs:
-                            set_status(pan, _spec["ay_label"], f"🕐 Queued for retry — {_friendly_error(str(e))}")
-                        if page:
-                            try: await logout_itd(page, self.log)
-                            except Exception: pass
-                        _retry_queue.append(target)
-                    else:
-                        # Permanent failure or already retried
-                        friendly = _friendly_error(str(e))
-                        for _spec in year_specs:
-                            _key = (pan, _spec["ay_label"])
-                            self._ais_results[_key] = "failed"
-                            self._last_errors[_key] = str(e)
-                            if self._batch_aborted or friendly == "Stopped by user":
-                                # Batch was stopped — do NOT overwrite last saved status in vault
-                                if self._progress_dialog:
-                                    self._progress_dialog.set_status(pan, _spec["ay_label"], f"⏹ Stopped")
-                            else:
-                                set_status(pan, _spec["ay_label"], f"❌ Failed — {friendly}")
-                        if page:
-                            try: await logout_itd(page, self.log)
-                            except Exception: pass
-
-                # Append the final status (whatever the main grid now shows) to log history
-                for _spec in year_specs:
-                    _key = (pan, _spec["ay_label"])
-                    if _key in _last_terminal:
-                        try:
-                            self.log_store.record(pan, _spec["ay_label"], _last_terminal.pop(_key))
-                        except Exception:
-                            pass
-
-                # This client's turn in the main loop is over — ALL its selected
-                # doc types have now run (success, failure, or queued for retry)
-                # for EVERY selected year. This is the only correct signal that
-                # the progress dialog should count each (client, year) row as
-                # done; a multi-select batch produces several terminal-looking
-                # status updates per client along the way (one per doc type per
-                # year), so those can no longer be used to infer "done".
-                if self._progress_dialog:
-                    for _spec in year_specs:
-                        self._progress_dialog.client_finished(pan, _spec["ay_label"])
-
-                await asyncio.sleep(3)
-
-            # ── Retry pass — one attempt per transient-failed client ──────────
-            if _retry_queue and self.is_running:
-                self.log(f"[Retry] Retrying {len(_retry_queue)} client(s) that had transient errors...")
-                for target in _retry_queue:
-                    if not self.is_running:
-                        break
-                    pan  = target.get("pan", "")
-                    name = target.get("name", "")
-                    dob  = target.get("dob", "")
-                    pan_masked = pan[:3] + "XXXXXXX" if pan and len(pan) >= 3 else "UNKNOWN"
-                    self.log("──────────────────────────────────────────────────")
-                    self.log(f"[Retry] {name}")
-                    name_safe = "".join(c if c.isalnum() or c in " _-" else "" for c in name)
-
-                    def _out_for_year(year_type, value, _root=root_dir, _pan=pan, _name_safe=name_safe):
-                        return os.path.join(_root, f"{_pan}-{_name_safe}", f"{year_type}_{value.replace('-','_')}")
-
-                    page = None
-                    try:
-                        for _spec in year_specs:
-                            set_status(pan, _spec["ay_label"], "⏳ Logging in to ITD (retry)...")
-                        page = await login_itd(pan, target.get("password"), self.log, context,
-                                               is_running=lambda: self.is_running)
-
-                        for doc_type in ordered_doc_types(selected_docs):
-                            if not self.is_running:
-                                break
-                            handler = HANDLERS.get(doc_type)
-                            if handler is None:
-                                continue
-                            doc_set_status = (lambda p, yl, t, _dt=doc_type: set_status(p, yl, t, _dt))
-                            result = await handler(
-                                page, pan, dob, year_specs, _out_for_year, self.log, doc_set_status,
-                                filing_scope=getattr(self, "_batch_filing_scope", "all"),
-                                is_running=(lambda: self.is_running),
-                            ) or {}
-                            if doc_type == "26as":
-                                for _txt_path in (result.get("txt_paths") or {}).values():
-                                    self._batch_26as_txts.append((pan, _txt_path))
-                            elif doc_type == "filed_returns":
-                                for _ay_value, _status_info in (result.get("return_statuses") or {}).items():
-                                    try:
-                                        self.vault.record_return_status(
-                                            pan, _ay_value, _status_info.get("status", ""),
-                                            status_date=_status_info.get("status_date", ""),
-                                            filing_date=_status_info.get("filing_date", ""),
-                                            ack_no=_status_info.get("ack_no", ""),
-                                            filed=_status_info.get("filed"),
-                                            section=_status_info.get("section", ""),
-                                            revised=_status_info.get("revised"),
-                                            revised_section=_status_info.get("revised_section", ""),
-                                            rectified=_status_info.get("rectified"),
-                                            e_verified=_status_info.get("e_verified"),
-                                            processed=_status_info.get("processed"),
-                                            refund_status=_status_info.get("refund_status", ""),
-                                            everify_pending=_status_info.get("everify_pending"))
-                                    except Exception as _rs_err:
-                                        self.log(f"[Warning] Could not save processing status for AY {_ay_value}: {_rs_err}")
-                            elif doc_type == "request_ais":
-                                for _ay_lbl, _ais_status in (result.get("ais_statuses") or {}).items():
-                                    self._ais_results[(pan, _ay_lbl)] = (
-                                        "instant" if _ais_status == "downloaded"
-                                        else "queued" if _ais_status == "requested"
-                                        else "skipped" if _ais_status == "skipped"
-                                        else "failed")
-
-                        if self.is_running:
-                            await logout_itd(page, self.log)
-                        self.log(f"[Retry] {pan_masked} done.")
-                    except Exception as e:
-                        self.log(f"[Retry Error] {pan_masked}: {e}")
-                        for _spec in year_specs:
-                            _key = (pan, _spec["ay_label"])
-                            self._ais_results[_key] = "failed"
-                            self._last_errors[_key] = str(e)
-                            set_status(pan, _spec["ay_label"], f"❌ Failed — {_friendly_error(str(e))}")
-                        if page:
-                            try: await logout_itd(page, self.log)
-                            except Exception: pass
-
-                    for _spec in year_specs:
-                        _key = (pan, _spec["ay_label"])
-                        if _key in _last_terminal:
-                            try:
-                                self.log_store.record(pan, _spec["ay_label"], _last_terminal.pop(_key))
-                            except Exception:
-                                pass
-                    await asyncio.sleep(3)
-
-        finally:
-            await browser_manager.close()
-        self.log("[System] Batch finished.")
+        hooks = BatchHooks(
+            vault=self.vault,
+            log=self.log,
+            log_store=getattr(self, "log_store", None),
+            browser_manager=browser_manager,
+            login_itd=login_itd,
+            logout_itd=logout_itd,
+            handlers=HANDLERS,
+            ordered_doc_types=ordered_doc_types,
+            friendly_error=_friendly_error,
+            portal_login=portal_login,
+            is_running=lambda: bool(self.is_running),
+            skip_current=lambda: bool(self._skip_current),
+            reset_skip=lambda: setattr(self, "_skip_current", False),
+            interactive=not self.chk_headless.isChecked(),
+            filing_scope=getattr(self, "_batch_filing_scope", "all"),
+            warmup=True,
+            client_pause_seconds=3.0,
+            retry_pause_seconds=3.0,
+            on_status=on_status,
+            on_client_started=on_client_started,
+            on_client_finished=on_client_finished,
+            on_client_path=on_client_path,
+        )
+        result = await run_batch(targets, year_specs, root_dir, selected_docs, hooks)
+        self._ais_results = result.ais_results
+        self._last_errors = result.last_errors
+        self._batch_26as_txts = result.batch_26as_txts
 
     async def _ensure_dashboard(self, page):
         """Navigate back to ITD dashboard if not already there."""

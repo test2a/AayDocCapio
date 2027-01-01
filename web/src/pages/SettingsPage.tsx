@@ -197,6 +197,8 @@ export function SettingsPage({ profile, authMode }: SettingsPageProps) {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="/">Dashboard</SelectItem>
+                    <SelectItem value="/clients">Clients</SelectItem>
+                    <SelectItem value="/downloads">Downloads</SelectItem>
                     <SelectItem value="/settings">Settings</SelectItem>
                   </SelectContent>
                 </Select>

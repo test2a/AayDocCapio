@@ -1,6 +1,15 @@
 import type {
   BrandingResponse,
+  Client,
+  ClientInput,
+  ClientsMeta,
+  CreateJobBody,
+  DeleteClientResponse,
   HealthResponse,
+  ImportClientsResult,
+  Job,
+  JobSummary,
+  JobsOptions,
   MeResponse,
   NavResponse,
   OverviewResponse,
@@ -33,6 +42,8 @@ export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): voi
 export interface RequestOptions {
   method?: string;
   body?: unknown;
+  /** Multipart upload body. Content-Type is left to the browser when set. */
+  formData?: FormData;
   /** Skip the global 401 handler (used for endpoints probed while signed out). */
   skipUnauthorizedHandler?: boolean;
 }
@@ -88,7 +99,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   if (method !== "GET" && method !== "HEAD") {
     headers["X-Requested-With"] = "AayDocCapioWeb";
   }
-  if (options.body !== undefined) {
+  if (options.body !== undefined && !options.formData) {
     headers["Content-Type"] = "application/json";
   }
 
@@ -98,7 +109,11 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       method,
       headers,
       credentials: "same-origin",
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      body: options.formData
+        ? options.formData
+        : options.body !== undefined
+          ? JSON.stringify(options.body)
+          : undefined,
     });
   } catch {
     throw new ApiError(plainMessage(0), 0);
@@ -167,6 +182,54 @@ export const api = {
   getBranding(): Promise<BrandingResponse> {
     return request<BrandingResponse>("/api/branding", {
       skipUnauthorizedHandler: true,
+    });
+  },
+  getClients(): Promise<{ clients: Client[] }> {
+    return request<{ clients: Client[] }>("/api/clients");
+  },
+  createClient(body: ClientInput): Promise<{ client: Client }> {
+    return request<{ client: Client }>("/api/clients", { method: "POST", body });
+  },
+  updateClient(id: string, body: ClientInput): Promise<{ client: Client }> {
+    return request<{ client: Client }>(`/api/clients/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body,
+    });
+  },
+  deleteClient(id: string): Promise<DeleteClientResponse> {
+    return request<DeleteClientResponse>(`/api/clients/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+  },
+  getClientsMeta(): Promise<ClientsMeta> {
+    return request<ClientsMeta>("/api/clients/meta");
+  },
+  importClients(file: File): Promise<ImportClientsResult> {
+    const formData = new FormData();
+    formData.append("file", file);
+    return request<ImportClientsResult>("/api/clients/import", {
+      method: "POST",
+      formData,
+    });
+  },
+  getJobsOptions(): Promise<JobsOptions> {
+    return request<JobsOptions>("/api/jobs/options");
+  },
+  createJob(body: CreateJobBody): Promise<{ job: Job }> {
+    return request<{ job: Job }>("/api/jobs", { method: "POST", body });
+  },
+  getJobs(limit = 20): Promise<{ jobs: JobSummary[] }> {
+    return request<{ jobs: JobSummary[] }>(
+      `/api/jobs?limit=${encodeURIComponent(String(limit))}`,
+    );
+  },
+  getJob(id: string): Promise<{ job: Job }> {
+    return request<{ job: Job }>(`/api/jobs/${encodeURIComponent(id)}`);
+  },
+  stopJob(id: string): Promise<{ job: Job }> {
+    return request<{ job: Job }>(`/api/jobs/${encodeURIComponent(id)}/stop`, {
+      method: "POST",
+      body: {},
     });
   },
 };

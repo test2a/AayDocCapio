@@ -3,6 +3,7 @@ import type { WidgetDefinition } from "@/types";
 import {
   ClientCountWidget,
   QueueStatusWidget,
+  RecentJobsWidget,
   SampleNoticeWidget,
   ServerStatusWidget,
   StatWidget,
@@ -28,6 +29,8 @@ export const widgetKindComponents: Record<string, ComponentType<WidgetProps>> = 
 export const builtinWidgetComponents: Record<string, ComponentType<WidgetProps>> = {
   "client-count": ClientCountWidget,
   "queue-status": QueueStatusWidget,
+  "recent-jobs": RecentJobsWidget,
+  "recent-activity": RecentJobsWidget,
   "server-status": ServerStatusWidget,
   "sample-notice": SampleNoticeWidget,
 };

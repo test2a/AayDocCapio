@@ -77,6 +77,36 @@ export function QueueStatusWidget({ widget, overview }: WidgetProps) {
   );
 }
 
+export function RecentJobsWidget({ widget, overview }: WidgetProps) {
+  const jobs = overview?.recent_jobs ?? [];
+  return (
+    <WidgetCard widget={widget}>
+      {overview && jobs.length > 0 ? (
+        <ul className="space-y-2 text-sm">
+          {jobs.slice(0, 5).map((job) => (
+            <li key={job.id} className="flex flex-wrap items-center gap-2">
+              <span className="font-medium capitalize">{job.status}</span>
+              <span className="text-muted-foreground">
+                {job.client_count}{" "}
+                {job.client_count === 1 ? "client" : "clients"} ·{" "}
+                {job.progress.done} of {job.progress.total} done (
+                {job.progress.percent}%)
+              </span>
+              <span className="font-mono text-xs text-muted-foreground">
+                {job.created_at}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          {overview ? "No recent jobs yet." : "Loading…"}
+        </p>
+      )}
+    </WidgetCard>
+  );
+}
+
 export function ServerStatusWidget({ widget, overview }: WidgetProps) {
   return (
     <StatWidget

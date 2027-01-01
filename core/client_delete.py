@@ -683,9 +683,18 @@ def _delete_folder(src: str) -> FolderOutcome:
 # The one orchestrator the app calls
 # ---------------------------------------------------------------------------
 
-def delete_clients(vault, ids, *, root: str = "", permanent: bool = False,
-                   quarantine: bool = True, log_store=None,
-                   now: datetime | None = None) -> list:
+def delete_clients(vault, ids, *args, **kwargs) -> list:
+    """See _delete_clients_locked; holds the vault's per-path lock."""
+    lock_fn = getattr(vault, "locked", None)
+    if callable(lock_fn):
+        with lock_fn():
+            return _delete_clients_locked(vault, ids, *args, **kwargs)
+    return _delete_clients_locked(vault, ids, *args, **kwargs)
+
+
+def _delete_clients_locked(vault, ids, *, root: str = "", permanent: bool = False,
+                           quarantine: bool = True, log_store=None,
+                           now: datetime | None = None) -> list:
     """Delete ``ids`` from the vault, their records and their folders.
 
     ``permanent=True`` erases the folders (the dialog's opt-in); the default
@@ -804,6 +813,14 @@ def client_folder_prefix(root: str, vault, assessee_id: str) -> str:
 
 def client_inventories(vault, ids, *, root: str = "", log_store=None) -> list:
     """Inventories for the pre-delete dialog; unknown ids are skipped."""
+    lock_fn = getattr(vault, "locked", None)
+    if callable(lock_fn):
+        with lock_fn():
+            return _client_inventories_locked(vault, ids, root=root, log_store=log_store)
+    return _client_inventories_locked(vault, ids, root=root, log_store=log_store)
+
+
+def _client_inventories_locked(vault, ids, *, root: str = "", log_store=None) -> list:
     raw = _as_dict(vault._get_raw())
     by_id = {str(a.get("id") or ""): a for a in _as_list(raw.get("assessees"))
              if isinstance(a, dict)}

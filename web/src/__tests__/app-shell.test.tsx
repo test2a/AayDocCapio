@@ -26,7 +26,7 @@ describe("app shell", () => {
     expect(screen.getAllByRole("link", { name: /clients/i }).length).toBeGreaterThan(0);
   });
 
-  it("shows a placeholder page for unavailable nav items", async () => {
+  it("opens the clients page from the nav", async () => {
     const user = userEvent.setup();
     mockFetch(defaultAuthenticatedRoutes());
     const { element } = wrapWithProviders(<App />);
@@ -34,6 +34,33 @@ describe("app shell", () => {
 
     const clientsLink = (await screen.findAllByRole("link", { name: /clients/i }))[0];
     await user.click(clientsLink);
+
+    expect(
+      await screen.findByRole("heading", { name: /^clients$/i }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("Sample Client")).toBeInTheDocument();
+  });
+
+  it("shows a placeholder page for other nav items", async () => {
+    const user = userEvent.setup();
+    mockFetch(
+      defaultAuthenticatedRoutes({
+        nav: {
+          body: {
+            items: [
+              { id: "dashboard", label: "Dashboard", path: "/", icon: "layout-dashboard", available: true },
+              { id: "reports", label: "Reports", path: "/reports", icon: "file-text", available: false },
+              { id: "settings", label: "Settings", path: "/settings", icon: "settings", available: true },
+            ],
+          },
+        },
+      }),
+    );
+    const { element } = wrapWithProviders(<App />);
+    render(element);
+
+    const reportsLink = (await screen.findAllByRole("link", { name: /reports/i }))[0];
+    await user.click(reportsLink);
 
     expect(await screen.findByText(/not available in the web app yet/i)).toBeInTheDocument();
   });

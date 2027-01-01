@@ -7,10 +7,22 @@ import uuid
 import shutil
 import tempfile
 import datetime
+import functools
 from base64 import urlsafe_b64encode
 from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+
+from core.vault_lock import vault_lock
+
+
+def _vault_locked(fn):
+    """Serialise public VaultManager operations per vault-file path."""
+    @functools.wraps(fn)
+    def wrapper(self, *args, **kwargs):
+        with self._lock:
+            return fn(self, *args, **kwargs)
+    return wrapper
 
 _PAN_RE = re.compile(r'^[A-Z]{3}[PCHFATBLJG][A-Z][0-9]{4}[A-Z]$')
 # A deductor TAN is 4 letters + 5 digits + 1 letter, e.g. ABCD12345E.
@@ -167,6 +179,9 @@ class VaultManager:
             self.vault_file = os.path.join(base_dir, "tax_vault.json")
         else:
             self.vault_file = vault_path
+        # One re-entrant lock per vault file, shared across VaultManager
+        # instances/threads (desktop UI + web job worker).
+        self._lock = vault_lock(self.vault_file)
         
         # Derive cryptographic key
         salt = b'secure_tax_salt'
@@ -181,6 +196,10 @@ class VaultManager:
         
         # Initialize and migrate/ensure schema
         self._ensure_vault()
+
+    def locked(self):
+        """Context manager holding the per-path vault lock."""
+        return self._lock
 
     def _ensure_vault(self):
         dir_name = os.path.dirname(self.vault_file)
@@ -1627,3 +1646,15 @@ class VaultManager:
             if t["name"] == name:
                 return t
         return templates[0] if templates else None
+
+
+def _wrap_vault_methods():
+    for _name, _attr in list(vars(VaultManager).items()):
+        if _name.startswith("_") or _name == "locked":
+            continue
+        if isinstance(_attr, (staticmethod, classmethod, property)) or not callable(_attr):
+            continue
+        setattr(VaultManager, _name, _vault_locked(_attr))
+
+
+_wrap_vault_methods()

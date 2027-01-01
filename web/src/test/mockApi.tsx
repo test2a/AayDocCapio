@@ -3,13 +3,29 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { ThemeProvider } from "@/lib/theme";
 import { vi } from "vitest";
+import type {
+  Client,
+  ClientInput,
+  Job,
+  JobSummary,
+} from "@/types";
 
 export interface MockRoute {
   status?: number;
   body?: unknown;
 }
 
-export type MockHandler = (init?: RequestInit) => MockRoute | Promise<MockRoute>;
+export interface MockHandlerContext {
+  url: string;
+  method: string;
+  path: string;
+  params: Record<string, string>;
+}
+
+export type MockHandler = (
+  init?: RequestInit,
+  context?: MockHandlerContext,
+) => MockRoute | Promise<MockRoute>;
 
 export interface FetchCall {
   url: string;
@@ -43,19 +59,89 @@ function readHeaders(init?: RequestInit): Record<string, string> {
 }
 
 function parseBody(init?: RequestInit): unknown {
-  if (typeof init?.body === "string" && init.body.length > 0) {
+  const body = init?.body;
+  if (body instanceof FormData) {
+    const out: Record<string, unknown> = {};
+    body.forEach((value, key) => {
+      if (value instanceof File) {
+        out[key] = { name: value.name, type: value.type, size: value.size };
+      } else {
+        out[key] = value;
+      }
+    });
+    return out;
+  }
+  if (typeof body === "string" && body.length > 0) {
     try {
-      return JSON.parse(init.body) as unknown;
+      return JSON.parse(body) as unknown;
     } catch {
-      return init.body;
+      return body;
     }
   }
   return undefined;
 }
 
+function matchPattern(pattern: string, path: string): Record<string, string> | null {
+  const patternParts = pattern.split("/").filter(Boolean);
+  const pathParts = path.split("/").filter(Boolean);
+  const params: Record<string, string> = {};
+  for (let i = 0; i < patternParts.length; i += 1) {
+    const segment = patternParts[i];
+    if (segment === "*") return params;
+    if (i >= pathParts.length) return null;
+    if (
+      (segment.startsWith("{") && segment.endsWith("}")) ||
+      segment.startsWith(":")
+    ) {
+      const name = segment.startsWith(":") ? segment.slice(1) : segment.slice(1, -1);
+      params[name] = decodeURIComponent(pathParts[i]);
+    } else if (segment !== pathParts[i]) {
+      return null;
+    }
+  }
+  if (patternParts.length !== pathParts.length) return null;
+  return params;
+}
+
+function parseRouteKey(key: string): { method: string | null; path: string } {
+  const trimmed = key.trim();
+  const space = trimmed.indexOf(" ");
+  if (space > 0 && /^[A-Z]+$/.test(trimmed.slice(0, space))) {
+    return { method: trimmed.slice(0, space), path: trimmed.slice(space + 1).trim() };
+  }
+  return { method: null, path: trimmed };
+}
+
+function findRoute(
+  routes: Record<string, MockRoute | MockHandler>,
+  method: string,
+  path: string,
+): { route: MockRoute | MockHandler; params: Record<string, string> } | null {
+  const exactMethod = routes[`${method} ${path}`];
+  if (exactMethod) return { route: exactMethod, params: {} };
+  const exact = routes[path];
+  if (exact) return { route: exact, params: {} };
+
+  let fallback: { route: MockRoute | MockHandler; params: Record<string, string> } | null =
+    null;
+  for (const [key, route] of Object.entries(routes)) {
+    const { method: routeMethod, path: pattern } = parseRouteKey(key);
+    if (!pattern.includes("*") && !pattern.includes("{") && !pattern.includes(":")) {
+      continue;
+    }
+    const params = matchPattern(pattern, path);
+    if (!params) continue;
+    if (routeMethod === method) return { route, params };
+    if (routeMethod === null && !fallback) fallback = { route, params };
+  }
+  return fallback;
+}
+
 /**
  * Installs a deterministic fetch mock. Keys are "METHOD /path" strings;
- * a bare "/path" key matches any method. Unmatched requests return 404.
+ * a bare "/path" key matches any method. Keys may contain `{name}`
+ * segments (for example "PUT /api/clients/{id}"). Unmatched requests
+ * return 404.
  */
 export function mockFetch(routes: Record<string, MockRoute | MockHandler>) {
   calls.length = 0;
@@ -65,11 +151,14 @@ export function mockFetch(routes: Record<string, MockRoute | MockHandler>) {
     const path = new URL(url, "http://localhost").pathname;
     calls.push({ url: path, method, headers: readHeaders(init), body: parseBody(init) });
 
-    const route = routes[`${method} ${path}`] ?? routes[path];
-    if (!route) {
+    const found = findRoute(routes, method, path);
+    if (!found) {
       return jsonResponse({ status: 404, body: { detail: `No mock for ${method} ${path}` } });
     }
-    const resolved = typeof route === "function" ? await route(init) : route;
+    const resolved =
+      typeof found.route === "function"
+        ? await found.route(init, { url: path, method, path, params: found.params })
+        : found.route;
     return jsonResponse(resolved);
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -78,6 +167,187 @@ export function mockFetch(routes: Record<string, MockRoute | MockHandler>) {
 
 export function callsTo(method: string, path: string): FetchCall[] {
   return calls.filter((call) => call.method === method && call.url === path);
+}
+
+export const sampleClients: Client[] = [
+  {
+    id: "c1",
+    name: "Sample Client",
+    pan: "AABCP1234F",
+    id_type: "PAN",
+    email: "client@example.com",
+    cc: "",
+    group: "Sample Group",
+    gst_username: "",
+    tds_username: "",
+    enable_income_tax: true,
+    enable_gst: false,
+    enable_tds: false,
+    credential_invalid: false,
+    has_it_credential: true,
+    has_birth_date: true,
+    has_gst_credential: false,
+    has_tds_credential: false,
+  },
+  {
+    id: "c2",
+    name: "Second Sample Client",
+    pan: "AAACT5678G",
+    id_type: "PAN",
+    email: "second@example.com",
+    cc: "manager@example.com",
+    group: "Family Group",
+    gst_username: "samplegst",
+    tds_username: "",
+    enable_income_tax: false,
+    enable_gst: true,
+    enable_tds: true,
+    credential_invalid: true,
+    has_it_credential: false,
+    has_birth_date: false,
+    has_gst_credential: true,
+    has_tds_credential: true,
+  },
+  {
+    id: "c3",
+    name: "Third Sample Client",
+    pan: "AABCT9012H",
+    id_type: "TAN",
+    email: "",
+    cc: "",
+    group: "Sample Group",
+    gst_username: "",
+    tds_username: "sampletds",
+    enable_income_tax: true,
+    enable_gst: true,
+    enable_tds: false,
+    credential_invalid: false,
+    has_it_credential: true,
+    has_birth_date: true,
+    has_gst_credential: true,
+    has_tds_credential: false,
+  },
+];
+
+export const sampleClientsMeta = {
+  groups: ["Sample Group", "Family Group"],
+  doc_types: [
+    { id: "computation", label: "Computation" },
+    { id: "itr-v", label: "ITR-V" },
+  ],
+  years: ["2025-26", "2024-25"],
+};
+
+export const sampleJobOptions = {
+  years: ["2025-26", "2024-25"],
+  doc_types: [
+    { id: "computation", label: "Computation" },
+    { id: "itr-v", label: "ITR-V" },
+  ],
+  output_dir: "C:\\Sample\\Downloads",
+  gate_busy: false,
+  gate_message: "",
+};
+
+export const sampleJobs: Job[] = [
+  {
+    id: "job-1",
+    kind: "download",
+    status: "running",
+    created_at: "2026-01-01T09:00:00",
+    started_at: "2026-01-01T09:00:01",
+    finished_at: null,
+    queue_position: null,
+    client_count: 1,
+    year_labels: ["2025-26"],
+    doc_types: [{ id: "computation", label: "Computation" }],
+    progress: { done: 1, total: 2, percent: 50 },
+    message: "Downloading documents.",
+    error: "",
+    rows: [
+      {
+        id: "r1",
+        client_id: "c1",
+        name: "Sample Client",
+        pan_masked: "AABCP****F",
+        year_label: "2025-26",
+        status: "completed",
+        terminal: true,
+      },
+      {
+        id: "r2",
+        client_id: "c1",
+        name: "Sample Client",
+        pan_masked: "AABCP****F",
+        year_label: "2024-25",
+        status: "running",
+        terminal: false,
+      },
+    ],
+    logs: [
+      { seq: 1, ts: "09:00:01", line: "Started Sample Client." },
+      { seq: 2, ts: "09:00:02", line: "Saved computation for 2025-26." },
+    ],
+    output_dir: "C:\\Sample\\Downloads",
+    can_stop: true,
+  },
+  {
+    id: "job-2",
+    kind: "download",
+    status: "completed",
+    created_at: "2025-12-31T10:00:00",
+    started_at: "2025-12-31T10:00:01",
+    finished_at: "2025-12-31T10:05:00",
+    queue_position: null,
+    client_count: 1,
+    year_labels: ["2024-25"],
+    doc_types: [{ id: "itr-v", label: "ITR-V" }],
+    progress: { done: 1, total: 1, percent: 100 },
+    message: "Finished.",
+    error: "",
+    rows: [
+      {
+        id: "r3",
+        client_id: "c2",
+        name: "Second Sample Client",
+        pan_masked: "AAACT****G",
+        year_label: "2024-25",
+        status: "completed",
+        terminal: true,
+      },
+    ],
+    logs: [{ seq: 1, ts: "10:00:01", line: "Started Second Sample Client." }],
+    output_dir: "C:\\Sample\\Downloads",
+    can_stop: false,
+  },
+];
+
+export function makeSampleJob(overrides: Partial<Job> = {}): Job {
+  return { ...structuredClone(sampleJobs[0]), ...overrides };
+}
+
+function toSummary(job: Job): JobSummary {
+  const { logs, ...summary } = structuredClone(job);
+  void logs;
+  return summary;
+}
+
+function jobSummaryList(jobs: Job[]): JobSummary[] {
+  return jobs.map(toSummary);
+}
+
+function parseJsonBody(init?: RequestInit): Record<string, unknown> {
+  if (typeof init?.body === "string" && init.body.length > 0) {
+    try {
+      const parsed = JSON.parse(init.body) as unknown;
+      if (parsed !== null && typeof parsed === "object") {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      return {};
+    }
+  }
+  return {};
 }
 
 export interface AppMockOverrides {
@@ -92,6 +362,17 @@ export interface AppMockOverrides {
   login?: MockRoute | MockHandler;
   logout?: MockRoute;
   profilePost?: MockRoute | MockHandler;
+  clients?: MockRoute | MockHandler;
+  clientsMeta?: MockRoute | MockHandler;
+  clientCreate?: MockRoute | MockHandler;
+  clientUpdate?: MockRoute | MockHandler;
+  clientDelete?: MockRoute | MockHandler;
+  clientImport?: MockRoute | MockHandler;
+  jobsOptions?: MockRoute | MockHandler;
+  jobs?: MockRoute | MockHandler;
+  job?: MockRoute | MockHandler;
+  jobCreate?: MockRoute | MockHandler;
+  jobStop?: MockRoute | MockHandler;
 }
 
 export function defaultAuthenticatedRoutes(
@@ -113,6 +394,158 @@ export function defaultAuthenticatedRoutes(
       is_open: true,
     },
   };
+
+  // Stateful samples so add/edit/delete/start flows behave like the server.
+  const clientsState: Client[] = structuredClone(sampleClients);
+  const jobsState: Job[] = structuredClone(sampleJobs);
+  let clientCounter = clientsState.length;
+  let jobCounter = 0;
+
+  const asHandler = (
+    override: MockRoute | MockHandler | undefined,
+    fallback: MockHandler,
+  ): MockHandler => {
+    if (!override) return fallback;
+    if (typeof override === "function") return override;
+    return () => override;
+  };
+
+  const clientsRoute = asHandler(overrides.clients, () =>
+    ({ body: { clients: structuredClone(clientsState) } }),
+  );
+
+  const createClientRoute = asHandler(overrides.clientCreate, (init) => {
+      const body = parseJsonBody(init) as unknown as ClientInput;
+      clientCounter += 1;
+      const client: Client = {
+        id: `c-new-${clientCounter}`,
+        name: body.name ?? "Sample Client",
+        pan: body.pan ?? "",
+        id_type: "PAN",
+        email: body.email ?? "",
+        cc: body.cc ?? "",
+        group: body.group ?? "",
+        gst_username: body.gst_username ?? "",
+        tds_username: body.tds_username ?? "",
+        enable_income_tax: Boolean(body.enable_income_tax),
+        enable_gst: Boolean(body.enable_gst),
+        enable_tds: Boolean(body.enable_tds),
+        credential_invalid: false,
+        has_it_credential: Boolean(body.password),
+        has_birth_date: Boolean(body.dob),
+        has_gst_credential: Boolean(body.gst_password),
+        has_tds_credential: Boolean(body.tds_password),
+      };
+      clientsState.push(client);
+      return { status: 201, body: { client: structuredClone(client) } };
+    });
+
+  const updateClientRoute = asHandler(overrides.clientUpdate, (init, context) => {
+      const body = parseJsonBody(init) as unknown as ClientInput;
+      const existing = clientsState.find((c) => c.id === context?.params.id);
+      if (!existing) {
+        return { status: 404, body: { detail: "That client was not found." } };
+      }
+      if (body.name !== undefined) existing.name = body.name;
+      if (body.pan !== undefined) existing.pan = body.pan;
+      if (body.email !== undefined) existing.email = body.email;
+      if (body.cc !== undefined) existing.cc = body.cc;
+      if (body.group !== undefined) existing.group = body.group;
+      if (body.gst_username !== undefined) existing.gst_username = body.gst_username;
+      if (body.tds_username !== undefined) existing.tds_username = body.tds_username;
+      if (body.enable_income_tax !== undefined) existing.enable_income_tax = body.enable_income_tax;
+      if (body.enable_gst !== undefined) existing.enable_gst = body.enable_gst;
+      if (body.enable_tds !== undefined) existing.enable_tds = body.enable_tds;
+      if (body.password) existing.has_it_credential = true;
+      if (body.dob) existing.has_birth_date = true;
+      if (body.gst_password) existing.has_gst_credential = true;
+      if (body.tds_password) existing.has_tds_credential = true;
+      return { body: { client: structuredClone(existing) } };
+    });
+
+  const deleteClientRoute = asHandler(overrides.clientDelete, (_init, context) => {
+      const index = clientsState.findIndex((c) => c.id === context?.params.id);
+      if (index < 0) {
+        return { body: { ok: true, deleted: 0, message: "That client was already removed." } };
+      }
+      const [removed] = clientsState.splice(index, 1);
+      return {
+        body: { ok: true, deleted: 1, message: `${removed.name} was deleted.` },
+      };
+    });
+
+  const getJobRoute = asHandler(overrides.job, (_init, context) => {
+      const found = jobsState.find((j) => j.id === context?.params.id);
+      if (!found) {
+        return { status: 404, body: { detail: "That job was not found." } };
+      }
+      return { body: { job: structuredClone(found) } };
+    });
+
+  const createJobRoute = asHandler(overrides.jobCreate, (init) => {
+      const body = parseJsonBody(init);
+      const clientIds = Array.isArray(body.client_ids)
+        ? (body.client_ids as string[])
+        : [];
+      const years = Array.isArray(body.years) ? (body.years as string[]) : [];
+      const docTypeIds = Array.isArray(body.doc_types)
+        ? (body.doc_types as string[])
+        : [];
+      jobCounter += 1;
+      const id = jobCounter === 1 ? "job-new" : `job-new-${jobCounter}`;
+      const rows = clientIds.flatMap((clientId, clientIndex) =>
+        years.map((year, yearIndex) => {
+          const client = clientsState.find((c) => c.id === clientId);
+          return {
+            id: `${id}-r${clientIndex}-${yearIndex}`,
+            client_id: clientId,
+            name: client?.name ?? "Sample Client",
+            pan_masked: client ? `${client.pan.slice(0, 5)}****${client.pan.slice(-1)}` : "",
+            year_label: year,
+            status: "queued",
+            terminal: false,
+          };
+        }),
+      );
+      const job: Job = {
+        id,
+        kind: "download",
+        status: "queued",
+        created_at: "2026-01-01T09:10:00",
+        started_at: null,
+        finished_at: null,
+        queue_position: 1,
+        client_count: clientIds.length,
+        year_labels: years,
+        doc_types: docTypeIds.map((docId) => {
+          const found = sampleJobOptions.doc_types.find((d) => d.id === docId);
+          return found ?? { id: docId, label: docId };
+        }),
+        progress: { done: 0, total: rows.length, percent: 0 },
+        message: "Waiting to start.",
+        error: "",
+        rows,
+        logs: [],
+        output_dir: sampleJobOptions.output_dir,
+        can_stop: true,
+      };
+      jobsState.unshift(structuredClone(job));
+      return { status: 201, body: { job: structuredClone(job) } };
+    });
+
+  const stopJobRoute = asHandler(overrides.jobStop, (_init, context) => {
+      const found = jobsState.find((j) => j.id === context?.params.id);
+      if (!found) {
+        return { status: 404, body: { detail: "That job was not found." } };
+      }
+      found.status = "stopped";
+      found.can_stop = false;
+      found.message = "Stopped.";
+      found.finished_at = "2026-01-01T09:15:00";
+      found.queue_position = null;
+      return { body: { job: structuredClone(found) } };
+    });
+
   const routes: Record<string, MockRoute | MockHandler> = {
     "/api/auth/session": session,
     "/api/me": me,
@@ -120,8 +553,8 @@ export function defaultAuthenticatedRoutes(
       body: {
         items: [
           { id: "dashboard", label: "Dashboard", path: "/", icon: "layout-dashboard", available: true },
-          { id: "clients", label: "Clients", path: "/clients", icon: "users", available: false },
-          { id: "downloads", label: "Downloads", path: "/downloads", icon: "download", available: false },
+          { id: "clients", label: "Clients", path: "/clients", icon: "users", available: true },
+          { id: "downloads", label: "Downloads", path: "/downloads", icon: "download", available: true },
           { id: "settings", label: "Settings", path: "/settings", icon: "settings", available: true },
         ],
       },
@@ -193,6 +626,21 @@ export function defaultAuthenticatedRoutes(
     "POST /api/profile": overrides.profilePost ?? {
       body: { profile: { id: "p1", name: "Alex Morgan" } },
     },
+    "GET /api/clients": clientsRoute,
+    "GET /api/clients/meta": overrides.clientsMeta ?? { body: structuredClone(sampleClientsMeta) },
+    "POST /api/clients": createClientRoute,
+    "PUT /api/clients/{id}": updateClientRoute,
+    "DELETE /api/clients/{id}": deleteClientRoute,
+    "POST /api/clients/import": overrides.clientImport ?? {
+      body: { added: 1, updated: 0, errors: [] },
+    },
+    "GET /api/jobs/options": overrides.jobsOptions ?? {
+      body: structuredClone(sampleJobOptions),
+    },
+    "GET /api/jobs": overrides.jobs ?? (() => ({ body: { jobs: jobSummaryList(jobsState) } })),
+    "POST /api/jobs": createJobRoute,
+    "GET /api/jobs/{id}": getJobRoute,
+    "POST /api/jobs/{id}/stop": stopJobRoute,
   };
   return routes;
 }

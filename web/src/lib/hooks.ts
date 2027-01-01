@@ -10,6 +10,11 @@ export const queryKeys = {
   overview: ["overview"] as const,
   preferences: ["preferences"] as const,
   branding: ["branding"] as const,
+  clients: ["clients"] as const,
+  clientsMeta: ["clients-meta"] as const,
+  jobsOptions: ["jobs-options"] as const,
+  jobs: ["jobs"] as const,
+  job: (id: string) => ["job", id] as const,
 };
 
 export function useHealth() {
@@ -78,6 +83,51 @@ export function useBranding(enabled = true) {
     queryKey: queryKeys.branding,
     queryFn: () => api.getBranding(),
     enabled,
+    retry: false,
+  });
+}
+
+export function useClients(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.clients,
+    queryFn: () => api.getClients(),
+    enabled,
+    retry: false,
+  });
+}
+
+export function useClientsMeta(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.clientsMeta,
+    queryFn: () => api.getClientsMeta(),
+    enabled,
+    retry: false,
+  });
+}
+
+export function useJobsOptions(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.jobsOptions,
+    queryFn: () => api.getJobsOptions(),
+    enabled,
+    retry: false,
+  });
+}
+
+export function useJobs(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.jobs,
+    queryFn: () => api.getJobs(20),
+    enabled,
+    retry: false,
+  });
+}
+
+export function useJob(id: string | null | undefined, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.job(id ?? ""),
+    queryFn: () => api.getJob(id as string),
+    enabled: Boolean(id) && enabled,
     retry: false,
   });
 }

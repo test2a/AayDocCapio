@@ -123,17 +123,18 @@ async def _install_chromium(log_callback=None):
 
 class BrowserManager:
     """
-    Singleton Playwright browser manager with self-healing Chromium install.
+    Playwright browser manager with self-healing Chromium install.
     Stores browser binaries in AppData so they persist across app updates.
-    """
-    _instance = None
-    _playwright = None
-    _browser = None
 
-    def __new__(cls):
-        if cls._instance is None:
-            cls._instance = super().__new__(cls)
-        return cls._instance
+    Each instance owns its own Playwright browser objects for one event loop /
+    owner (the desktop app uses the module-level ``browser_manager``; web jobs
+    create an independent instance on the backend loop).
+    """
+
+    def __init__(self):
+        self._playwright = None
+        self._browser = None
+        self._channel = "chromium"
 
     def _set_browsers_env(self):
         """Tell Playwright where to find/store browsers before any API call."""
@@ -288,5 +289,10 @@ class BrowserManager:
             self._playwright = None
 
 
-# Shared global instance
+# Desktop app's shared instance. Web jobs create their own BrowserManager().
 browser_manager = BrowserManager()
+
+
+def new_browser_manager() -> BrowserManager:
+    """Create an independent manager for another owner/event loop."""
+    return BrowserManager()

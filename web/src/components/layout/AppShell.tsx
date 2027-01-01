@@ -24,15 +24,21 @@ import { api } from "@/lib/api";
 import { cn, initials } from "@/lib/utils";
 import { useUiStore } from "@/store/ui-store";
 import type { NavItem, Profile } from "@/types";
+import { ClientsPage } from "@/pages/ClientsPage";
 import { DashboardPage } from "@/pages/DashboardPage";
+import { DownloadsPage } from "@/pages/DownloadsPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
 import { PlaceholderPage } from "@/pages/PlaceholderPage";
 import { SettingsPage } from "@/pages/SettingsPage";
 
 const FALLBACK_NAV: NavItem[] = [
   { id: "dashboard", label: "Dashboard", path: "/", icon: "layout-dashboard", available: true },
+  { id: "clients", label: "Clients", path: "/clients", icon: "users", available: true },
+  { id: "downloads", label: "Downloads", path: "/downloads", icon: "download", available: true },
   { id: "settings", label: "Settings", path: "/settings", icon: "settings", available: true },
 ];
+
+const KNOWN_PATHS = new Set(["/", "/settings", "/clients", "/downloads"]);
 
 interface AppShellProps {
   profile: Profile;
@@ -127,9 +133,7 @@ export function AppShell({ profile, authMode, isTokenMode }: AppShellProps) {
     },
   });
 
-  const extraRoutes = items.filter(
-    (item) => item.path !== "/" && item.path !== "/settings",
-  );
+  const extraRoutes = items.filter((item) => !KNOWN_PATHS.has(item.path));
 
   return (
     <div className="min-h-screen bg-background">
@@ -256,6 +260,8 @@ export function AppShell({ profile, authMode, isTokenMode }: AppShellProps) {
         <main className="flex-1 px-4 py-6 sm:px-6">
           <Routes>
             <Route path="/" element={<DashboardPage profileName={profile.name} />} />
+            <Route path="/clients" element={<ClientsPage />} />
+            <Route path="/downloads" element={<DownloadsPage />} />
             <Route
               path="/settings"
               element={<SettingsPage profile={profile} authMode={authMode} />}

@@ -62,11 +62,132 @@ export interface RegistryResponse {
   widgets: WidgetDefinition[];
 }
 
+export interface DocTypeOption {
+  id: string;
+  label: string;
+}
+
+export interface Client {
+  id: string;
+  name: string;
+  pan: string;
+  id_type: string;
+  email: string;
+  cc: string;
+  group: string;
+  gst_username: string;
+  tds_username: string;
+  enable_income_tax: boolean;
+  enable_gst: boolean;
+  enable_tds: boolean;
+  credential_invalid: boolean;
+  has_it_credential: boolean;
+  has_birth_date: boolean;
+  has_gst_credential: boolean;
+  has_tds_credential: boolean;
+}
+
+export interface ClientInput {
+  name: string;
+  pan: string;
+  dob?: string;
+  password?: string;
+  email?: string;
+  cc?: string;
+  group?: string;
+  gst_username?: string;
+  gst_password?: string;
+  tds_username?: string;
+  tds_password?: string;
+  enable_income_tax?: boolean;
+  enable_gst?: boolean;
+  enable_tds?: boolean;
+}
+
+export interface ClientsMeta {
+  groups: string[];
+  doc_types: DocTypeOption[];
+  years: string[];
+}
+
+export interface DeleteClientResponse {
+  ok: boolean;
+  deleted: number;
+  message: string;
+}
+
+export interface ImportClientsResult {
+  added: number;
+  updated: number;
+  errors: string[];
+}
+
+export type JobStatus = "queued" | "running" | "completed" | "stopped" | "failed";
+
+export interface JobRow {
+  id: string;
+  client_id: string;
+  name: string;
+  pan_masked: string;
+  year_label: string;
+  status: string;
+  terminal: boolean;
+}
+
+export interface JobLogLine {
+  seq: number;
+  ts: string;
+  line: string;
+}
+
+export interface Job {
+  id: string;
+  kind: string;
+  status: JobStatus;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  queue_position: number | null;
+  client_count: number;
+  year_labels: string[];
+  doc_types: DocTypeOption[];
+  progress: { done: number; total: number; percent: number };
+  message: string;
+  error: string;
+  rows: JobRow[];
+  logs: JobLogLine[];
+  output_dir: string;
+  can_stop: boolean;
+}
+
+/** List/overview form of a job: everything except the log tail (logs may be present). */
+export type JobSummary = Omit<Job, "logs"> & { logs?: JobLogLine[] };
+
+export interface JobsOptions {
+  years: string[];
+  doc_types: DocTypeOption[];
+  output_dir: string;
+  gate_busy: boolean;
+  gate_message: string;
+}
+
+export interface CreateJobBody {
+  client_ids: string[];
+  years: string[];
+  doc_types: string[];
+}
+
+export const TERMINAL_JOB_STATUSES: JobStatus[] = ["completed", "stopped", "failed"];
+
+export function isTerminalJobStatus(status: string): boolean {
+  return (TERMINAL_JOB_STATUSES as string[]).includes(status);
+}
+
 export interface OverviewResponse {
   client_count: number;
   active_jobs: number;
   queued_jobs: number;
-  recent_jobs: unknown[];
+  recent_jobs: JobSummary[];
   app_version: string;
   auth_mode: string;
   lan_urls: string[];

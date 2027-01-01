@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import {
   AlertTriangle,
   Check,
@@ -20,6 +21,23 @@ import { WidgetRenderer } from "@/widgets/WidgetRenderer";
 
 interface DashboardPageProps {
   profileName: string;
+}
+
+function formatJobStatus(status: string): string {
+  if (!status) return "Not started";
+  return status
+    .replace(/[_-]+/g, " ")
+    .replace(/\b\w/g, (char) => char.toUpperCase());
+}
+
+function jobStatusVariant(
+  status: string,
+): "default" | "success" | "warning" | "destructive" | "secondary" {
+  if (status === "completed") return "success";
+  if (status === "failed") return "destructive";
+  if (status === "queued" || status === "stopped") return "warning";
+  if (status === "running") return "default";
+  return "secondary";
 }
 
 function KpiCard({
@@ -155,6 +173,55 @@ export function DashboardPage({ profileName }: DashboardPageProps) {
           icon={<Clock3 className="size-5" aria-hidden="true" />}
         />
       </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Recent activity</CardTitle>
+          <CardDescription>
+            The latest download jobs on this server.{" "}
+            <Link to="/downloads" className="underline underline-offset-4">
+              Open Downloads
+            </Link>
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {overviewQuery.isPending ? (
+            <Skeleton className="h-10 w-full" aria-label="Loading recent activity" />
+          ) : overview && overview.recent_jobs.length > 0 ? (
+            <ul className="space-y-2">
+              {overview.recent_jobs.slice(0, 5).map((job) => (
+                <li
+                  key={job.id}
+                  className="flex flex-wrap items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm"
+                >
+                  <Badge variant={jobStatusVariant(job.status)}>
+                    {formatJobStatus(job.status)}
+                  </Badge>
+                  <span className="font-mono text-xs text-muted-foreground">
+                    {job.created_at}
+                  </span>
+                  <span>
+                    {job.client_count}{" "}
+                    {job.client_count === 1 ? "client" : "clients"}
+                  </span>
+                  <span className="text-muted-foreground">
+                    {job.year_labels.join(", ") || "No years"}
+                  </span>
+                  <span className="ml-auto text-muted-foreground">
+                    {job.progress.done} of {job.progress.total} done (
+                    {job.progress.percent}%)
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              No recent jobs yet. Start a download from the Downloads page and
+              it will appear here.
+            </p>
+          )}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>

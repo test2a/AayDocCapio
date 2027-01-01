@@ -34,6 +34,23 @@ describe("settings page", () => {
     expect(callsTo("POST", "/api/profile")[0].body).toEqual({ name: "Jordan Sample" });
   });
 
+  it("can save Clients and Downloads as the default page", async () => {
+    const user = userEvent.setup();
+    mockFetch(defaultAuthenticatedRoutes());
+    const { element } = wrapWithProviders(<App />, "/settings");
+    render(element);
+
+    const trigger = await screen.findByRole("combobox", { name: /default page/i });
+    await user.click(trigger);
+    await user.click(await screen.findByRole("option", { name: /^downloads$/i }));
+
+    expect(await screen.findByText("Default page saved.")).toBeInTheDocument();
+    await waitFor(() => {
+      const puts = callsTo("PUT", "/api/preferences");
+      expect(puts.some((call) => (call.body as { default_page?: string })?.default_page === "/downloads")).toBe(true);
+    });
+  });
+
   it("shows the about section with version and auth mode", async () => {
     mockFetch(defaultAuthenticatedRoutes());
     const { element } = wrapWithProviders(<App />, "/settings");
