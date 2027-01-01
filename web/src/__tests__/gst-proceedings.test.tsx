@@ -542,10 +542,10 @@ describe("gst proceedings page", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: "Download GST documents" }),
-    ).toHaveAttribute("href", "/downloads?docType=gst_proceedings");
+    ).toHaveAttribute("href", "/gst?tab=downloads&docType=gst_proceedings");
     expect(
       screen.getByRole("link", { name: "Browse saved documents" }),
-    ).toHaveAttribute("href", "/documents");
+    ).toHaveAttribute("href", "/gst?tab=documents");
     expect(screen.getByRole("link", { name: "Back to GST" })).toHaveAttribute(
       "href",
       "/gst",

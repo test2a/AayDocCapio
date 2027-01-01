@@ -85,6 +85,42 @@ describe("dashboard", () => {
     expect(screen.getByText(/2 of 2 done \(100%\)/)).toBeInTheDocument();
   });
 
+  it("links every KPI card to the matching workspace or filtered view", async () => {
+    mockFetch(defaultAuthenticatedRoutes());
+    const { element } = wrapWithProviders(<App />);
+    render(element);
+
+    await screen.findByText(/welcome, alex morgan/i);
+
+    expect(
+      screen.getByRole("link", { name: /clients.*saved in the client vault/i }),
+    ).toHaveAttribute("href", "/clients");
+    expect(
+      screen.getByRole("link", { name: /active jobs.*open activity log/i }),
+    ).toHaveAttribute("href", "/activity");
+    expect(
+      screen.getByRole("link", { name: /queued jobs.*waiting for their turn/i }),
+    ).toHaveAttribute("href", "/activity");
+    expect(
+      screen.getByRole("link", { name: /open cases/i }),
+    ).toHaveAttribute("href", "/litigation?kpi=open");
+    expect(
+      screen.getByRole("link", { name: /due in 7 days/i }),
+    ).toHaveAttribute("href", "/litigation?kpi=due7");
+    expect(
+      screen.getByRole("link", { name: /overdue cases/i }),
+    ).toHaveAttribute("href", "/litigation?kpi=overdue");
+    expect(
+      screen.getByRole("link", { name: /linked matters/i }),
+    ).toHaveAttribute("href", "/litigation?kpi=matters");
+    expect(
+      screen.getByRole("link", { name: /fee outstanding/i }),
+    ).toHaveAttribute("href", "/litigation?kpi=fee_outstanding");
+    expect(
+      screen.getByRole("link", { name: /start a download/i }),
+    ).toHaveAttribute("href", "/income-tax?tab=downloads");
+  });
+
   it("renders the dashboard directly with a profile name", async () => {
     mockFetch(defaultAuthenticatedRoutes());
     const { element } = wrapWithProviders(<DashboardPage profileName="Alex Morgan" />);

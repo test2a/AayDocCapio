@@ -28,6 +28,16 @@ describe("app shell", () => {
     expect(screen.getAllByRole("link", { name: /clients/i }).length).toBeGreaterThan(0);
   });
 
+  it("does not put Downloads or Documents in the sidebar", async () => {
+    mockFetch(defaultAuthenticatedRoutes());
+    const { element } = wrapWithProviders(<App />);
+    render(element);
+
+    await screen.findAllByRole("link", { name: /income tax/i });
+    expect(screen.queryByRole("link", { name: /^downloads$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /^documents$/i })).not.toBeInTheDocument();
+  });
+
   it("opens the clients page from the nav", async () => {
     const user = userEvent.setup();
     mockFetch(defaultAuthenticatedRoutes());

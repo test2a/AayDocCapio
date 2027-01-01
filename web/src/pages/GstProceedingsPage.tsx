@@ -661,13 +661,13 @@ export function GstProceedingsPage() {
           </CardHeader>
           <CardContent className="flex flex-wrap gap-2">
             <Button asChild>
-              <Link to="/downloads?docType=gst_proceedings">
+              <Link to="/gst?tab=downloads&docType=gst_proceedings">
                 <Download aria-hidden="true" />
                 Download GST documents
               </Link>
             </Button>
             <Button asChild variant="outline">
-              <Link to="/documents">Browse saved documents</Link>
+              <Link to="/gst?tab=documents">Browse saved documents</Link>
             </Button>
           </CardContent>
         </Card>

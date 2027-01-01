@@ -465,6 +465,15 @@ export const sampleSettings = {
 export const sampleJobOptions = {
   years: ["2025-26", "2024-25"],
   doc_types: [
+    { id: "26as", label: "26AS/Form 168" },
+    { id: "request_ais", label: "AIS Request" },
+    { id: "ais_tis", label: "AIS/TIS" },
+    { id: "filed_returns", label: "Filed Returns" },
+    { id: "filed_forms", label: "Filed IT Forms" },
+    { id: "challans", label: "Tax Challans" },
+    { id: "tds_challans", label: "TDS/TCS Challans" },
+    { id: "e_proceedings", label: "e-Proceedings" },
+    { id: "gst_proceedings", label: "GST Proceedings" },
     { id: "computation", label: "Computation" },
     { id: "itr-v", label: "ITR-V" },
   ],
@@ -790,8 +799,6 @@ export function defaultAuthenticatedRoutes(
         items: [
           { id: "dashboard", label: "Dashboard", path: "/", icon: "layout-dashboard", available: true },
           { id: "clients", label: "Clients", path: "/clients", icon: "users", available: true },
-          { id: "downloads", label: "Downloads", path: "/downloads", icon: "download", available: true },
-          { id: "documents", label: "Documents", path: "/documents", icon: "files", available: true },
           { id: "income-tax", label: "Income Tax", path: "/income-tax", icon: "landmark", available: true },
           { id: "gst", label: "GST", path: "/gst", icon: "receipt", available: true },
           { id: "tds", label: "TDS", path: "/tds", icon: "percent", available: true },

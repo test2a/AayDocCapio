@@ -55,7 +55,7 @@ const challansBody = {
 
 type ExtraRoutes = Record<string, MockRoute | MockHandler>;
 
-async function renderIncomeTax(extra: ExtraRoutes = {}) {
+async function renderIncomeTax(extra: ExtraRoutes = {}, initialPath = "/") {
   mockFetch({
     ...defaultAuthenticatedRoutes(),
     "GET /api/income-tax/return-status": {
@@ -64,7 +64,7 @@ async function renderIncomeTax(extra: ExtraRoutes = {}) {
     "GET /api/income-tax/challans": { body: structuredClone(challansBody) },
     ...extra,
   });
-  const { element, queryClient } = wrapWithProviders(<IncomeTaxPage />);
+  const { element, queryClient } = wrapWithProviders(<IncomeTaxPage />, initialPath);
   const utils = render(element);
   return { queryClient, ...utils };
 }
@@ -85,31 +85,57 @@ describe("income tax page", () => {
 
     expect(
       screen.getByRole("link", { name: "Download 26AS / Form 168" }),
-    ).toHaveAttribute("href", "/downloads?docType=26as");
+    ).toHaveAttribute("href", "/income-tax?tab=downloads&docType=26as");
     expect(
       screen.getByRole("link", { name: "Download Filed Returns" }),
-    ).toHaveAttribute("href", "/downloads?docType=filed_returns");
+    ).toHaveAttribute("href", "/income-tax?tab=downloads&docType=filed_returns");
     expect(
       screen.getByRole("link", { name: "Download AIS/TIS" }),
-    ).toHaveAttribute("href", "/downloads?docType=ais_tis");
+    ).toHaveAttribute("href", "/income-tax?tab=downloads&docType=ais_tis");
     expect(
       screen.getByRole("link", { name: "Download e-Proceedings" }),
-    ).toHaveAttribute("href", "/downloads?docType=e_proceedings");
+    ).toHaveAttribute("href", "/income-tax?tab=downloads&docType=e_proceedings");
     expect(
       screen.getByRole("link", { name: "Download Tax Challans" }),
-    ).toHaveAttribute("href", "/downloads?docType=challans");
+    ).toHaveAttribute("href", "/income-tax?tab=downloads&docType=challans");
     expect(
       screen.getByRole("link", { name: "Download Filed IT Forms" }),
-    ).toHaveAttribute("href", "/downloads?docType=filed_forms");
+    ).toHaveAttribute("href", "/income-tax?tab=downloads&docType=filed_forms");
     expect(
       screen.getByRole("link", { name: "Browse saved documents" }),
-    ).toHaveAttribute("href", "/documents");
+    ).toHaveAttribute("href", "/income-tax?tab=documents");
     expect(
       screen.getByRole("link", { name: "Open e-Proceedings" }),
     ).toHaveAttribute("href", "/income-tax/proceedings");
     expect(
       screen.getByRole("link", { name: "Computation of Income" }),
     ).toHaveAttribute("href", "/income-tax/computation");
+  });
+
+  it("embeds scoped Income Tax downloads and documents tabs", async () => {
+    const user = userEvent.setup();
+    await renderIncomeTax();
+
+    await screen.findByText("123456789012345");
+    await user.click(screen.getByRole("button", { name: "Downloads" }));
+
+    expect(await screen.findByText(/start a new download/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^26as\/form 168$/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^e-proceedings$/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/^gst proceedings$/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^tds\/tcs challans$/i)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Documents" }));
+    expect(await screen.findByText("26AS.txt")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /download 26as\.txt/i })).toBeInTheDocument();
+  });
+
+  it("opens the Downloads tab from a query link with a preset document type", async () => {
+    await renderIncomeTax({}, "/income-tax?tab=downloads&docType=ais_tis");
+
+    expect(await screen.findByText(/start a new download/i)).toBeInTheDocument();
+    expect(await screen.findByLabelText(/^ais\/tis$/i)).toBeChecked();
+    expect(screen.queryByLabelText(/^gst proceedings$/i)).not.toBeInTheDocument();
   });
 
   it("shows saved challans with a download link", async () => {

@@ -1,4 +1,4 @@
-﻿# Copyright (C) 2026 Deepak Bholusaria
+# Copyright (C) 2026 Deepak Bholusaria
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Navigation and dashboard widget registry for the web interface (F-74).
 
@@ -28,20 +28,6 @@ NAV_ITEMS = [
         "label": "Clients",
         "path": "/clients",
         "icon": "users",
-        "available": True,
-    },
-    {
-        "id": "downloads",
-        "label": "Downloads",
-        "path": "/downloads",
-        "icon": "download",
-        "available": True,
-    },
-    {
-        "id": "documents",
-        "label": "Documents",
-        "path": "/documents",
-        "icon": "files",
         "available": True,
     },
     {

@@ -95,6 +95,21 @@ type KpiKey =
   | "matters"
   | "fee_outstanding";
 
+const KPI_KEYS: KpiKey[] = [
+  "total",
+  "open",
+  "overdue",
+  "due7",
+  "hearing",
+  "closed",
+  "matters",
+  "fee_outstanding",
+];
+
+function isKpiKey(value: string | null): value is KpiKey {
+  return value !== null && (KPI_KEYS as string[]).includes(value);
+}
+
 function errorText(error: unknown, fallback: string): string {
   if (error instanceof ApiError) return error.message;
   if (error instanceof Error && error.message) return error.message;
@@ -680,14 +695,23 @@ export function LitigationPage() {
   const [searchParams] = useSearchParams();
   const requestedTab = searchParams.get("tab");
   const requestedNew = searchParams.get("new");
+  const requestedKpi = isKpiKey(searchParams.get("kpi"))
+    ? searchParams.get("kpi")
+    : "";
+  const kpiOpensMatters =
+    requestedKpi === "matters" || requestedKpi === "fee_outstanding";
   const initialTab: LitTab =
     requestedTab === "calendar" ||
     requestedTab === "matters" ||
     requestedTab === "tribunals"
       ? requestedTab
-      : "dashboard";
+      : kpiOpensMatters
+        ? "matters"
+        : "dashboard";
   const [tab, setTab] = useState<LitTab>(initialTab);
-  const [kpiFilter, setKpiFilter] = useState<KpiKey | "">("");
+  const [kpiFilter, setKpiFilter] = useState<KpiKey | "">(
+    requestedKpi && !kpiOpensMatters ? (requestedKpi as KpiKey) : "",
+  );
   const [moduleFilter, setModuleFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [search, setSearch] = useState("");
@@ -735,6 +759,15 @@ export function LitigationPage() {
     ) {
       setTab(requestedTab);
     }
+    if (requestedKpi) {
+      if (kpiOpensMatters) {
+        setTab("matters");
+        setKpiFilter("");
+      } else {
+        setTab("dashboard");
+        setKpiFilter(requestedKpi as KpiKey);
+      }
+    }
     if (requestedNew === "matter") {
       setTab("matters");
       setEditingMatter(false);
@@ -743,7 +776,7 @@ export function LitigationPage() {
     }
     // Only react when the URL query changes, not when the user switches tabs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [requestedTab, requestedNew]);
+  }, [requestedTab, requestedNew, requestedKpi]);
 
   async function runAction(
     key: string,

@@ -785,7 +785,7 @@ export function IncomeTaxProceedingsPage() {
           </CardHeader>
           <CardContent>
             <Button asChild>
-              <Link to="/downloads?docType=e_proceedings">
+              <Link to="/income-tax?tab=downloads&docType=e_proceedings">
                 Download e-Proceedings
               </Link>
             </Button>

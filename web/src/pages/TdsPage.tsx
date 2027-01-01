@@ -22,13 +22,26 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError } from "@/lib/api";
 import { useClients, useTdsChallans } from "@/lib/hooks";
+import { DownloadsWorkspace } from "@/components/workspace/DownloadsWorkspace";
+import { DocumentsWorkspace } from "@/components/workspace/DocumentsWorkspace";
+import { TaxWorkspaceTabs } from "@/components/workspace/TaxWorkspaceTabs";
+import { useWorkspaceTab } from "@/lib/workspace-tabs";
 import type { ChallanRecord } from "@/types";
 
 const ALL = "__all__";
 
+type TabId = "overview" | "downloads" | "documents";
+const TAB_IDS: TabId[] = ["overview", "downloads", "documents"];
+const TABS: { id: TabId; label: string }[] = [
+  { id: "overview", label: "Overview" },
+  { id: "downloads", label: "Downloads" },
+  { id: "documents", label: "Documents" },
+];
+const TDS_DOC_TYPES = ["tds_challans"];
+
 const QUICK_ACTIONS = [
-  { to: "/downloads?docType=tds_challans", label: "Download TDS/TCS Challans" },
-  { to: "/documents", label: "Browse saved documents" },
+  { to: "/tds?tab=downloads&docType=tds_challans", label: "Download TDS/TCS Challans" },
+  { to: "/tds?tab=documents", label: "Browse saved documents" },
 ];
 
 function errorText(error: unknown, fallback: string): string {
@@ -126,6 +139,7 @@ function TdsChallanTable({ challans }: { challans: ChallanRecord[] }) {
 }
 
 export function TdsPage() {
+  const { activeTab, selectTab, docType } = useWorkspaceTab(TAB_IDS, "overview");
   const [challanClientId, setChallanClientId] = useState("");
   const [challanYear, setChallanYear] = useState("");
 
@@ -147,9 +161,27 @@ export function TdsPage() {
     <div className="mx-auto w-full max-w-6xl space-y-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">TDS / TCS</h1>
-        <p className="text-sm text-muted-foreground">Deductor (TAN) workspace</p>
+        <p className="text-sm text-muted-foreground">
+          Deductor (TAN) workspace for saved challans, downloads and documents.
+        </p>
       </div>
 
+      <TaxWorkspaceTabs
+        tabs={TABS}
+        active={activeTab}
+        onChange={(id) => selectTab(id as TabId)}
+        ariaLabel="TDS sections"
+      />
+
+      {activeTab === "downloads" ? (
+        <DownloadsWorkspace
+          allowedDocTypes={TDS_DOC_TYPES}
+          presetDocType={docType}
+        />
+      ) : activeTab === "documents" ? (
+        <DocumentsWorkspace downloadsHref="/tds?tab=downloads" />
+      ) : (
+        <>
       <Alert>
         <AlertTitle>Creating new challans</AlertTitle>
         <AlertDescription>
@@ -273,6 +305,8 @@ export function TdsPage() {
           )}
         </CardContent>
       </Card>
+        </>
+      )}
     </div>
   );
 }

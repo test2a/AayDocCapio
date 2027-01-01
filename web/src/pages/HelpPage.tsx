@@ -28,7 +28,8 @@ const helpSections: HelpSection[] = [
     intro: "A short tour of the web interface and how it connects to the desktop app.",
     points: [
       "Sign in with the access token shown in the desktop app when token mode is on. Open mode does not ask for a token.",
-      "Use the side menu to move between Clients, Downloads, Documents, Income Tax, GST, TDS, Litigation & Drafting, Mail Docs, Activity Log and Help.",
+      "Use the side menu to move between Clients, Income Tax, GST, TDS, Litigation & Drafting, Mail Docs, Activity Log, Help and Settings.",
+      "Downloads and saved Documents live inside the Income Tax, GST and TDS workspaces as tabs.",
       "All data stays on this server. The web interface is a window into the same vault the desktop app uses.",
     ],
   },
@@ -46,8 +47,9 @@ const helpSections: HelpSection[] = [
   {
     id: "downloads",
     title: "Downloads",
-    intro: "Start download jobs for one or more clients and follow them while they run.",
+    intro: "Start download jobs inside the Income Tax, GST or TDS workspace and follow them while they run.",
     points: [
+      "Open Income Tax, GST or TDS and choose its Downloads tab. Each tab lists the document types for that tax type.",
       "Pick at least one client, one year and one document type, then press Start downloads.",
       "Only one download runs at a time. A new job waits in the queue and starts when the current job finishes.",
       "Open a recent job to see its client rows, progress and live log. A running job can be stopped from the same card.",
@@ -57,8 +59,9 @@ const helpSections: HelpSection[] = [
   {
     id: "documents",
     title: "Documents",
-    intro: "Browse and download files already saved on the server.",
+    intro: "Browse and download files already saved on the server from inside each tax workspace.",
     points: [
+      "Open Income Tax, GST or TDS and choose its Documents tab.",
       "Choose a client and then a folder to see the saved files for that year.",
       "Download saves a single file to this device. Download zip saves the whole folder as one archive.",
       "Convert changes a supported text file into its Excel and HTML copy.",
@@ -71,6 +74,7 @@ const helpSections: HelpSection[] = [
     points: [
       "Choose a year to see return filing status for saved clients.",
       "The challan list shows saved challan files for Income Tax payments.",
+      "Use the Downloads tab for Income Tax documents such as 26AS, AIS/TIS, filed returns and e-Proceedings, and the Documents tab to browse saved files.",
       "Return status and saved challan files are shown for the year you choose.",
       "Use Workspaces to open e-Proceedings or build a Computation of Income from saved documents.",
     ],
@@ -104,6 +108,7 @@ const helpSections: HelpSection[] = [
       "Open a return to preview its saved files or download them to this device.",
       "Preview full year combines the saved periods for one return type into a single preview.",
       "Saved reports can be downloaded from the same page.",
+      "Use the Downloads tab for GST documents and the Documents tab to browse saved files.",
     ],
   },
   {
@@ -125,6 +130,7 @@ const helpSections: HelpSection[] = [
       "The list shows the client, year, document type and file size.",
       "Use the download action on a row to save that file to this device.",
       "TDS challan generation remains in the desktop app.",
+      "Use the Downloads tab for TDS/TCS challans and the Documents tab to browse saved files.",
     ],
   },
   {
@@ -180,6 +186,7 @@ const helpSections: HelpSection[] = [
     intro: "Arrange the Dashboard to show the cards you use most.",
     points: [
       "Use Edit dashboard on the Dashboard page to show, hide, resize and reorder cards.",
+      "The KPI cards at the top of the Dashboard open the related workspace, such as Clients, Activity Log or Litigation filtered by open, due, overdue, matters or fees.",
       "Your layout is saved per profile on this server, so each profile keeps its own arrangement.",
       "A sample plugin is included. It is enabled under Settings > Web & plugins (or in the desktop app) and adds its own page and dashboard widget after the server restarts.",
     ],

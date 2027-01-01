@@ -483,6 +483,22 @@ describe("litigation workbench", () => {
     render(matter.element);
     expect(await screen.findByText("Add a matter")).toBeInTheDocument();
     expect(screen.getByLabelText(/^matter title$/i)).toBeInTheDocument();
+
+    cleanup();
+    const filtered = wrapWithProviders(
+      <LitigationPage />,
+      "/litigation?kpi=overdue",
+    );
+    render(filtered.element);
+    expect(await screen.findByText("Filtered: Overdue")).toBeInTheDocument();
+
+    cleanup();
+    const matters = wrapWithProviders(
+      <LitigationPage />,
+      "/litigation?kpi=matters",
+    );
+    render(matters.element);
+    expect((await screen.findAllByText("Sample Matter")).length).toBeGreaterThan(0);
   });
 
   it("lists tribunal cases and lets the user close one", async () => {

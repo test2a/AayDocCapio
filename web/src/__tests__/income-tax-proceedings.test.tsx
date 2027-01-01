@@ -411,7 +411,7 @@ describe("income tax e-Proceedings page", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: "Download e-Proceedings" }),
-    ).toHaveAttribute("href", "/downloads?docType=e_proceedings");
+    ).toHaveAttribute("href", "/income-tax?tab=downloads&docType=e_proceedings");
   });
 
   it("shows an error state with a Try again button that reloads", async () => {

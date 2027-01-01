@@ -22,18 +22,39 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError } from "@/lib/api";
 import { useClients, useIncomeTaxChallans, useReturnStatus } from "@/lib/hooks";
+import { DownloadsWorkspace } from "@/components/workspace/DownloadsWorkspace";
+import { DocumentsWorkspace } from "@/components/workspace/DocumentsWorkspace";
+import { TaxWorkspaceTabs } from "@/components/workspace/TaxWorkspaceTabs";
+import { useWorkspaceTab } from "@/lib/workspace-tabs";
 import type { ChallanRecord, ReturnStatusRow } from "@/types";
 
 const ALL = "__all__";
 
+type TabId = "overview" | "downloads" | "documents";
+const TAB_IDS: TabId[] = ["overview", "downloads", "documents"];
+const TABS: { id: TabId; label: string }[] = [
+  { id: "overview", label: "Overview" },
+  { id: "downloads", label: "Downloads" },
+  { id: "documents", label: "Documents" },
+];
+const INCOME_TAX_DOC_TYPES = [
+  "26as",
+  "request_ais",
+  "ais_tis",
+  "filed_returns",
+  "filed_forms",
+  "challans",
+  "e_proceedings",
+];
+
 const QUICK_ACTIONS = [
-  { to: "/downloads?docType=26as", label: "Download 26AS / Form 168" },
-  { to: "/downloads?docType=filed_returns", label: "Download Filed Returns" },
-  { to: "/downloads?docType=ais_tis", label: "Download AIS/TIS" },
-  { to: "/downloads?docType=e_proceedings", label: "Download e-Proceedings" },
-  { to: "/downloads?docType=challans", label: "Download Tax Challans" },
-  { to: "/downloads?docType=filed_forms", label: "Download Filed IT Forms" },
-  { to: "/documents", label: "Browse saved documents" },
+  { to: "/income-tax?tab=downloads&docType=26as", label: "Download 26AS / Form 168" },
+  { to: "/income-tax?tab=downloads&docType=filed_returns", label: "Download Filed Returns" },
+  { to: "/income-tax?tab=downloads&docType=ais_tis", label: "Download AIS/TIS" },
+  { to: "/income-tax?tab=downloads&docType=e_proceedings", label: "Download e-Proceedings" },
+  { to: "/income-tax?tab=downloads&docType=challans", label: "Download Tax Challans" },
+  { to: "/income-tax?tab=downloads&docType=filed_forms", label: "Download Filed IT Forms" },
+  { to: "/income-tax?tab=documents", label: "Browse saved documents" },
 ];
 
 function errorText(error: unknown, fallback: string): string {
@@ -200,6 +221,7 @@ function ChallanTable({ challans }: { challans: ChallanRecord[] }) {
 }
 
 export function IncomeTaxPage() {
+  const { activeTab, selectTab, docType } = useWorkspaceTab(TAB_IDS, "overview");
   const [statusYear, setStatusYear] = useState("");
   const [challanClientId, setChallanClientId] = useState("");
   const [challanYear, setChallanYear] = useState("");
@@ -231,16 +253,32 @@ export function IncomeTaxPage() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Income Tax</h1>
         <p className="text-sm text-muted-foreground">
-          Track saved return status and Income Tax challans, and start new
-          downloads.
+          Track saved return status and challans, download Income Tax documents
+          and browse saved files in one workspace.
         </p>
       </div>
 
+      <TaxWorkspaceTabs
+        tabs={TABS}
+        active={activeTab}
+        onChange={(id) => selectTab(id as TabId)}
+        ariaLabel="Income Tax sections"
+      />
+
+      {activeTab === "downloads" ? (
+        <DownloadsWorkspace
+          allowedDocTypes={INCOME_TAX_DOC_TYPES}
+          presetDocType={docType}
+        />
+      ) : activeTab === "documents" ? (
+        <DocumentsWorkspace downloadsHref="/income-tax?tab=downloads" />
+      ) : (
+        <>
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Quick actions</CardTitle>
           <CardDescription>
-            Open a download type on the Downloads page, or browse files already
+            Open a download type in the Downloads tab, or browse files already
             saved on this server.
           </CardDescription>
         </CardHeader>
@@ -442,6 +480,8 @@ export function IncomeTaxPage() {
           )}
         </CardContent>
       </Card>
+        </>
+      )}
     </div>
   );
 }

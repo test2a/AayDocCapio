@@ -68,7 +68,7 @@ describe("tds page", () => {
     expect(
       screen.getByRole("heading", { name: "TDS / TCS" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("Deductor (TAN) workspace")).toBeInTheDocument();
+    expect(screen.getByText(/Deductor \(TAN\) workspace/)).toBeInTheDocument();
     expect(
       screen.getByText(
         "Generating new TDS/TCS challans is still desktop-only for now; use the desktop app under TDS to create a new challan.",
@@ -77,10 +77,26 @@ describe("tds page", () => {
 
     expect(
       screen.getByRole("link", { name: "Download TDS/TCS Challans" }),
-    ).toHaveAttribute("href", "/downloads?docType=tds_challans");
+    ).toHaveAttribute("href", "/tds?tab=downloads&docType=tds_challans");
     expect(
       screen.getByRole("link", { name: "Browse saved documents" }),
-    ).toHaveAttribute("href", "/documents");
+    ).toHaveAttribute("href", "/tds?tab=documents");
+  });
+
+  it("embeds TDS downloads and documents tabs inside the workspace", async () => {
+    const user = userEvent.setup();
+    await renderTds();
+    await screen.findByText("26Q_2025-26.pdf");
+
+    await user.click(screen.getByRole("button", { name: "Downloads" }));
+    expect(await screen.findByText(/start a new download/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^tds\/tcs challans$/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/^26as\/form 168$/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^gst proceedings$/i)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Documents" }));
+    expect(await screen.findByText("26AS.txt")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /download 26as\.txt/i })).toBeInTheDocument();
   });
 
   it("renders saved TDS/TCS challans with download links", async () => {

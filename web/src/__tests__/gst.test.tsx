@@ -116,7 +116,7 @@ describe("gst page", () => {
       name: /download gst documents/i,
     });
     expect(gstDocs.getAttribute("href")).toBe(
-      "/downloads?docType=gst_proceedings",
+      "/gst?tab=downloads&docType=gst_proceedings",
     );
     const proceedings = screen.getByRole("link", {
       name: /open gst notices & orders/i,
@@ -125,7 +125,7 @@ describe("gst page", () => {
     const browse = screen.getByRole("link", {
       name: /browse saved documents/i,
     });
-    expect(browse.getAttribute("href")).toBe("/documents");
+    expect(browse.getAttribute("href")).toBe("/gst?tab=documents");
 
     const returnsTab = screen.getByRole("button", { name: "Returns" });
     const ledgersTab = screen.getByRole("button", { name: "Ledgers" });
@@ -135,6 +135,22 @@ describe("gst page", () => {
     expect(returnsTab).toHaveAttribute("aria-pressed", "true");
     expect(ledgersTab).toHaveAttribute("aria-pressed", "false");
     expect(reconciliationTab).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("embeds GST downloads with only GST document types and a documents tab", async () => {
+    const user = userEvent.setup();
+    await renderGst();
+    await screen.findByText("GSTR-1 - Outward supplies");
+
+    await user.click(screen.getByRole("button", { name: "Downloads" }));
+    expect(await screen.findByText(/start a new download/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^gst proceedings$/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/^26as\/form 168$/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^tds\/tcs challans$/i)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Documents" }));
+    expect(await screen.findByText("26AS.txt")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /download zip/i })).toBeInTheDocument();
   });
 
   it("shows return rows with file download links", async () => {

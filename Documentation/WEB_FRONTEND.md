@@ -14,7 +14,10 @@ the local plugin SDK with a sample plugin. The UX refresh adds the Income Tax
 e-Proceedings and Computation of Income pages, GST Notices & Orders, full-year
 GST preview, the cross-module litigation workbench (clickable KPIs, calendar,
 matters/fees, tribunals, ICS export) and the split-pane litigation drafting
-workspace. See the ADR for the decisions and
+workspace. Downloads and saved Documents now live as tabs inside the Income Tax,
+GST and TDS workspaces instead of separate sidebar pages, and the Dashboard has
+clickable KPI cards for clients, jobs, litigation cases, deadlines and fees.
+See the ADR for the decisions and
 [WEB_UX_RESEARCH.md](WEB_UX_RESEARCH.md) for the research behind the litigation
 and drafting layouts.
 
@@ -50,27 +53,30 @@ settings again (or reopen Settings) to refresh the address.
 ## What you can do in the browser
 
 After opening the address (and signing in with the access token when token mode
-is enabled), the left menu has, in order: Dashboard, Clients, Downloads,
-Documents, Income Tax, GST, TDS, Litigation, Mail Docs, Activity Log, Help,
-Settings. The sidebar groups these into Overview, Clients & files, Tax &
-compliance, Litigation and Workspace, and shows nested links for Income Tax
-(Return status, e-Proceedings, Computation), GST (Returns & ledgers, Notices &
-orders) and Litigation (Workbench, Drafting).
+is enabled), the left menu has, in order: Dashboard, Clients, Income Tax, GST,
+TDS, Litigation, Mail Docs, Activity Log, Help, Settings. The sidebar groups
+these into Overview, Clients & mail, Tax & compliance, Litigation and
+Workspace, and shows nested links for Income Tax (Return status, e-Proceedings,
+Computation), GST (Returns & ledgers, Notices & orders) and Litigation
+(Workbench, Drafting). Downloads and Documents are not separate sidebar items:
+each tax workspace has its own **Downloads** and **Documents** tabs.
 
 The header shows the current page and a **Search** button (or press Ctrl+K /
-Cmd+K) that opens a command palette. Search jumps to pages, opens the
-litigation calendar or drafting workspace, runs actions such as switching the
-theme, refreshing server data or signing out, and finds clients by name, PAN,
-email or group. Selecting a client opens Clients with the search already
-applied.
+Cmd+K) that opens a command palette. Search jumps to pages and tax downloads or
+documents, opens the litigation calendar or drafting workspace, runs actions
+such as switching the theme, refreshing server data or signing out, and finds
+clients by name, PAN, email or group. Selecting a client opens Clients with the
+search already applied.
 
-- **Dashboard** — a welcome header with quick actions, client/active/queued
-  counts, grouped workspace launcher, recent jobs with progress, the next 7
-  days of litigation deadlines, server addresses and widgets. **Edit dashboard**
-  lets you move cards (drag or Move up/down), resize them (width 1–3, height
-  1–4), remove them (hidden, not deleted, and addable again from "Add a
-  widget") and **Reset layout**. The layout is saved for the current browser
-  profile.
+- **Dashboard** - a welcome header with quick actions, clickable KPI cards
+  (clients, active and queued jobs, open cases, due in 7 days, overdue cases,
+  linked matters and fees outstanding), a grouped workspace launcher, recent
+  jobs with progress, the next 7 days of litigation deadlines, server addresses
+  and widgets. Each KPI card opens the matching workspace or filtered
+  Litigation view. **Edit dashboard** lets you move cards (drag or Move up/down),
+  resize them (width 1-3, height 1-4), remove them (hidden, not deleted, and
+  addable again from "Add a widget") and **Reset layout**. The layout is saved
+  for the current browser profile.
 - **Clients** — search, filter and sort clients; add, edit or delete a client.
   Passwords and dates of birth can be entered when adding or editing, but are
   never shown again by the browser API. **Import** accepts `.xlsx` or `.csv`
@@ -78,51 +84,56 @@ applied.
   blank `.xlsx`; **Export** downloads `AayDocCapio-clients.xlsx` containing the
   current clients, including passwords in plain text — handle that file like
   the desktop export.
-- **Downloads** — pick clients, years and document types, start a job and watch
-  each client/year row update live with the log pane. Jobs run one at a time in
-  order; extra jobs queue with their position shown. **Stop** cancels a queued
-  job immediately or asks a running job to stop. Recent jobs remain listed
-  after completion. Links from other workspaces open Downloads with the
-  matching document type already selected.
-- **Documents** — choose a client and one of that client's saved folders, then
-  browse the files with size and modified time. Download one file or the whole
-  folder as a zip. 26AS TXT files can be converted to Excel + HTML and AIS JSON
-  files to Excel, using the vault PAN/DOB on the server; the new files appear in
-  the same folder. Files stay in the configured server download folder;
-  downloading sends a copy to the browser device. Only configured client
-  folders are listed. Downloaded e-Proceedings files are browsed in Documents.
-- **Income Tax** — quick links start Downloads presets for 26AS/Form 168
-  (`26as`), filed returns (`filed_returns`), AIS/TIS (`ais_tis`),
-  e-Proceedings (`e_proceedings`), tax challans (`challans`) and filed IT forms
-  (`filed_forms`). The page shows saved return status for a selected year
-  (PAN, client, year, status, status/filing date, acknowledgment number,
-  section, revised section, refund status) and saves Income Tax challans found
-  on the server with a download link for each file. Return status comes from
-  earlier desktop return-status checks or downloads; the web page does not run
-  live return-status checks. **Workspaces** links to **e-Proceedings**
-  (`/income-tax/proceedings`) and **Computation of Income**
-  (`/income-tax/computation`). The e-Proceedings page has KPIs, case search and
-  filters, overview/documents/appeals/limitations tabs, safe document
+- **Tax Downloads tabs** - each of Income Tax, GST and TDS has a **Downloads**
+  tab. Pick clients, years and the document types for that tax type, start a
+  job and watch each client/year row update live with the log pane. Jobs run one
+  at a time in order; extra jobs queue with their position shown. **Stop**
+  cancels a queued job immediately or asks a running job to stop. Recent jobs
+  for that tax type remain listed after completion. Quick links open the
+  matching tax tab with the document type already selected. The older
+  `/downloads` route still works for old bookmarks and default-page settings.
+- **Tax Documents tabs** - each of Income Tax, GST and TDS has a **Documents**
+  tab. Choose a client and one of that client's saved folders, then browse the
+  files with size and modified time. Download one file or the whole folder as a
+  zip. 26AS TXT files can be converted to Excel + HTML and AIS JSON files to
+  Excel, using the vault PAN/DOB on the server; the new files appear in the
+  same folder. Files stay in the configured server download folder; downloading
+  sends a copy to the browser device. Only configured client folders are
+  listed. The older `/documents` route still works for old bookmarks.
+- **Income Tax** - tabs are **Overview**, **Downloads** and **Documents**.
+  Overview shows saved return status for a selected year (PAN, client, year,
+  status, status/filing date, acknowledgment number, section, revised section,
+  refund status) and saved Income Tax challans with a download link for each
+  file. Return status comes from earlier desktop return-status checks or
+  downloads; the web page does not run live return-status checks. Quick links
+  open the Downloads tab preset for 26AS/Form 168 (`26as`), filed returns
+  (`filed_returns`), AIS/TIS (`ais_tis`), e-Proceedings (`e_proceedings`), tax
+  challans (`challans`) and filed IT forms (`filed_forms`). **Workspaces** links
+  to **e-Proceedings** (`/income-tax/proceedings`) and **Computation of
+  Income** (`/income-tax/computation`). The e-Proceedings page has KPIs, case
+  search and filters, overview/documents/appeals/limitations tabs, safe document
   downloads and close/reopen; it accepts `?case=` preselection. Computation
   builds Parts A, B and C from saved ITR JSON, 26AS/Form 168 and AIS files,
   lists coverage gaps and downloads an Excel workbook.
-- **GST** — choose a client and financial year to see stored GST returns,
-  ledger windows, available reconciliation reports and GSTINs. **Returns** shows
-  each stored return with its files (download a copy through the server) and
-  **Preview** loads parsed tables for one return when preview data is
-  available, and **Preview full year** combines the saved periods for one
-  return type. **Ledgers** lists saved ledger windows and their files.
-  **Reconciliation** builds a report workbook from the stored returns and
+- **GST** - tabs are **Returns**, **Ledgers**, **Reconciliation**, **Downloads**
+  and **Documents**. Choose a client and financial year on the data tabs to see
+  stored GST returns, ledger windows, available reconciliation reports and
+  GSTINs. **Returns** shows each stored return with its files (download a copy
+  through the server), **Preview** loads parsed tables for one return when
+  preview data is available, and **Preview full year** combines the saved
+  periods for one return type. **Ledgers** lists saved ledger windows and their
+  files. **Reconciliation** builds a report workbook from the stored returns and
   downloads it as `GST-Reconciliation-{code}-{fy}.xlsx`. Reports require the
-  needed returns to be downloaded on the server first. Quick links open the
-  GST downloads preset (`gst_proceedings`) and Documents. **GST Notices &
-  Orders** (`/gst/proceedings`) lists saved notices and orders with KPIs,
-  notice-type/status/search filters, linked chains, documents, timeline,
-  limitations and mark replied / close / reopen actions; it accepts `?case=`
-  preselection.
-- **TDS** — review saved TDS/TCS challans found on the server, filtered by year
-  or client, and download a copy of each file. Quick links open the TDS
-  challans Downloads preset (`tds_challans`) and Documents. Generating new
+  needed returns to be downloaded on the server first. The Downloads tab lists
+  GST document types (`gst_proceedings`) and the Documents tab browses saved
+  files. **GST Notices & Orders** (`/gst/proceedings`) lists saved notices and
+  orders with KPIs, notice-type/status/search filters, linked chains, documents,
+  timeline, limitations and mark replied / close / reopen actions; it accepts
+  `?case=` preselection.
+- **TDS** - tabs are **Overview**, **Downloads** and **Documents**. Overview
+  shows saved TDS/TCS challans found on the server, filtered by year or client,
+  with a download link for each file. The Downloads tab lists TDS/TCS challans
+  (`tds_challans`) and the Documents tab browses saved files. Generating new
   TDS/TCS challans remains a desktop-only action.
 - **Litigation** — a cross-module workbench for income tax, GST, TDS and
   tribunal cases. Eight clickable summary cards (total, open, overdue, due in 7
@@ -711,10 +722,11 @@ hide, re-add and reset cards in edit mode.
 ### Registry and plugin SDK
 
 `server/registry.py` builds the navigation and widget registry at server
-startup. Built-in nav items are Dashboard, Clients, Downloads, Documents,
-Income Tax, GST, TDS, Litigation, Mail Docs, Activity Log, Help and Settings;
-built-in widgets cover client count, queue status, recent jobs, server status
-and a welcome note.
+startup. Built-in nav items are Dashboard, Clients, Income Tax, GST, TDS,
+Litigation, Mail Docs, Activity Log, Help and Settings; Downloads and
+Documents are tabs inside the Income Tax, GST and TDS workspaces. Built-in
+widgets cover client count, queue status, recent jobs, server status and a
+welcome note.
 
 Local plugins are discovered under `plugins/` (a folder whose name does not
 start with `_` or `.` and that contains `__init__.py` or `plugin.py`). Enabled
@@ -888,15 +900,18 @@ npm run typecheck && npm run test && npm run build
 
 Desktop smoke check: start `.venv\Scripts\python app.py`, confirm the desktop
 app opens normally and the log shows the web interface state. With the web
-interface enabled, open the browser UI and confirm Clients and Downloads load;
-start a short web job with a safe/synthetic client and confirm a desktop batch
-start is refused until it finishes. Open Documents for a synthetic client with
-saved files and confirm folders list, single download, zip download and
-conversion work; check traversal paths are refused. Check the workspace menu
-entries: Income Tax quick links pre-select the matching Downloads document
-type and saved return status/challans load; TDS shows saved challans and
-downloads a copy; GST overview/preview/reconciliation work for a synthetic
-client with stored returns and traversal paths are refused; Litigation adds a
+interface enabled, open the browser UI and confirm Clients loads and the
+sidebar has no Downloads or Documents item; open the tax Downloads and
+Documents tabs inside Income Tax/GST/TDS instead. Start a short web job with a
+safe/synthetic client and confirm a desktop batch start is refused until it
+finishes. In a tax Documents tab choose a synthetic client with saved files and
+confirm folders list, single download, zip download and conversion work; check
+traversal paths are refused. Check the workspace tabs: Income Tax quick links
+open the Downloads tab with the matching document type selected and saved
+return status/challans load; TDS shows saved challans and downloads a copy; GST
+overview/preview/reconciliation work for a synthetic client with stored returns
+and traversal paths are refused; the Dashboard KPI cards open Clients, Activity
+Log and filtered Litigation views; Litigation adds a
 matter, hearing and note; Mail Docs warns when SMTP is not configured, scans
 clients, and sends a test email only when SMTP is configured; Activity Log
 shows jobs and masked email log lines; Help shows version and sign-in mode.
@@ -934,20 +949,20 @@ or a Python environment.
 | Login says "Incorrect access token" | Copy the current token from desktop Settings; regenerate it if it was replaced. |
 | "Too many tries" | Wait for the lockout to finish (it grows after repeated failures), then try again. |
 | A web job waits before starting | A desktop or web download already holds the shared automation gate; wait for it to finish. |
-| Desktop says a download is already running | A web job is running; wait for it to finish or stop it from Downloads in the browser. |
+| Desktop says a download is already running | A web job is running; wait for it to finish or stop it from the Downloads tab inside the matching tax workspace in the browser. |
 | "Could not import that file" | Use `.xlsx` or `.csv` with the template columns and check the returned `errors` list. |
-| Documents shows "No downloaded files were found" | Check the download folder is set to the same folder where downloads were saved and that the client's PAN/GST/TDS username matches the folder name. |
-| A file or folder is refused in Documents | Paths outside the client's own folders, and symlinks or Windows junctions/reparse points, are rejected on purpose. |
+| A Documents tab shows "No downloaded files were found" | Check the download folder is set to the same folder where downloads were saved and that the client's PAN/GST/TDS username matches the folder name. |
+| A file or folder is refused in a Documents tab | Paths outside the client's own folders, and symlinks or Windows junctions/reparse points, are rejected on purpose. |
 | A plugin menu item or widget does not appear | Check the folder is under `plugins/`, the plugin id is in the `web_plugins` setting (Settings → Web & plugins or desktop Settings), and apply/restart the web server. Check the Activity Log for `[Web] Plugin ...` messages. |
 | AIS JSON conversion says PAN and date of birth are needed | Save the client's PAN and date of birth in Clients first; conversion uses the vault values on the server. |
 | Dashboard changes did not save | Set a profile display name first; layouts are saved per profile in `web_preferences.json`. |
 | Mail Docs says email is not set up yet | Configure SMTP under Settings → Email (or in the desktop app); the web page can still scan clients without SMTP. |
 | Mail Docs send fails for a client | Check the client has an email address and saved documents for the selected year, then scan again; per-client results show the failure reason. |
 | Income Tax return status is empty | Return status is populated by earlier desktop return-status checks or downloads; the web page only reads saved status. |
-| TDS page cannot generate a new challan | Generating TDS/TCS challans remains a desktop action; the web page lists and downloads saved challans, and its Downloads link starts the TDS challan download preset. |
+| TDS page cannot generate a new challan | Generating TDS/TCS challans remains a desktop action; the web page lists and downloads saved challans, and its Downloads tab starts the TDS challan download preset. |
 | GST reconciliation cannot be generated | Download the required GST returns for that client, year and GSTIN first; the workbook is built from stored returns only. |
 | GST or challan file download is refused | Paths with `..`, absolute/drive parts, links/junctions or files outside the client's own folder (or not in the challan index) are rejected on purpose. |
-| e-Proceedings files cannot be found in Income Tax | Download e-Proceedings using the Income Tax quick link, then browse the saved files in Documents. |
+| e-Proceedings files cannot be found in Income Tax | Download e-Proceedings using the Income Tax quick link, then browse the saved files in the Income Tax Documents tab. |
 | Activity Log shows no email lines | No emails have been logged yet, or the email log file does not exist; send a test mail or check desktop email activity. |
 | LAN URL missing or wrong after switching networks | Reopen desktop Settings and click Apply & Restart (web Settings → Web & plugins saves the choice and needs a restart to apply); if no LAN address exists the app falls back to 127.0.0.1. |
 | Want no network listener at all | Turn off Enable web interface or choose This device only. |

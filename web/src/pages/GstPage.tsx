@@ -33,14 +33,35 @@ import {
   useGstPreviewYear,
 } from "@/lib/hooks";
 import type { GstFile, GstPreviewTable, GstReturnRecord } from "@/types";
+import { DownloadsWorkspace } from "@/components/workspace/DownloadsWorkspace";
+import { DocumentsWorkspace } from "@/components/workspace/DocumentsWorkspace";
+import { TaxWorkspaceTabs } from "@/components/workspace/TaxWorkspaceTabs";
+import { useWorkspaceTab } from "@/lib/workspace-tabs";
 
-type TabId = "returns" | "ledgers" | "reconciliation";
+type TabId =
+  | "returns"
+  | "ledgers"
+  | "reconciliation"
+  | "downloads"
+  | "documents";
+
+const TAB_IDS: TabId[] = [
+  "returns",
+  "ledgers",
+  "reconciliation",
+  "downloads",
+  "documents",
+];
 
 const TABS: { id: TabId; label: string }[] = [
   { id: "returns", label: "Returns" },
   { id: "ledgers", label: "Ledgers" },
   { id: "reconciliation", label: "Reconciliation" },
+  { id: "downloads", label: "Downloads" },
+  { id: "documents", label: "Documents" },
 ];
+
+const GST_DOC_TYPES = ["gst_proceedings"];
 
 function errorText(error: unknown, fallback: string): string {
   if (error instanceof ApiError) return error.message;
@@ -184,7 +205,7 @@ export function GstPage() {
 
   const [clientId, setClientId] = useState("");
   const [fy, setFy] = useState("");
-  const [activeTab, setActiveTab] = useState<TabId>("returns");
+  const { activeTab, selectTab, docType } = useWorkspaceTab(TAB_IDS, "returns");
   const [previewTarget, setPreviewTarget] = useState<GstReturnRecord | null>(null);
   const [yearReportCode, setYearReportCode] = useState("");
   const [yearPreviewTarget, setYearPreviewTarget] = useState<{
@@ -269,8 +290,8 @@ export function GstPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">GST</h1>
           <p className="text-sm text-muted-foreground">
-            Review downloaded GST returns and ledgers, preview return files and
-            download reconciliation reports for a client.
+            Review GST returns and ledgers, preview return files, download GST
+            documents and browse saved files for a client.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -278,18 +299,32 @@ export function GstPage() {
             <Link to="/gst/proceedings">Open GST Notices &amp; Orders</Link>
           </Button>
           <Button asChild variant="outline">
-            <Link to="/downloads?docType=gst_proceedings">
+            <Link to="/gst?tab=downloads&docType=gst_proceedings">
               <Download aria-hidden="true" />
               Download GST documents
             </Link>
           </Button>
           <Button asChild variant="outline">
-            <Link to="/documents">Browse saved documents</Link>
+            <Link to="/gst?tab=documents">Browse saved documents</Link>
           </Button>
         </div>
       </div>
 
-      {clientsQuery.isPending ? (
+      <TaxWorkspaceTabs
+        tabs={TABS}
+        active={activeTab}
+        onChange={(id) => selectTab(id as TabId)}
+        ariaLabel="GST sections"
+      />
+
+      {activeTab === "downloads" ? (
+        <DownloadsWorkspace
+          allowedDocTypes={GST_DOC_TYPES}
+          presetDocType={docType}
+        />
+      ) : activeTab === "documents" ? (
+        <DocumentsWorkspace downloadsHref="/gst?tab=downloads" />
+      ) : clientsQuery.isPending ? (
         <div className="space-y-3" aria-label="Loading clients">
           <p className="text-sm text-muted-foreground">Loading clients...</p>
           <Skeleton className="h-10 w-full" />
@@ -430,25 +465,7 @@ export function GstPage() {
             </Alert>
           ) : (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div
-                  role="group"
-                  aria-label="GST sections"
-                  className="flex flex-wrap gap-2"
-                >
-                  {TABS.map((tab) => (
-                    <Button
-                      key={tab.id}
-                      type="button"
-                      size="sm"
-                      variant={activeTab === tab.id ? "default" : "outline"}
-                      aria-pressed={activeTab === tab.id}
-                      onClick={() => setActiveTab(tab.id)}
-                    >
-                      {tab.label}
-                    </Button>
-                  ))}
-                </div>
+              <div className="flex flex-wrap items-center justify-end gap-3">
                 <Button
                   type="button"
                   variant="outline"

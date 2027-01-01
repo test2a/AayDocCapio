@@ -9,7 +9,6 @@ import {
   Clock3,
   Copy,
   FilePenLine,
-  FolderOpen,
   HelpCircle,
   Landmark,
   Link2,
@@ -89,7 +88,7 @@ function KpiCard({
   to,
 }: {
   title: string;
-  value?: number;
+  value?: number | string;
   icon: ReactNode;
   isLoading: boolean;
   hint: string;
@@ -161,7 +160,7 @@ function UrlRow({ url }: { url: string }) {
 }
 
 const QUICK_ACTIONS = [
-  { to: "/downloads", label: "Start a download", icon: ListChecks },
+  { to: "/income-tax?tab=downloads", label: "Start a download", icon: ListChecks },
   { to: "/litigation?tab=calendar", label: "Deadline calendar", icon: CalendarDays },
   { to: "/litigation/drafting", label: "Drafting workspace", icon: FilePenLine },
   { to: "/clients", label: "Manage clients", icon: Users },
@@ -169,22 +168,20 @@ const QUICK_ACTIONS = [
 
 const WORKSPACE_GROUPS = [
   {
-    title: "Clients & files",
-    description: "Keep the vault and saved documents in order.",
+    title: "Clients & mail",
+    description: "Keep the client vault and outgoing mail in order.",
     items: [
       { to: "/clients", label: "Clients", description: "Manage the client vault", icon: Users },
-      { to: "/downloads", label: "Downloads", description: "Run document download jobs", icon: ListChecks },
-      { to: "/documents", label: "Documents", description: "Browse and download saved files", icon: FolderOpen },
       { to: "/mail", label: "Mail Docs", description: "Email documents to clients", icon: Mail },
     ],
   },
   {
     title: "Tax & compliance",
-    description: "Returns, notices and computations across tax portals.",
+    description: "Returns, downloads, documents and notices across tax portals.",
     items: [
-      { to: "/income-tax", label: "Income Tax", description: "Return status and challans", icon: Landmark },
-      { to: "/gst", label: "GST", description: "Returns, ledgers and reconciliation", icon: Receipt },
-      { to: "/tds", label: "TDS", description: "Saved TDS/TCS challans", icon: Percent },
+      { to: "/income-tax", label: "Income Tax", description: "Return status, challans, downloads and documents", icon: Landmark },
+      { to: "/gst", label: "GST", description: "Returns, ledgers, downloads and documents", icon: Receipt },
+      { to: "/tds", label: "TDS", description: "Challans, downloads and documents", icon: Percent },
     ],
   },
   {
@@ -212,6 +209,7 @@ export function DashboardPage({ profileName }: DashboardPageProps) {
   const healthQuery = useHealth();
   const litigationQuery = useLitigation();
   const overview = overviewQuery.data;
+  const kpis = litigationQuery.data?.kpis;
   const widgets = useMemo(
     () => registryQuery.data?.widgets ?? [],
     [registryQuery.data],
@@ -305,7 +303,7 @@ export function DashboardPage({ profileName }: DashboardPageProps) {
         </Alert>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
           title="Clients"
           value={overview?.client_count}
@@ -319,8 +317,8 @@ export function DashboardPage({ profileName }: DashboardPageProps) {
           value={overview?.active_jobs}
           isLoading={overviewQuery.isPending}
           icon={<ListChecks className="size-5" aria-hidden="true" />}
-          hint="Download jobs running now"
-          to="/downloads"
+          hint="Open Activity Log for all jobs"
+          to="/activity"
         />
         <KpiCard
           title="Queued jobs"
@@ -328,7 +326,51 @@ export function DashboardPage({ profileName }: DashboardPageProps) {
           isLoading={overviewQuery.isPending}
           icon={<Clock3 className="size-5" aria-hidden="true" />}
           hint="Waiting for their turn"
-          to="/downloads"
+          to="/activity"
+        />
+        <KpiCard
+          title="Open cases"
+          value={kpis?.open}
+          isLoading={litigationQuery.isPending}
+          icon={<Scale className="size-5" aria-hidden="true" />}
+          hint="Litigation cases not closed"
+          to="/litigation?kpi=open"
+        />
+        <KpiCard
+          title="Due in 7 days"
+          value={kpis?.due7}
+          isLoading={litigationQuery.isPending}
+          icon={<CalendarDays className="size-5" aria-hidden="true" />}
+          hint="Reply and limitation dates"
+          to="/litigation?kpi=due7"
+        />
+        <KpiCard
+          title="Overdue cases"
+          value={kpis?.overdue}
+          isLoading={litigationQuery.isPending}
+          icon={<AlertTriangle className="size-5" aria-hidden="true" />}
+          hint="Missed milestones"
+          to="/litigation?kpi=overdue"
+        />
+        <KpiCard
+          title="Linked matters"
+          value={kpis?.matters}
+          isLoading={litigationQuery.isPending}
+          icon={<Receipt className="size-5" aria-hidden="true" />}
+          hint="Matters linked to cases and fees"
+          to="/litigation?kpi=matters"
+        />
+        <KpiCard
+          title="Fee outstanding"
+          value={
+            kpis
+              ? `INR ${Math.round(kpis.fee_outstanding).toLocaleString("en-IN")}`
+              : undefined
+          }
+          isLoading={litigationQuery.isPending}
+          icon={<Landmark className="size-5" aria-hidden="true" />}
+          hint="Billed fees still due"
+          to="/litigation?kpi=fee_outstanding"
         />
       </div>
 
@@ -395,8 +437,8 @@ export function DashboardPage({ profileName }: DashboardPageProps) {
                 </CardDescription>
               </div>
               <Button asChild variant="outline" size="sm">
-                <Link to="/downloads">
-                  Open Downloads
+                <Link to="/activity">
+                  Open Activity Log
                   <ArrowUpRight aria-hidden="true" />
                 </Link>
               </Button>
@@ -462,7 +504,7 @@ export function DashboardPage({ profileName }: DashboardPageProps) {
                   No recent jobs yet. Start a download and it will appear here.
                 </p>
                 <Button asChild variant="outline" size="sm" className="mt-3">
-                  <Link to="/downloads">Start a download</Link>
+                  <Link to="/income-tax?tab=downloads">Start a download</Link>
                 </Button>
               </div>
             )}

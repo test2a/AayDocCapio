@@ -145,7 +145,8 @@ fetches copies.
 ### D7 — Phase 4: plugin registry and per-profile dashboard layout
 
 - `server/registry.py` registers built-in navigation (Dashboard, Clients,
-  Downloads, Documents, Settings) and widgets, then discovers local plugin
+  Income Tax, GST, TDS, Litigation, Mail Docs, Activity Log, Help, Settings)
+  and widgets, then discovers local plugin
   folders under `plugins/` (`__init__.py` or `plugin.py`, names not starting
   with `_` or `.`). Enabled plugins come from the vault setting `web_plugins`
   (list or comma-separated ids, default empty/off). Each plugin exposes
@@ -181,8 +182,8 @@ Phase 3 exposes the remaining workspaces through dedicated routers under
 `activity.py`, shared helpers in `_deps.py`). The UX refresh adds
 `proceedings.py`, `computation.py` and `drafting.py`. All endpoints require a session
 and mutating calls require the CSRF header. The web workspaces show saved or
-vault data and start new downloads through the existing Downloads presets; they
-do not duplicate desktop-only portal actions.
+vault data and start new downloads through the Downloads tab inside each tax
+workspace; they do not duplicate desktop-only portal actions.
 
 - **Income Tax (`tax.py`)** — `GET /api/income-tax/return-status?year=` reads
   saved return status rows from the vault (`years`, `rows` with PAN, client id,
@@ -192,8 +193,8 @@ do not duplicate desktop-only portal actions.
   accept only a validated relative path under the download root and a file that
   is currently in the challan index for the matching type (traversal, absolute/
   drive paths, NUL bytes and link-like components are rejected). The page links
-  to Downloads presets (`26as`, `filed_returns`, `ais_tis`, `e_proceedings`,
-  `challans`, `filed_forms` for Income Tax; `tds_challans` for TDS). The
+  to the Income Tax Downloads tab presets (`26as`, `filed_returns`, `ais_tis`,
+  `e_proceedings`, `challans`, `filed_forms`; `tds_challans` for TDS). The
   e-Proceedings workspace (`proceedings.py`, `/api/income-tax/proceedings`) and
   Computation of Income (`computation.py`, `/api/income-tax/computation`) show
   saved cases and build Part A/B/C computations with Excel download. Downloaded
@@ -210,8 +211,8 @@ do not duplicate desktop-only portal actions.
   `core.gst_reports.workbook.save_report_workbook` writes under a client
   directory, the web route saves into a temporary folder and removes it with a
   background cleanup task after the response. Reports need the required
-  returns downloaded first. The page links to the `gst_proceedings` Downloads
-  preset and Documents. `GET /api/gst/returns/preview-year` combines saved
+  returns downloaded first. The page links to the GST Downloads tab preset
+  (`gst_proceedings`) and the GST Documents tab. `GET /api/gst/returns/preview-year` combines saved
   periods for a full-year preview, and `proceedings.py` exposes
   `/api/gst/proceedings` with whitelisted document downloads and
   close/reopen/replied actions.
@@ -311,6 +312,35 @@ through a session-gated `/api/settings` router (`server/routers/settings.py`):
   folder chooser dialog, Google OAuth browser flow and backup restore wizard
   remain desktop UI; the corresponding values are editable on the web where
   practical (the output folder accepts a server-local absolute path).
+
+### D11 - Tax workspace tabs for downloads and documents, clickable dashboard KPIs
+
+Downloads and Documents are no longer top-level sidebar destinations. The
+sidebar now lists Dashboard, Clients, Income Tax, GST, TDS, Litigation, Mail
+Docs, Activity Log, Help and Settings, with the Clients group renamed Clients &
+mail. Each tax workspace owns its relevant document workflow:
+
+- **Income Tax** has Overview, Downloads and Documents tabs. Its Downloads tab
+  lists `26as`, `request_ais`, `ais_tis`, `filed_returns`, `filed_forms`,
+  `challans` and `e_proceedings`; recent jobs are filtered to those document
+  types. Quick links use `/income-tax?tab=downloads&docType=...` and
+  `/income-tax?tab=documents`.
+- **GST** has Returns, Ledgers, Reconciliation, Downloads and Documents tabs.
+  Its Downloads tab lists `gst_proceedings`; quick links use `/gst?tab=downloads`
+  and `/gst?tab=documents`.
+- **TDS** has Overview, Downloads and Documents tabs. Its Downloads tab lists
+  `tds_challans`; quick links use `/tds?tab=downloads` and
+  `/tds?tab=documents`.
+
+The reusable `DownloadsWorkspace` and `DocumentsWorkspace` components keep the
+existing APIs and safety checks. `useWorkspaceTab` stores the active tab in
+`?tab=` and clears one-off `docType` presets when the user switches tabs. The
+old `/downloads` and `/documents` routes remain for bookmarks and saved default
+pages, but are not shown in navigation; `/api/nav` no longer returns those
+items. Dashboard KPI cards are links: Clients to `/clients`, Active/Queued jobs
+to `/activity`, and Open cases, Due in 7 days, Overdue cases, Linked matters and
+Fee outstanding to `/litigation?kpi=...`; Litigation reads `?kpi=` to apply the
+same filter or open the Matters tab.
 
 ### Backend and runtime model
 

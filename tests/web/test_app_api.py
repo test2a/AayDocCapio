@@ -1,4 +1,4 @@
-﻿# Copyright (C) 2026 Deepak Bholusaria
+# Copyright (C) 2026 Deepak Bholusaria
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Tests for the Phase 0 web API, auth gate and static serving (F-74)."""
 
@@ -216,14 +216,16 @@ def test_registry_and_nav(build_client):
     nav = client.get("/api/nav").json()["items"]
     ids = [item["id"] for item in nav]
     assert ids == [
-        "dashboard", "clients", "downloads", "documents", "income-tax",
-        "gst", "tds", "litigation", "mail", "activity", "help", "settings",
+        "dashboard", "clients", "income-tax", "gst", "tds", "litigation",
+        "mail", "activity", "help", "settings",
     ]
     assert all(item["available"] for item in nav)
     assert [item["path"] for item in nav] == [
-        "/", "/clients", "/downloads", "/documents", "/income-tax", "/gst",
-        "/tds", "/litigation", "/mail", "/activity", "/help", "/settings",
+        "/", "/clients", "/income-tax", "/gst", "/tds", "/litigation",
+        "/mail", "/activity", "/help", "/settings",
     ]
+    assert "downloads" not in ids
+    assert "documents" not in ids
     registry = client.get("/api/registry").json()
     assert registry["version"] == 1
     widget_ids = [widget["id"] for widget in registry["widgets"]]
