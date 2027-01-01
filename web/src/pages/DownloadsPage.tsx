@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Download, RefreshCw, Square } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -66,6 +66,9 @@ function toggleValue(list: string[], value: string): string[] {
 
 export function DownloadsPage() {
   const queryClient = useQueryClient();
+  const [searchParams] = useSearchParams();
+  const presetDocType = searchParams.get("docType") ?? "";
+  const presetAppliedRef = useRef(false);
   const optionsQuery = useJobsOptions();
   const clientsQuery = useClients();
   const jobsQuery = useJobs();
@@ -79,6 +82,15 @@ export function DownloadsPage() {
   const options = optionsQuery.data;
   const clients = clientsQuery.data?.clients ?? [];
   const jobs = jobsQuery.data?.jobs ?? [];
+
+  // Quick links from workspace pages preselect a document type once.
+  useEffect(() => {
+    if (presetAppliedRef.current || !options) return;
+    if (presetDocType && options.doc_types.some((doc) => doc.id === presetDocType)) {
+      setSelectedDocTypes([presetDocType]);
+    }
+    presetAppliedRef.current = true;
+  }, [options, presetDocType]);
 
   // Auto-select the newest queued/running job when the list first loads.
   useEffect(() => {

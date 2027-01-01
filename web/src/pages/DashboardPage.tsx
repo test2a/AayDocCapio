@@ -1,13 +1,21 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
+  Activity,
   AlertTriangle,
   Check,
   Clock3,
   Copy,
+  FolderOpen,
+  HelpCircle,
+  Landmark,
   Link2,
   ListChecks,
+  Mail,
   MonitorSmartphone,
+  Percent,
+  Receipt,
+  Scale,
   Server,
   Users,
 } from "lucide-react";
@@ -108,6 +116,19 @@ function UrlRow({ url }: { url: string }) {
   );
 }
 
+const WORKSPACES = [
+  { to: "/clients", label: "Clients", description: "Manage the client vault", icon: Users },
+  { to: "/downloads", label: "Downloads", description: "Run document download jobs", icon: ListChecks },
+  { to: "/documents", label: "Documents", description: "Browse and download saved files", icon: FolderOpen },
+  { to: "/income-tax", label: "Income Tax", description: "Return status and challans", icon: Landmark },
+  { to: "/gst", label: "GST", description: "Returns, ledgers and reconciliation", icon: Receipt },
+  { to: "/tds", label: "TDS", description: "Saved TDS/TCS challans", icon: Percent },
+  { to: "/litigation", label: "Litigation", description: "Matters, hearings and notes", icon: Scale },
+  { to: "/mail", label: "Mail Docs", description: "Email documents to clients", icon: Mail },
+  { to: "/activity", label: "Activity Log", description: "Recent jobs and email log", icon: Activity },
+  { to: "/help", label: "Help", description: "Guides and security notes", icon: HelpCircle },
+];
+
 export function DashboardPage({ profileName }: DashboardPageProps) {
   const overviewQuery = useOverview();
   const registryQuery = useRegistry();
@@ -135,6 +156,34 @@ export function DashboardPage({ profileName }: DashboardPageProps) {
             move around.
           </CardDescription>
         </CardHeader>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Workspaces</CardTitle>
+          <CardDescription>
+            Jump straight to a workspace, like the hubs in the desktop app.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {WORKSPACES.map(({ to, label, description, icon: Icon }) => (
+              <Link
+                key={to}
+                to={to}
+                className="flex items-start gap-3 rounded-md border bg-background p-3 transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-accent text-accent-foreground">
+                  <Icon className="size-5" aria-hidden="true" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium">{label}</span>
+                  <span className="block text-xs text-muted-foreground">{description}</span>
+                </span>
+              </Link>
+            ))}
+          </div>
+        </CardContent>
       </Card>
 
       {overviewQuery.isError ? (

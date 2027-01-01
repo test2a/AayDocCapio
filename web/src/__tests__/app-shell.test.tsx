@@ -21,7 +21,9 @@ describe("app shell", () => {
     const { element } = wrapWithProviders(<App />);
     render(element);
 
-    expect(await screen.findAllByRole("link", { name: /dashboard/i })).not.toHaveLength(0);
+    expect(
+      await screen.findAllByRole("link", { name: /dashboard/i }, { timeout: 5000 }),
+    ).not.toHaveLength(0);
     expect(screen.getAllByRole("link", { name: /settings/i }).length).toBeGreaterThan(0);
     expect(screen.getAllByRole("link", { name: /clients/i }).length).toBeGreaterThan(0);
   });

@@ -24,24 +24,51 @@ import { api } from "@/lib/api";
 import { cn, initials } from "@/lib/utils";
 import { useUiStore } from "@/store/ui-store";
 import type { NavItem, Profile } from "@/types";
+import { ActivityLogPage } from "@/pages/ActivityLogPage";
 import { ClientsPage } from "@/pages/ClientsPage";
 import { DashboardPage } from "@/pages/DashboardPage";
 import { DocumentsPage } from "@/pages/DocumentsPage";
 import { DownloadsPage } from "@/pages/DownloadsPage";
+import { GstPage } from "@/pages/GstPage";
+import { HelpPage } from "@/pages/HelpPage";
+import { IncomeTaxPage } from "@/pages/IncomeTaxPage";
+import { LitigationPage } from "@/pages/LitigationPage";
+import { MailDocsPage } from "@/pages/MailDocsPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
 import { PlaceholderPage } from "@/pages/PlaceholderPage";
 import { PluginPage } from "@/pages/PluginPage";
 import { SettingsPage } from "@/pages/SettingsPage";
+import { TdsPage } from "@/pages/TdsPage";
 
 const FALLBACK_NAV: NavItem[] = [
   { id: "dashboard", label: "Dashboard", path: "/", icon: "layout-dashboard", available: true },
   { id: "clients", label: "Clients", path: "/clients", icon: "users", available: true },
   { id: "downloads", label: "Downloads", path: "/downloads", icon: "download", available: true },
   { id: "documents", label: "Documents", path: "/documents", icon: "files", available: true },
+  { id: "income-tax", label: "Income Tax", path: "/income-tax", icon: "landmark", available: true },
+  { id: "gst", label: "GST", path: "/gst", icon: "receipt", available: true },
+  { id: "tds", label: "TDS", path: "/tds", icon: "percent", available: true },
+  { id: "litigation", label: "Litigation", path: "/litigation", icon: "scale", available: true },
+  { id: "mail", label: "Mail Docs", path: "/mail", icon: "mail", available: true },
+  { id: "activity", label: "Activity Log", path: "/activity", icon: "activity", available: true },
+  { id: "help", label: "Help", path: "/help", icon: "help", available: true },
   { id: "settings", label: "Settings", path: "/settings", icon: "settings", available: true },
 ];
 
-const KNOWN_PATHS = new Set(["/", "/settings", "/clients", "/downloads", "/documents"]);
+const KNOWN_PATHS = new Set([
+  "/",
+  "/settings",
+  "/clients",
+  "/downloads",
+  "/documents",
+  "/income-tax",
+  "/gst",
+  "/tds",
+  "/litigation",
+  "/mail",
+  "/activity",
+  "/help",
+]);
 
 interface AppShellProps {
   profile: Profile;
@@ -266,6 +293,13 @@ export function AppShell({ profile, authMode, isTokenMode }: AppShellProps) {
             <Route path="/clients" element={<ClientsPage />} />
             <Route path="/downloads" element={<DownloadsPage />} />
             <Route path="/documents" element={<DocumentsPage />} />
+            <Route path="/income-tax" element={<IncomeTaxPage />} />
+            <Route path="/gst" element={<GstPage />} />
+            <Route path="/tds" element={<TdsPage />} />
+            <Route path="/litigation" element={<LitigationPage />} />
+            <Route path="/mail" element={<MailDocsPage />} />
+            <Route path="/activity" element={<ActivityLogPage />} />
+            <Route path="/help" element={<HelpPage />} />
             <Route
               path="/settings"
               element={<SettingsPage profile={profile} authMode={authMode} />}

@@ -18,6 +18,18 @@ export const queryKeys = {
   fileFolders: (clientId: string) => ["file-folders", clientId] as const,
   files: (clientId: string, folder: string) =>
     ["files", clientId, folder] as const,
+  returnStatus: (year: string) => ["return-status", year] as const,
+  incomeTaxChallans: (clientId: string, year: string) =>
+    ["income-tax-challans", clientId, year] as const,
+  tdsChallans: (clientId: string, year: string) =>
+    ["tds-challans", clientId, year] as const,
+  gstOverview: (clientId: string, fy: string) =>
+    ["gst-overview", clientId, fy] as const,
+  gstPreview: (clientId: string, reportCode: string, period: string, gstin: string, fy: string) =>
+    ["gst-preview", clientId, reportCode, period, gstin, fy] as const,
+  litigation: ["litigation"] as const,
+  mailOptions: ["mail-options"] as const,
+  activity: (limit: number) => ["activity", limit] as const,
 };
 
 export function useHealth() {
@@ -153,6 +165,95 @@ export function useFiles(
     queryKey: queryKeys.files(clientId ?? "", folder ?? ""),
     queryFn: () => api.listFiles(clientId as string, folder as string),
     enabled: Boolean(clientId) && Boolean(folder) && enabled,
+    retry: false,
+  });
+}
+
+export function useReturnStatus(year = "") {
+  return useQuery({
+    queryKey: queryKeys.returnStatus(year || "all"),
+    queryFn: () => api.getReturnStatus(year || undefined),
+    retry: false,
+  });
+}
+
+export function useIncomeTaxChallans(clientId = "", year = "") {
+  return useQuery({
+    queryKey: queryKeys.incomeTaxChallans(clientId, year),
+    queryFn: () =>
+      api.getIncomeTaxChallans({
+        clientId: clientId || undefined,
+        year: year || undefined,
+      }),
+    retry: false,
+  });
+}
+
+export function useTdsChallans(clientId = "", year = "") {
+  return useQuery({
+    queryKey: queryKeys.tdsChallans(clientId, year),
+    queryFn: () =>
+      api.getTdsChallans({
+        clientId: clientId || undefined,
+        year: year || undefined,
+      }),
+    retry: false,
+  });
+}
+
+export function useGstOverview(clientId: string | null | undefined, fy = "") {
+  return useQuery({
+    queryKey: queryKeys.gstOverview(clientId ?? "", fy),
+    queryFn: () => api.getGstOverview(clientId as string, fy || undefined),
+    enabled: Boolean(clientId),
+    retry: false,
+  });
+}
+
+export function useGstPreview(
+  enabled: boolean,
+  params: {
+    clientId: string;
+    reportCode: string;
+    period: string;
+    gstin: string;
+    fy?: string;
+  },
+) {
+  return useQuery({
+    queryKey: queryKeys.gstPreview(
+      params.clientId,
+      params.reportCode,
+      params.period,
+      params.gstin,
+      params.fy ?? "",
+    ),
+    queryFn: () => api.getGstPreview(params),
+    enabled,
+    retry: false,
+  });
+}
+
+export function useLitigation() {
+  return useQuery({
+    queryKey: queryKeys.litigation,
+    queryFn: () => api.getLitigation(),
+    retry: false,
+  });
+}
+
+export function useMailOptions() {
+  return useQuery({
+    queryKey: queryKeys.mailOptions,
+    queryFn: () => api.getMailOptions(),
+    retry: false,
+  });
+}
+
+export function useActivity(limit = 200) {
+  return useQuery({
+    queryKey: queryKeys.activity(limit),
+    queryFn: () => api.getActivity(limit),
     retry: false,
   });
 }

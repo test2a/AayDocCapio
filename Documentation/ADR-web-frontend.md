@@ -1,9 +1,8 @@
 # ADR: Local Web Frontend on the LAN (F-74)
 
 - **Date:** 2027-01-01
-- **Status:** Accepted — Phases 0, 1, 2 and 4 implemented; Phase 3 workspace
-  screens are tracked in the issue and the untracked plan
-  `PlansofThisProject/F-74_extensible_web_frontend.md`.
+- **Status:** Accepted — Phases 0, 1, 2, 3 and 4 implemented (all workspace
+  screens included). Plan: `PlansofThisProject/F-74_extensible_web_frontend.md`.
 - **Issue:** [#74](https://github.com/test2a/AayDocCapio/issues/74)
 
 ## Context
@@ -57,8 +56,10 @@ login gate, static SPA, dashboard shell, registry stub and tests. Phase 1 built
 Clients (list/add/edit/delete, import/export, template) and live Downloads
 (queue, stop, SSE progress and logs) on the shared job runner. Phase 2 added
 the Documents page and safe server-side file API (browse, download, zip,
-26AS/AIS conversions). Phase 4 added editable per-profile dashboard layouts,
-local plugin discovery and the sample plugin. Phase 3 workspaces remain.
+26AS/AIS conversions). Phase 3 added the Income Tax, GST, TDS, Litigation &
+Drafting, Mail Docs, Activity Log and Help workspaces with their session-gated
+APIs (see D8). Phase 4 added editable per-profile dashboard layouts, local
+plugin discovery and the sample plugin.
 
 ### D4 — Commit the built frontend (`web/dist`)
 
@@ -169,6 +170,71 @@ fetches copies.
   `sample-plugin-notice`), off by default and enabled by the desktop Settings
   checkbox or `web_plugins`.
 
+### D8 — Phase 3 workspace APIs and desktop-only limits
+
+Phase 3 exposes the remaining workspaces through dedicated routers under
+`server/routers/` (`tax.py`, `gst.py`, `litigation.py`, `mail.py`,
+`activity.py`, shared helpers in `_deps.py`). All endpoints require a session
+and mutating calls require the CSRF header. The web workspaces show saved or
+vault data and start new downloads through the existing Downloads presets; they
+do not duplicate desktop-only portal actions.
+
+- **Income Tax (`tax.py`)** — `GET /api/income-tax/return-status?year=` reads
+  saved return status rows from the vault (`years`, `rows` with PAN, client id,
+  name, year, status/dates, acknowledgment number, sections and refund status).
+  `GET /api/income-tax/challans` and `GET /api/tds/challans` list saved challans
+  from `automation.challan_index.scan_saved_challans`; their download endpoints
+  accept only a validated relative path under the download root and a file that
+  is currently in the challan index for the matching type (traversal, absolute/
+  drive paths, NUL bytes and link-like components are rejected). The page links
+  to Downloads presets (`26as`, `filed_returns`, `ais_tis`, `e_proceedings`,
+  `challans`, `filed_forms` for Income Tax; `tds_challans` for TDS). Downloaded
+  e-Proceedings files are browsed in Documents. Generating new TDS/TCS
+  challans remains desktop-only.
+- **GST (`gst.py`)** — `GET /api/gst/overview?client_id=&fy=` returns stored
+  returns, ledger windows, report specs, FY choices and GSTINs for a client
+  under the configured download root. `GET /api/gst/returns/preview` parses
+  tables for one stored return. `GET /api/gst/file` serves only a file inside
+  the selected client's folder after rejecting `..`, absolute/drive paths, NUL
+  bytes, symlinks and Windows junctions/reparse points.
+  `GET /api/gst/reconciliation/download` builds a report workbook from stored
+  returns and returns `GST-Reconciliation-{code}-{fy}.xlsx`; because
+  `core.gst_reports.workbook.save_report_workbook` writes under a client
+  directory, the web route saves into a temporary folder and removes it with a
+  background cleanup task after the response. Reports need the required
+  returns downloaded first. The page links to the `gst_proceedings` Downloads
+  preset and Documents.
+- **Litigation (`litigation.py`)** — `GET /api/litigation` returns matters,
+  fees, hearings, history, ITAT/GSTAT/CESTAT cases and case/document overrides
+  from `core.litigation.store.LitigationStore` in the vault.
+  `POST /api/litigation/matters`, `/hearings` and `/notes` add a matter, a
+  hearing date, or a note (stored as history). The UI shows the summary cards,
+  matters with linked fees, hearings and history, and the add forms.
+- **Mail Docs (`mail.py`)** — `GET /api/mail/options` returns enabled years,
+  template names/subjects, active template, firm name and a boolean
+  `smtp_configured`; it never returns SMTP host, username, password or other
+  email settings. `POST /api/mail/scan` uses the server download root and vault
+  clients to find attachments for a year and returns client ids, PAN, name,
+  email, cc, `has_email` and attachment names/sizes (no paths).
+  `POST /api/mail/send` re-scans attachments server-side, requires SMTP to be
+  configured in the desktop app under Settings > Email Settings, uses the
+  active template and calls `automation.emailer.send_batch`; it returns
+  per-client sent/failed results and records the send in the email log. The UI
+  warns when SMTP is missing and still allows scanning; template and SMTP
+  editing remain desktop-only.
+- **Activity Log (`activity.py`)** — `GET /api/activity?limit=200` returns the
+  tail of the email log and recent job summaries. Email log lines are masked
+  (PAN first three characters plus `XXXXXXX`) and `password`/`token` values are
+  replaced with `[hidden]` before returning.
+- **Help** — static web help sections plus an About card using `/api/health`
+  for version, sign-in mode and LAN state.
+- **Default page** — `server/prefs.py` accepts every built-in page path,
+  including the new workspaces, as a profile default page.
+- **Desktop-only limits** — live portal fetches (including return-status
+  checks and GST/e-Proceedings downloads beyond the existing download handlers)
+  and TDS/TCS challan generation stay in the desktop app; the web starts
+  download jobs through Downloads presets and displays saved/vault data.
+
 ### Backend and runtime model
 
 - **FastAPI + Uvicorn + Pydantic**, run in-process on a dedicated background
@@ -232,6 +298,16 @@ fetches copies.
   responses, zips are cleaned up after sending, and secrets/DOB are never
   returned by the files API. `POST /api/files/convert` requires the CSRF
   header.
+- Phase 3 workspace routers require a session and their mutating endpoints
+  (`POST /api/litigation/matters`, `/hearings`, `/notes`, `/api/mail/scan`,
+  `/api/mail/send`) require the CSRF header. No email settings or SMTP secrets
+  are returned by `/api/mail/options`; scan responses expose attachment names
+  and sizes only, not server paths. Challan and GST file downloads validate
+  relative paths, reject link-like components, stay inside the download
+  root/client folder, and challan downloads are further limited to files in the
+  challan index for that type. `GET /api/activity` masks PANs and redacts
+  `password`/`token` before returning email log lines. Default page values are
+  validated against the built-in page allowlist in `server/prefs.py`.
 - Plugin routers are included with the session auth dependency; only plugins
   listed in the vault setting `web_plugins` are loaded, and load failures are
   logged and skipped. Plugin manifests expose no secrets. Dashboard layouts
@@ -264,6 +340,12 @@ fetches copies.
 - The Documents page can download any file saved in a client's folder,
   including converted workbooks, to any signed-in browser session (open by
   default on the LAN). This mirrors access to the desktop download folder.
+- The Phase 3 workspaces expose saved client data and, through Mail Docs, can
+  send real emails to clients from any signed-in browser session when SMTP is
+  configured. Open access on the LAN therefore also allows sending mail and
+  adding litigation matters/hearings/notes; use token mode or loopback mode on
+  untrusted networks. Email log lines and job summaries are masked/redacted but
+  still contain client names and other operational context.
 
 ### Packaging and licensing
 

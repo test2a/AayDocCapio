@@ -12,7 +12,10 @@ import threading
 import uuid
 
 VALID_THEMES = ("system", "light", "dark")
-VALID_DEFAULT_PAGES = ("/", "/clients", "/downloads", "/documents", "/settings")
+VALID_DEFAULT_PAGES = (
+    "/", "/clients", "/downloads", "/documents", "/income-tax", "/gst",
+    "/tds", "/litigation", "/mail", "/activity", "/help", "/settings",
+)
 
 
 def clean_dashboard_layout(value) -> dict:

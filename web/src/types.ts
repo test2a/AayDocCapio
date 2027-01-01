@@ -261,6 +261,194 @@ export interface DashboardLayout {
   widgets: DashboardLayoutItem[];
 }
 
+export interface ReturnStatusRow {
+  pan: string;
+  client_id: string;
+  name: string;
+  year: string;
+  status: string;
+  status_date: string;
+  filing_date: string;
+  ack_no: string;
+  section: string;
+  revised_section: string;
+  refund_status: string;
+}
+
+export interface ReturnStatusResponse {
+  years: string[];
+  rows: ReturnStatusRow[];
+}
+
+export interface ChallanRecord {
+  id: string;
+  filename: string;
+  client_id: string;
+  client_label: string;
+  client_name: string;
+  year: string;
+  status: string;
+  doc_type: string;
+  payment_type: string;
+  size_label: string;
+  modified: string;
+  download_url: string;
+}
+
+export interface ChallanListResponse {
+  challans: ChallanRecord[];
+}
+
+export interface GstFile {
+  name: string;
+  rel_path: string;
+  format: string;
+  size_label?: string;
+}
+
+export interface GstReturnRecord {
+  report_code: string;
+  report_title: string;
+  gstin: string;
+  fy_key: string;
+  period_key: string;
+  period_label: string;
+  status: string;
+  arn: string;
+  filed_on: string;
+  fetched_at: string;
+  files: GstFile[];
+}
+
+export interface GstLedgerRecord {
+  ledger_code: string;
+  ledger_title: string;
+  gstin: string;
+  start: string;
+  end: string;
+  status: string;
+  fetched_at: string;
+  files: GstFile[];
+}
+
+export interface GstReportSpec {
+  code: string;
+  title: string;
+  description: string;
+  needs: string[];
+  grain: string;
+}
+
+export interface GstOverviewResponse {
+  client_id: string;
+  fy: string;
+  fy_choices: string[];
+  gstins: string[];
+  returns: GstReturnRecord[];
+  ledgers: GstLedgerRecord[];
+  reports: GstReportSpec[];
+}
+
+export interface GstPreviewTable {
+  name: string;
+  headers: string[];
+  rows: Record<string, unknown>[];
+}
+
+export interface GstPreviewResponse {
+  tables: GstPreviewTable[];
+}
+
+export interface LitigationMatter {
+  id: string;
+  client_pan: string;
+  client_name: string;
+  title: string;
+  description: string;
+  created: string;
+}
+
+export interface LitigationFee {
+  id: string;
+  matter_id: string;
+  kind: string;
+  label: string;
+  amount: number;
+  status: string;
+  date: string;
+  note: string;
+}
+
+export interface LitigationHistoryEntry {
+  ts: string;
+  action: string;
+  label: string;
+}
+
+export interface LitigationOverviewResponse {
+  matters: LitigationMatter[];
+  fees: LitigationFee[];
+  hearings: Record<string, string[]>;
+  history: Record<string, LitigationHistoryEntry[]>;
+  itat_cases: Array<Record<string, unknown>>;
+  gstat_cases: Array<Record<string, unknown>>;
+  cestat_cases: Array<Record<string, unknown>>;
+  case_matter_map: Record<string, string>;
+  case_overrides: Record<string, boolean>;
+  doc_overrides: Record<string, Record<string, unknown>>;
+}
+
+export interface MailTemplateOption {
+  name: string;
+  subject: string;
+}
+
+export interface MailOptionsResponse {
+  years: string[];
+  templates: MailTemplateOption[];
+  active_template: string;
+  smtp_configured: boolean;
+  firm_name: string;
+}
+
+export interface MailAttachment {
+  name: string;
+  size_label: string;
+}
+
+export interface MailClient {
+  client_id: string;
+  pan: string;
+  name: string;
+  email: string;
+  cc: string;
+  has_email: boolean;
+  attachments: MailAttachment[];
+}
+
+export interface MailScanResponse {
+  year_label: string;
+  clients: MailClient[];
+}
+
+export interface MailSendResultRow {
+  client_id: string;
+  name: string;
+  status: "sent" | "failed";
+  message: string;
+}
+
+export interface MailSendResponse {
+  results: MailSendResultRow[];
+  sent: number;
+  failed: number;
+}
+
+export interface ActivityResponse {
+  email_log: string[];
+  jobs: JobSummary[];
+}
+
 export interface PreferencesResponse {
   profile: Profile | null;
   theme: ThemePreference;

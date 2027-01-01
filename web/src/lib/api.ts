@@ -1,5 +1,7 @@
 import type {
+  ActivityResponse,
   BrandingResponse,
+  ChallanListResponse,
   Client,
   ClientInput,
   ClientsMeta,
@@ -10,7 +12,15 @@ import type {
   DeleteClientResponse,
   FilesFoldersResponse,
   FilesListResponse,
+  GstOverviewResponse,
+  GstPreviewResponse,
   HealthResponse,
+  LitigationHistoryEntry,
+  LitigationMatter,
+  LitigationOverviewResponse,
+  MailOptionsResponse,
+  MailScanResponse,
+  MailSendResponse,
   ImportClientsResult,
   Job,
   JobSummary,
@@ -21,6 +31,7 @@ import type {
   PreferencesResponse,
   Profile,
   RegistryResponse,
+  ReturnStatusResponse,
   SessionResponse,
   ThemePreference,
 } from "@/types";
@@ -252,7 +263,123 @@ export const api = {
       body,
     });
   },
+  getReturnStatus(year?: string): Promise<ReturnStatusResponse> {
+    const query = year ? `?${new URLSearchParams({ year }).toString()}` : "";
+    return request<ReturnStatusResponse>(`/api/income-tax/return-status${query}`);
+  },
+  getIncomeTaxChallans(params: {
+    year?: string;
+    clientId?: string;
+  } = {}): Promise<ChallanListResponse> {
+    const query = new URLSearchParams();
+    if (params.year) query.set("year", params.year);
+    if (params.clientId) query.set("client_id", params.clientId);
+    const suffix = query.toString() ? `?${query.toString()}` : "";
+    return request<ChallanListResponse>(`/api/income-tax/challans${suffix}`);
+  },
+  getTdsChallans(params: {
+    year?: string;
+    clientId?: string;
+  } = {}): Promise<ChallanListResponse> {
+    const query = new URLSearchParams();
+    if (params.year) query.set("year", params.year);
+    if (params.clientId) query.set("client_id", params.clientId);
+    const suffix = query.toString() ? `?${query.toString()}` : "";
+    return request<ChallanListResponse>(`/api/tds/challans${suffix}`);
+  },
+  getGstOverview(clientId: string, fy?: string): Promise<GstOverviewResponse> {
+    const query = new URLSearchParams({ client_id: clientId });
+    if (fy) query.set("fy", fy);
+    return request<GstOverviewResponse>(`/api/gst/overview?${query.toString()}`);
+  },
+  getGstPreview(params: {
+    clientId: string;
+    reportCode: string;
+    period: string;
+    gstin: string;
+    fy?: string;
+  }): Promise<GstPreviewResponse> {
+    const query = new URLSearchParams({
+      client_id: params.clientId,
+      report_code: params.reportCode,
+      period: params.period,
+      gstin: params.gstin,
+    });
+    if (params.fy) query.set("fy", params.fy);
+    return request<GstPreviewResponse>(`/api/gst/returns/preview?${query.toString()}`);
+  },
+  getLitigation(): Promise<LitigationOverviewResponse> {
+    return request<LitigationOverviewResponse>("/api/litigation");
+  },
+  createLitigationMatter(body: {
+    client_pan: string;
+    client_name: string;
+    title: string;
+    description?: string;
+  }): Promise<{ matter: LitigationMatter }> {
+    return request<{ matter: LitigationMatter }>("/api/litigation/matters", {
+      method: "POST",
+      body,
+    });
+  },
+  addLitigationHearing(body: {
+    case_uid: string;
+    date_label: string;
+  }): Promise<{ hearings: string[] }> {
+    return request<{ hearings: string[] }>("/api/litigation/hearings", {
+      method: "POST",
+      body,
+    });
+  },
+  addLitigationNote(body: {
+    case_uid: string;
+    note: string;
+  }): Promise<{ history: LitigationHistoryEntry[] }> {
+    return request<{ history: LitigationHistoryEntry[] }>("/api/litigation/notes", {
+      method: "POST",
+      body,
+    });
+  },
+  getMailOptions(): Promise<MailOptionsResponse> {
+    return request<MailOptionsResponse>("/api/mail/options");
+  },
+  scanMail(yearLabel: string): Promise<MailScanResponse> {
+    return request<MailScanResponse>("/api/mail/scan", {
+      method: "POST",
+      body: { year_label: yearLabel },
+    });
+  },
+  sendMail(body: {
+    year_label: string;
+    client_ids: string[];
+  }): Promise<MailSendResponse> {
+    return request<MailSendResponse>("/api/mail/send", {
+      method: "POST",
+      body,
+    });
+  },
+  getActivity(limit = 200): Promise<ActivityResponse> {
+    return request<ActivityResponse>(`/api/activity?limit=${limit}`);
+  },
 };
+
+export function gstFileDownloadUrl(clientId: string, relPath: string): string {
+  const query = new URLSearchParams({ client_id: clientId, rel_path: relPath });
+  return `/api/gst/file?${query.toString()}`;
+}
+
+export function gstReportDownloadUrl(
+  clientId: string,
+  fy: string,
+  reportCode: string,
+): string {
+  const query = new URLSearchParams({
+    client_id: clientId,
+    fy,
+    report_code: reportCode,
+  });
+  return `/api/gst/reconciliation/download?${query.toString()}`;
+}
 
 export function fileDownloadUrl(clientId: string, folder: string, path: string): string {
   const query = new URLSearchParams({ client_id: clientId, folder, path });

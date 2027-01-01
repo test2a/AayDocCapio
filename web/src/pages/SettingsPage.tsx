@@ -200,6 +200,13 @@ export function SettingsPage({ profile, authMode }: SettingsPageProps) {
                     <SelectItem value="/clients">Clients</SelectItem>
                     <SelectItem value="/downloads">Downloads</SelectItem>
                     <SelectItem value="/documents">Documents</SelectItem>
+                    <SelectItem value="/income-tax">Income Tax</SelectItem>
+                    <SelectItem value="/gst">GST</SelectItem>
+                    <SelectItem value="/tds">TDS</SelectItem>
+                    <SelectItem value="/litigation">Litigation</SelectItem>
+                    <SelectItem value="/mail">Mail Docs</SelectItem>
+                    <SelectItem value="/activity">Activity Log</SelectItem>
+                    <SelectItem value="/help">Help</SelectItem>
                     <SelectItem value="/settings">Settings</SelectItem>
                   </SelectContent>
                 </Select>

@@ -423,6 +423,19 @@ def create_app(ctx: AppContext) -> FastAPI:
     except Exception as exc:
         if ctx.log:
             ctx.log(f"[Web] Files router could not load: {exc}")
+    for _mod_name, _label in (
+        ("tax", "Income Tax/TDS"),
+        ("gst", "GST"),
+        ("litigation", "Litigation"),
+        ("mail", "Mail"),
+        ("activity", "Activity"),
+    ):
+        try:
+            _mod = __import__(f"server.routers.{_mod_name}", fromlist=["router"])
+            app.include_router(_mod.router)
+        except Exception as exc:
+            if ctx.log:
+                ctx.log(f"[Web] {_label} router could not load: {exc}")
 
     # -- static frontend --------------------------------------------------------
 

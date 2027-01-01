@@ -106,9 +106,15 @@ server/
   registry.py            — Built-in nav/widgets plus local plugin discovery
   runtime.py             — Background Uvicorn thread and JobQueue wiring
   routers/
+    _deps.py             — Shared router dependencies and safe download helpers
+    activity.py          — Activity Log API: email log tail and recent jobs
     clients.py           — Clients CRUD, meta, export, template, import API
     files.py             — Documents API: folders, list, download, zip, convert
+    gst.py               — GST API: overview, return preview, files, reconciliation
     jobs.py              — Download jobs API and SSE events
+    litigation.py        — Litigation API: overview, matters, hearings, notes
+    mail.py              — Mail Docs API: options, scan and send documents
+    tax.py               — Income Tax and TDS APIs: return status and saved challans
 plugins/
   sample_notice/         — Example local plugin (Sample Notice nav page and widget)
 web/                     — React + TypeScript + Vite frontend (built into web/dist)
@@ -121,14 +127,26 @@ resources/               — Icons, checkmark image
 assessment_years.json    — AY/TY list (editable via Settings → Manage Years)
 ```
 
-The local web interface (F-74 Phases 1, 2 and 4) runs inside the desktop app:
+The local web interface (F-74 Phases 1–4) runs inside the desktop app:
 `server/` serves the API and built `web/dist` on a background thread, and web
 download jobs run through `core/jobs.py` and `server/job_runner.py` using the
-same `core/batch_runner.py` as desktop batches. Phase 2 adds Documents
-(`server/routers/files.py` and `core/files.py`): files stay in the configured
-server download folder, only the client's own folders are listed or served,
-and traversal, absolute/drive paths, symlinks and Windows junctions/reparse
-points are rejected before download, zip or 26AS/AIS conversion. Phase 4 adds
+same `core/batch_runner.py` as desktop batches. The browser menu has Dashboard,
+Clients, Downloads, Documents, Income Tax, GST, TDS, Litigation, Mail Docs,
+Activity Log, Help and Settings pages (plus enabled plugin pages). Phase 2 adds
+Documents (`server/routers/files.py` and `core/files.py`): files stay in the
+configured server download folder, only the client's own folders are listed or
+served, and traversal, absolute/drive paths, symlinks and Windows
+junctions/reparse points are rejected before download, zip or 26AS/AIS
+conversion. Downloaded e-Proceedings files are browsed in Documents. Phase 3
+adds the workspace APIs in `server/routers/tax.py` (Income Tax and TDS saved
+status/challans), `gst.py` (GST overview, preview, files and reconciliation
+workbook), `litigation.py` (matters, hearings, notes), `mail.py` (Mail Docs
+scan and send) and `activity.py` (Activity Log), with shared helpers in
+`_deps.py`. These pages show saved or vault data and start new downloads
+through the Downloads presets; live portal fetches and TDS/TCS challan
+generation remain desktop-only actions. Web Mail Docs requires SMTP to be
+configured in the desktop app under Settings → Email Settings (scanning works
+without it), and SMTP settings are never returned by the web API. Phase 4 adds
 editable per-profile dashboard layouts, the plugin registry in
 `server/registry.py`, and the example plugin in `plugins/sample_notice/`.
 Plugins are enabled through the `web_plugins` vault setting (default off):

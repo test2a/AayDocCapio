@@ -7,10 +7,11 @@ The PyQt6 desktop app stays installed and keeps working normally.
 Phase 1 provides the server, access gate, dashboard shell, theme/profile
 settings, client management (list/add/edit/delete, import/export, template) and
 download jobs with live progress and logs (queue, stop, SSE events). Phase 2
-adds the Documents page for browsing, downloading and converting saved files,
-and Phase 4 adds editable dashboard layouts and the local plugin SDK with a
-sample plugin. Workspace screens remain in Phase 3 (see the plan referenced in
-the ADR).
+adds the Documents page for browsing, downloading and converting saved files.
+Phase 3 adds the Income Tax, GST, TDS, Litigation & Drafting, Mail Docs,
+Activity Log and Help workspaces. Phase 4 adds editable dashboard layouts and
+the local plugin SDK with a sample plugin. See the ADR for the decisions behind
+each phase.
 
 ## Starting and stopping
 
@@ -44,7 +45,8 @@ settings again (or reopen Settings) to refresh the address.
 
 After opening the address (and signing in with the access token when token mode
 is enabled), the left menu has, in order: Dashboard, Clients, Downloads,
-Documents, Settings.
+Documents, Income Tax, GST, TDS, Litigation, Mail Docs, Activity Log, Help,
+Settings.
 
 - **Dashboard** — client count, active and queued job counts, recent jobs and
   the server URLs. **Edit dashboard** lets you move cards (drag or Move
@@ -62,18 +64,64 @@ Documents, Settings.
   each client/year row update live with the log pane. Jobs run one at a time in
   order; extra jobs queue with their position shown. **Stop** cancels a queued
   job immediately or asks a running job to stop. Recent jobs remain listed
-  after completion.
+  after completion. Links from other workspaces open Downloads with the
+  matching document type already selected.
 - **Documents** — choose a client and one of that client's saved folders, then
   browse the files with size and modified time. Download one file or the whole
   folder as a zip. 26AS TXT files can be converted to Excel + HTML and AIS JSON
   files to Excel, using the vault PAN/DOB on the server; the new files appear in
   the same folder. Files stay in the configured server download folder;
   downloading sends a copy to the browser device. Only configured client
-  folders are listed.
+  folders are listed. Downloaded e-Proceedings files are browsed in Documents.
+- **Income Tax** — quick links start Downloads presets for 26AS/Form 168
+  (`26as`), filed returns (`filed_returns`), AIS/TIS (`ais_tis`),
+  e-Proceedings (`e_proceedings`), tax challans (`challans`) and filed IT forms
+  (`filed_forms`). The page shows saved return status for a selected year
+  (PAN, client, year, status, status/filing date, acknowledgment number,
+  section, revised section, refund status) and saves Income Tax challans found
+  on the server with a download link for each file. Return status comes from
+  earlier desktop return-status checks or downloads; the web page does not run
+  live return-status checks.
+- **GST** — choose a client and financial year to see stored GST returns,
+  ledger windows, available reconciliation reports and GSTINs. **Returns** shows
+  each stored return with its files (download a copy through the server) and
+  **Preview** loads parsed tables for one return when preview data is
+  available. **Ledgers** lists saved ledger windows and their files.
+  **Reconciliation** builds a report workbook from the stored returns and
+  downloads it as `GST-Reconciliation-{code}-{fy}.xlsx`. Reports require the
+  needed returns to be downloaded on the server first. Quick links open the
+  GST downloads preset (`gst_proceedings`) and Documents.
+- **TDS** — review saved TDS/TCS challans found on the server, filtered by year
+  or client, and download a copy of each file. Quick links open the TDS
+  challans Downloads preset (`tds_challans`) and Documents. Generating new
+  TDS/TCS challans remains a desktop-only action.
+- **Litigation** — summary cards for matters, fee entries (with outstanding
+  amount), hearings and tribunal cases (ITAT, GSTAT, CESTAT). The page lists
+  matters with linked client and fees, shows hearings and history for a
+  selected case, and lets staff add a matter, add a hearing date, or add a
+  note. Matters, hearings, notes and history are stored in the vault's
+  litigation store.
+- **Mail Docs** — pick a year and **Scan clients** to find saved documents and
+  client email addresses, select clients that have an email address, and send
+  the documents using the active email template. The page shows the active
+  template name and subject, the sender firm name, attachment names and sizes,
+  and per-client sent/failed results. Email sending requires SMTP to be
+  configured in the desktop app under **Settings → Email Settings**; the page
+  warns when it is not configured, but scanning still works. The server checks
+  SMTP settings and re-scans attachments when sending; each send is recorded in
+  the email log. Template editing and SMTP settings remain in the desktop app.
+- **Activity Log** — shows recent download jobs (status, created time, clients,
+  progress, years and latest message) and the tail of the email log. **Refresh**
+  reloads both. PANs are masked and `password`/`token` values are hidden before
+  the log text is returned.
+- **Help** — static help sections for the web interface and an About card
+  showing the server version, sign-in mode and whether it is reachable on the
+  local network, read from `/api/health`.
 - **Settings** — choose the theme and default page for the current browser
   profile; preferences (including the dashboard layout) are saved in
-  `web_preferences.json` on the server. The default page options include
-  `/documents`.
+  `web_preferences.json` on the server. Any built-in page can be chosen as the
+  default page: `/`, `/clients`, `/downloads`, `/documents`, `/income-tax`,
+  `/gst`, `/tds`, `/litigation`, `/mail`, `/activity`, `/help` and `/settings`.
 
 Local plugins can add extra menu entries such as **Sample Notice** when enabled
 in desktop Settings; see [Plugins and dashboard layout](#plugins-and-dashboard-layout).
@@ -122,6 +170,26 @@ in desktop Settings; see [Plugins and dashboard layout](#plugins-and-dashboard-l
   must stay inside the resolved client folder. Secrets and dates of birth are
   never returned by the files API. `POST /api/files/convert` requires the
   `X-Requested-With: AayDocCapioWeb` header like every other mutating API call.
+- All Phase 3 workspace endpoints require a session like the rest of the API;
+  mutating workspace calls (`POST /api/litigation/matters`,
+  `/api/litigation/hearings`, `/api/litigation/notes`, `/api/mail/scan` and
+  `/api/mail/send`) also require the `X-Requested-With: AayDocCapioWeb` header.
+  The Mail Docs options endpoint returns only template names/subjects, the
+  active template, firm name and whether SMTP is configured; SMTP host,
+  username, password and other email settings are never returned. Scan results
+  include attachment names and sizes but not server file paths.
+- Challan and GST file downloads validate the client-supplied relative path
+  (rejecting `..`, absolute/drive paths, NUL bytes and link-like components)
+  and resolve inside the configured download root or the client's folder.
+  Challan downloads are additionally limited to files currently recognised by
+  the challan index for that document type, and `GET /api/gst/file` only serves
+  files inside the selected client's own folder after checking symlinks and
+  Windows junctions/reparse points. Both reject traversal and return `400`/`404`.
+- `GET /api/activity` returns the tail of the email log (last `limit` lines,
+  default 200, clamped 1–1000) and recent jobs. PANs are masked to the first
+  three characters plus `XXXXXXX` and `password`/`token` values are replaced
+  with `[hidden]` before lines are returned. Job summaries contain only safe
+  fields.
 - Plugins are local Python code in the `plugins/` folder and are disabled by
   default; enable only plugins you trust. Enabled plugin routers are mounted
   with the same session authentication dependency as the rest of the API, and
@@ -159,10 +227,10 @@ AayDocCapio (or the Python interpreter running it) for incoming connections.
 
 ## Browser API
 
-All responses are JSON except the static frontend and the client
-export/template/import files. Data endpoints require a session (implicit in
-open mode, after login in token mode). Mutating requests must send
-`X-Requested-With: AayDocCapioWeb`.
+All responses are JSON except the static frontend, the client
+export/template/import files, and file downloads from Documents, challans and
+GST. Data endpoints require a session (implicit in open mode, after login in
+token mode). Mutating requests must send `X-Requested-With: AayDocCapioWeb`.
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
@@ -300,6 +368,122 @@ Safe file access lives in `core/files.py`:
   files API only returns file metadata and file content.
 - Invalid or outside paths return `400`/`404`; unknown client ids return `404`.
 
+### Income Tax and TDS (`/api/income-tax`, `/api/tds`)
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| GET | `/api/income-tax/return-status?year=` | session | Saved return status rows and available years (`{"years":[...],"rows":[...]}`) |
+| GET | `/api/income-tax/challans?year=&client_id=` | session | Saved Income Tax challans (`{"challans":[...]}`) |
+| GET | `/api/income-tax/challans/download?path=` | session | Download one saved Income Tax challan file |
+| GET | `/api/tds/challans?year=&client_id=` | session | Saved TDS/TCS challans (`{"challans":[...]}`) |
+| GET | `/api/tds/challans/download?path=` | session | Download one saved TDS/TCS challan file |
+
+Return status rows contain `pan`, `client_id`, `name`, `year`, `status`,
+`status_date`, `filing_date`, `ack_no`, `section`, `revised_section` and
+`refund_status`. The stored history is keyed by PAN; rows are matched to vault
+clients by PAN when possible. Both filters are optional and empty means all.
+
+Challan entries come from `automation.challan_index.scan_saved_challans` over
+the configured download root and contain `id` (relative path), `filename`,
+`client_id`, `client_label`, `client_name`, `year`, `status`, `doc_type`,
+`payment_type`, `size_label`, `modified` and `download_url`. Download requests
+accept only a forward-slash relative path with no `..`, absolute/drive parts,
+NUL bytes or `:`; each component is checked for links, the resolved file must
+stay inside the download root, and the file must currently be recognised by
+the challan index for the matching document type (`Income Tax` or `TDS/TCS`).
+Invalid paths return `400`; missing or not-whitelisted files return `404`.
+
+### GST (`/api/gst`)
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| GET | `/api/gst/overview?client_id=&fy=` | session | Returns, ledgers, reports, FY choices and GSTINs for one client |
+| GET | `/api/gst/returns/preview?client_id=&report_code=&period=&gstin=&fy=` | session | Preview parsed tables for one stored return |
+| GET | `/api/gst/file?client_id=&rel_path=` | session | Download one stored GST file |
+| GET | `/api/gst/reconciliation/download?client_id=&fy=&report_code=&gstin=` | session | Build and download a reconciliation workbook |
+
+Overview returns `{"client_id","fy","fy_choices","gstins","returns","ledgers",
+"reports"}`. Each return entry includes `report_code`, `report_title`, `gstin`,
+`fy_key`, `period_key`, `period_label`, `status`, `arn`, `filed_on`,
+`fetched_at` and `files` (`name`, `rel_path`, `format`). Each ledger entry
+includes `ledger_code`, `ledger_title`, `gstin`, `start`, `end`, `status`,
+`fetched_at` and `files`. Each report entry includes `code`, `title`,
+`description`, `needs` and `grain`. All reads stay inside the selected client's
+folder under the configured download root. Preview returns `{"tables":[...]}`
+for the first matching return and `404` when no return matches or `400` when
+the stored return cannot be parsed.
+
+`GET /api/gst/file` rejects empty, NUL-containing, absolute, drive or `..`
+paths, link-like components (symlinks and Windows junctions/reparse points)
+and targets that resolve outside the client folder; missing files return `404`.
+`GET /api/gst/reconciliation/download` validates the financial year and report
+code, requires at least one stored return for that client/year (and a matching
+GSTIN when supplied), builds the workbook with the GST report registry and
+returns it as `GST-Reconciliation-{code}-{fy}.xlsx`. The report spec needs the
+required returns downloaded first; missing data returns `400` with a message.
+`core.gst_reports.workbook.save_report_workbook` writes under a client
+directory (`<client>/GST-Reports/<FY>/`), so the web route builds the workbook
+in a temporary folder and deletes the folder after the response with a
+background cleanup task.
+
+### Litigation (`/api/litigation`)
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| GET | `/api/litigation` | session | Full litigation overview from the vault store |
+| POST | `/api/litigation/matters` | session | Add a matter; body `{client_pan, client_name, title, description}`; returns `201` `{"matter":...}` |
+| POST | `/api/litigation/hearings` | session | Add a hearing date; body `{case_uid, date_label}`; returns `{"hearings":[...]}` |
+| POST | `/api/litigation/notes` | session | Add a case note; body `{case_uid, note}`; returns `{"history":[...]}` |
+
+The overview returns `matters`, `fees`, `hearings`, `history`, `itat_cases`,
+`gstat_cases`, `cestat_cases`, `case_matter_map`, `case_overrides` and
+`doc_overrides`. Notes are stored as history entries (`kind: "note"`) in the
+vault litigation store. Adding a matter requires a title and either a client
+name or PAN; hearing and note requests require a case id and a date or note.
+Validation failures return `400`.
+
+### Mail Docs (`/api/mail`)
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| GET | `/api/mail/options` | session | Enabled years, template names/subjects, active template, SMTP state and firm name |
+| POST | `/api/mail/scan` | session | Scan saved documents for a year; body `{year_label}` |
+| POST | `/api/mail/send` | session | Send documents to selected clients; body `{year_label, client_ids}` |
+
+`GET /api/mail/options` returns `{"years","templates":[{"name","subject"}],
+"active_template","smtp_configured","firm_name"}`. It never returns SMTP host,
+username, password or other email settings; `smtp_configured` is true only
+when both SMTP host and SMTP user are set in the vault.
+
+`POST /api/mail/scan` requires an enabled year label and uses the server
+download root and vault clients through `automation.emailer.scan_for_clients`.
+It returns `{"year_label","clients":[...]}`; each client has `client_id`,
+`pan`, `name`, `email`, `cc`, `has_email` and `attachments` (`name` and
+`size_label` only — no local paths).
+
+`POST /api/mail/send` requires `year_label` and at least one existing
+`client_id`. It requires SMTP to be configured in the desktop app under
+**Settings → Email Settings** and returns `400` with that message otherwise.
+The server re-scans attachments for the year, requires an email address for
+each selected client, uses the active template (with the stored email
+subject/body as fallback) and calls `automation.emailer.send_batch`. The
+response is `{"results":[{"client_id","name","status","message"}],"sent":n,
+"failed":m}` where `status` is `sent` or `failed`. The send is recorded in the
+email log like desktop sends.
+
+### Activity log (`/api/activity`)
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| GET | `/api/activity?limit=200` | session | Email log tail and recent download jobs |
+
+`limit` defaults to 200 and is clamped to 1–1000. The response is
+`{"email_log":[...],"jobs":[...]}`. Email log lines are masked (`PAN` first
+three characters plus `XXXXXXX`) and `password`/`token` assignments are
+replaced with `[hidden]` before returning. Jobs are the recent job summaries
+from the server queue (at most 50, safe public fields only). When no job queue
+is running, `jobs` is empty.
+
 ## Plugins and dashboard layout
 
 ### Dashboard layout
@@ -309,7 +493,11 @@ Safe file access lives in `core/files.py`:
 dashboard?}`; `dashboard` is `{"widgets": [{"id", "w", "h", "order",
 "hidden"}]}`. The server validates the layout (list of at most 60 unique
 widget ids, integer sizes and order) and clamps width to 1–3, height to 1–4
-and order to 0–9999. Layouts are stored per profile in `web_preferences.json`.
+and order to 0–9999. `default_page` must be one of the built-in page paths in
+`server/prefs.py` (`/`, `/clients`, `/downloads`, `/documents`,
+`/income-tax`, `/gst`, `/tds`, `/litigation`, `/mail`, `/activity`, `/help`,
+`/settings`); any other value returns `400`. Layouts are stored per profile in
+`web_preferences.json`.
 The dashboard grid merges saved entries with `/api/registry` widgets, applies
 defaults for new widgets, hides unknown ids, and lets staff move, resize,
 hide, re-add and reset cards in edit mode.
@@ -317,9 +505,10 @@ hide, re-add and reset cards in edit mode.
 ### Registry and plugin SDK
 
 `server/registry.py` builds the navigation and widget registry at server
-startup. Built-in nav items are Dashboard, Clients, Downloads, Documents and
-Settings; built-in widgets cover client count, queue status, recent jobs,
-server status and a welcome note.
+startup. Built-in nav items are Dashboard, Clients, Downloads, Documents,
+Income Tax, GST, TDS, Litigation, Mail Docs, Activity Log, Help and Settings;
+built-in widgets cover client count, queue status, recent jobs, server status
+and a welcome note.
 
 Local plugins are discovered under `plugins/` (a folder whose name does not
 start with `_` or `.` and that contains `__init__.py` or `plugin.py`). Enabled
@@ -497,11 +686,20 @@ interface enabled, open the browser UI and confirm Clients and Downloads load;
 start a short web job with a safe/synthetic client and confirm a desktop batch
 start is refused until it finishes. Open Documents for a synthetic client with
 saved files and confirm folders list, single download, zip download and
-conversion work; check traversal paths are refused. Edit the dashboard layout,
-reload and confirm it persists per profile. Enable the sample plugin in desktop
-Settings and confirm the Sample Notice page and widget appear. With the web
-interface disabled in Settings, confirm `python app.py` opens no port and
-desktop downloads still work.
+conversion work; check traversal paths are refused. Check the workspace menu
+entries: Income Tax quick links pre-select the matching Downloads document
+type and saved return status/challans load; TDS shows saved challans and
+downloads a copy; GST overview/preview/reconciliation work for a synthetic
+client with stored returns and traversal paths are refused; Litigation adds a
+matter, hearing and note; Mail Docs warns when SMTP is not configured, scans
+clients, and sends a test email only when SMTP is configured; Activity Log
+shows jobs and masked email log lines; Help shows version and sign-in mode.
+Edit the dashboard layout, reload and confirm it persists per profile. Set a
+workspace page such as Income Tax as the default page and confirm it opens
+after reload. Enable the sample plugin in desktop Settings and confirm the
+Sample Notice page and widget appear. With the web interface disabled in
+Settings, confirm `python app.py` opens no port and desktop downloads still
+work.
 
 All tests use synthetic placeholders such as `Sample Client`, `AABCP1234F` and
 `testpass`. Never add real client data to fixtures, docs or screenshots.
@@ -537,5 +735,13 @@ or a Python environment.
 | A plugin menu item or widget does not appear | Check the folder is under `plugins/`, the plugin id is in the `web_plugins` setting, desktop Settings has the plugin enabled, and apply/restart the web server. Check the Activity Log for `[Web] Plugin ...` messages. |
 | AIS JSON conversion says PAN and date of birth are needed | Save the client's PAN and date of birth in Clients first; conversion uses the vault values on the server. |
 | Dashboard changes did not save | Set a profile display name first; layouts are saved per profile in `web_preferences.json`. |
+| Mail Docs says email is not set up yet | Configure SMTP in the desktop app under Settings → Email Settings; the web page can still scan clients without SMTP. |
+| Mail Docs send fails for a client | Check the client has an email address and saved documents for the selected year, then scan again; per-client results show the failure reason. |
+| Income Tax return status is empty | Return status is populated by earlier desktop return-status checks or downloads; the web page only reads saved status. |
+| TDS page cannot generate a new challan | Generating TDS/TCS challans remains a desktop action; the web page lists and downloads saved challans, and its Downloads link starts the TDS challan download preset. |
+| GST reconciliation cannot be generated | Download the required GST returns for that client, year and GSTIN first; the workbook is built from stored returns only. |
+| GST or challan file download is refused | Paths with `..`, absolute/drive parts, links/junctions or files outside the client's own folder (or not in the challan index) are rejected on purpose. |
+| e-Proceedings files cannot be found in Income Tax | Download e-Proceedings using the Income Tax quick link, then browse the saved files in Documents. |
+| Activity Log shows no email lines | No emails have been logged yet, or the email log file does not exist; send a test mail or check desktop email activity. |
 | LAN URL missing or wrong after switching networks | Reopen Settings and click Apply & Restart; if no LAN address exists the app falls back to 127.0.0.1. |
 | Want no network listener at all | Turn off Enable web interface or choose This device only. |

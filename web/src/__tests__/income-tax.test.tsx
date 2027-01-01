@@ -1,0 +1,236 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it } from "vitest";
+import { IncomeTaxPage } from "@/pages/IncomeTaxPage";
+import {
+  callsTo,
+  defaultAuthenticatedRoutes,
+  mockFetch,
+  wrapWithProviders,
+  type MockHandler,
+  type MockRoute,
+} from "@/test/mockApi";
+
+beforeEach(() => {
+  window.localStorage.clear();
+});
+
+const returnStatusBody = {
+  years: ["2025-26", "2024-25"],
+  rows: [
+    {
+      pan: "AABCP1234F",
+      client_id: "c1",
+      name: "Sample Client",
+      year: "2025-26",
+      status: "Filed",
+      status_date: "2025-09-10",
+      filing_date: "2025-09-05",
+      ack_no: "123456789012345",
+      section: "139(1)",
+      revised_section: "",
+      refund_status: "Refund paid",
+    },
+  ],
+};
+
+const challansBody = {
+  challans: [
+    {
+      id: "ch-1",
+      filename: "26QB_2025-26.pdf",
+      client_id: "c1",
+      client_label: "Sample Client (AABCP1234F)",
+      client_name: "Sample Client",
+      year: "2025-26",
+      status: "Paid",
+      doc_type: "challan",
+      payment_type: "Self assessment tax",
+      size_label: "120 KB",
+      modified: "2026-01-01T09:00:00",
+      download_url: "/api/income-tax/challans/ch-1/download",
+    },
+  ],
+};
+
+type ExtraRoutes = Record<string, MockRoute | MockHandler>;
+
+async function renderIncomeTax(extra: ExtraRoutes = {}) {
+  mockFetch({
+    ...defaultAuthenticatedRoutes(),
+    "GET /api/income-tax/return-status": {
+      body: structuredClone(returnStatusBody),
+    },
+    "GET /api/income-tax/challans": { body: structuredClone(challansBody) },
+    ...extra,
+  });
+  const { element, queryClient } = wrapWithProviders(<IncomeTaxPage />);
+  const utils = render(element);
+  return { queryClient, ...utils };
+}
+
+describe("income tax page", () => {
+  it("renders return status rows and quick action links", async () => {
+    await renderIncomeTax();
+
+    expect(await screen.findByText("123456789012345")).toBeInTheDocument();
+    expect(screen.getAllByText("Sample Client").length).toBeGreaterThan(0);
+    expect(screen.getByText("AABCP1234F")).toBeInTheDocument();
+    expect(screen.getAllByText("2025-26").length).toBeGreaterThan(0);
+    expect(screen.getByText("Filed")).toBeInTheDocument();
+    expect(screen.getByText("Filed on 2025-09-05")).toBeInTheDocument();
+    expect(screen.getByText("Status date 2025-09-10")).toBeInTheDocument();
+    expect(screen.getByText("139(1)")).toBeInTheDocument();
+    expect(screen.getByText("Refund paid")).toBeInTheDocument();
+
+    expect(
+      screen.getByRole("link", { name: "Download 26AS / Form 168" }),
+    ).toHaveAttribute("href", "/downloads?docType=26as");
+    expect(
+      screen.getByRole("link", { name: "Download Filed Returns" }),
+    ).toHaveAttribute("href", "/downloads?docType=filed_returns");
+    expect(
+      screen.getByRole("link", { name: "Download AIS/TIS" }),
+    ).toHaveAttribute("href", "/downloads?docType=ais_tis");
+    expect(
+      screen.getByRole("link", { name: "Download e-Proceedings" }),
+    ).toHaveAttribute("href", "/downloads?docType=e_proceedings");
+    expect(
+      screen.getByRole("link", { name: "Download Tax Challans" }),
+    ).toHaveAttribute("href", "/downloads?docType=challans");
+    expect(
+      screen.getByRole("link", { name: "Download Filed IT Forms" }),
+    ).toHaveAttribute("href", "/downloads?docType=filed_forms");
+    expect(
+      screen.getByRole("link", { name: "Browse saved documents" }),
+    ).toHaveAttribute("href", "/documents");
+  });
+
+  it("shows saved challans with a download link", async () => {
+    await renderIncomeTax();
+
+    expect(await screen.findByText("26QB_2025-26.pdf")).toBeInTheDocument();
+    expect(screen.getByText("Self assessment tax")).toBeInTheDocument();
+    expect(screen.getByText("120 KB")).toBeInTheDocument();
+
+    const download = screen.getByRole("link", {
+      name: /download 26qb_2025-26\.pdf/i,
+    });
+    expect(download).toHaveAttribute(
+      "href",
+      "/api/income-tax/challans/ch-1/download",
+    );
+    expect(download).toHaveAttribute("download");
+  });
+
+  it("shows empty states when nothing is saved", async () => {
+    await renderIncomeTax({
+      "GET /api/income-tax/return-status": {
+        body: { years: [], rows: [] },
+      },
+      "GET /api/income-tax/challans": { body: { challans: [] } },
+    });
+
+    expect(
+      await screen.findByText(/no return status has been saved yet/i),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText("No saved Income Tax challans were found."),
+    ).toBeInTheDocument();
+  });
+
+  it("shows a return status error with a retry button that reloads", async () => {
+    const user = userEvent.setup();
+    let attempts = 0;
+    const route: MockHandler = () => {
+      attempts += 1;
+      if (attempts === 1) {
+        return {
+          status: 500,
+          body: { detail: "Return status is not available right now." },
+        };
+      }
+      return { body: structuredClone(returnStatusBody) };
+    };
+    await renderIncomeTax({
+      "GET /api/income-tax/return-status": route,
+    });
+
+    expect(
+      await screen.findByText(/could not load return status/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Return status is not available right now."),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /try again/i }));
+
+    expect(await screen.findByText("123456789012345")).toBeInTheDocument();
+    expect(
+      callsTo("GET", "/api/income-tax/return-status").length,
+    ).toBeGreaterThanOrEqual(2);
+  });
+
+  it("shows a saved challans error with a retry button that reloads", async () => {
+    const user = userEvent.setup();
+    let attempts = 0;
+    const route: MockHandler = () => {
+      attempts += 1;
+      if (attempts === 1) {
+        return {
+          status: 500,
+          body: { detail: "The challan folder could not be read." },
+        };
+      }
+      return { body: structuredClone(challansBody) };
+    };
+    await renderIncomeTax({
+      "GET /api/income-tax/challans": route,
+    });
+
+    expect(
+      await screen.findByText(/could not load saved challans/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("The challan folder could not be read."),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /try again/i }));
+
+    expect(await screen.findByText("26QB_2025-26.pdf")).toBeInTheDocument();
+    expect(
+      callsTo("GET", "/api/income-tax/challans").length,
+    ).toBeGreaterThanOrEqual(2);
+  });
+
+  it("requests fresh data when the year and client filters change", async () => {
+    const user = userEvent.setup();
+    await renderIncomeTax();
+    await screen.findByText("123456789012345");
+    await screen.findByText("26QB_2025-26.pdf");
+
+    expect(callsTo("GET", "/api/income-tax/return-status")).toHaveLength(1);
+    await user.click(
+      screen.getByRole("combobox", { name: /filter return status by year/i }),
+    );
+    await user.click(await screen.findByRole("option", { name: "2024-25" }));
+    await waitFor(() => {
+      expect(
+        callsTo("GET", "/api/income-tax/return-status").length,
+      ).toBeGreaterThanOrEqual(2);
+    });
+
+    expect(callsTo("GET", "/api/income-tax/challans")).toHaveLength(1);
+    await user.click(
+      screen.getByRole("combobox", { name: /filter challans by client/i }),
+    );
+    await user.click(
+      await screen.findByRole("option", { name: /second sample client/i }),
+    );
+    await waitFor(() => {
+      expect(
+        callsTo("GET", "/api/income-tax/challans").length,
+      ).toBeGreaterThanOrEqual(2);
+    });
+  });
+});
