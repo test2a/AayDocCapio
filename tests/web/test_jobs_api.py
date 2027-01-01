@@ -282,6 +282,82 @@ def test_create_job_validation_and_response(build_client, vault):
         queue.shutdown()
 
 
+def test_create_job_checks_gst_tds_credentials_and_mixing(build_client, vault):
+    it_id = _add_sample_client(vault)
+    gst_id = vault.add_update_assessee(
+        name="Sample GST Client",
+        pan="",
+        dob="",
+        password="",
+        gst_username="GSTLOGIN01",
+        gst_password="testpass",
+        enable_income_tax=False,
+        enable_gst=True,
+        enable_tds=False,
+    )
+    tds_id = vault.add_update_assessee(
+        name="Sample TDS Client",
+        pan="AABCT9012H",
+        dob="",
+        password="",
+        tds_username="ABCD12345E",
+        tds_password="testpass",
+        enable_income_tax=False,
+        enable_gst=False,
+        enable_tds=True,
+    )
+    client, ctx = build_client()
+    queue = _attach_queue(ctx, _quick_runner())
+    years = _valid_headers_for_years()[:1]
+    try:
+        mixed = client.post(
+            "/api/jobs",
+            json={"client_ids": [it_id], "years": years,
+                  "doc_types": ["gst_proceedings", "26as"]},
+            headers=REQUEST_HEADERS,
+        )
+        assert mixed.status_code == 400
+        assert "separate job" in mixed.json()["detail"]
+
+        gst_bad = client.post(
+            "/api/jobs",
+            json={"client_ids": [it_id], "years": years,
+                  "doc_types": ["gst_proceedings"]},
+            headers=REQUEST_HEADERS,
+        )
+        assert gst_bad.status_code == 400
+        assert "GST credentials" in gst_bad.json()["detail"]
+
+        gst_ok = client.post(
+            "/api/jobs",
+            json={"client_ids": [gst_id], "years": years,
+                  "doc_types": ["gst_proceedings"]},
+            headers=REQUEST_HEADERS,
+        )
+        assert gst_ok.status_code == 201
+        _wait_terminal(client, gst_ok.json()["job"]["id"])
+
+        tds_bad = client.post(
+            "/api/jobs",
+            json={"client_ids": [it_id], "years": years,
+                  "doc_types": ["tds_challans"]},
+            headers=REQUEST_HEADERS,
+        )
+        assert tds_bad.status_code == 400
+        assert "TDS credentials" in tds_bad.json()["detail"]
+
+        tds_ok = client.post(
+            "/api/jobs",
+            json={"client_ids": [tds_id], "years": years,
+                  "doc_types": ["tds_challans"]},
+            headers=REQUEST_HEADERS,
+        )
+        assert tds_ok.status_code == 201
+        _wait_terminal(client, tds_ok.json()["job"]["id"])
+    finally:
+        queue.shutdown()
+
+
 def test_create_job_rows_per_client_year_with_two_clients(build_client, vault):
     first_id = _add_sample_client(vault)
     second_id = vault.add_update_assessee(

@@ -177,6 +177,7 @@ export function TdsPage() {
         <DownloadsWorkspace
           allowedDocTypes={TDS_DOC_TYPES}
           presetDocType={docType}
+          taxType="tds"
         />
       ) : activeTab === "documents" ? (
         <DocumentsWorkspace downloadsHref="/tds?tab=downloads" />

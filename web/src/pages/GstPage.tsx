@@ -321,6 +321,7 @@ export function GstPage() {
         <DownloadsWorkspace
           allowedDocTypes={GST_DOC_TYPES}
           presetDocType={docType}
+          taxType="gst"
         />
       ) : activeTab === "documents" ? (
         <DocumentsWorkspace downloadsHref="/gst?tab=downloads" />

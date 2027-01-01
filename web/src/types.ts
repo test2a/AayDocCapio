@@ -273,10 +273,22 @@ export interface ReturnStatusRow {
   section: string;
   revised_section: string;
   refund_status: string;
+  filed?: boolean | null;
+  revised?: boolean | null;
+  rectified?: boolean | null;
+  e_verified?: boolean | null;
+  processed?: boolean | null;
+  everify_pending?: boolean | null;
+}
+
+export interface ReturnStatusYearOption {
+  value: string;
+  label: string;
 }
 
 export interface ReturnStatusResponse {
   years: string[];
+  year_options?: ReturnStatusYearOption[];
   rows: ReturnStatusRow[];
 }
 

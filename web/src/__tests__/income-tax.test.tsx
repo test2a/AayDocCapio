@@ -5,6 +5,7 @@ import { IncomeTaxPage } from "@/pages/IncomeTaxPage";
 import {
   callsTo,
   defaultAuthenticatedRoutes,
+  makeSampleJob,
   mockFetch,
   wrapWithProviders,
   type MockHandler,
@@ -75,7 +76,7 @@ describe("income tax page", () => {
 
     expect(await screen.findByText("123456789012345")).toBeInTheDocument();
     expect(screen.getAllByText("Sample Client").length).toBeGreaterThan(0);
-    expect(screen.getByText("AABCP1234F")).toBeInTheDocument();
+    expect(screen.getAllByText("AABCP1234F").length).toBeGreaterThan(0);
     expect(screen.getAllByText("2025-26").length).toBeGreaterThan(0);
     expect(screen.getByText("Filed")).toBeInTheDocument();
     expect(screen.getByText("Filed on 2025-09-05")).toBeInTheDocument();
@@ -110,6 +111,60 @@ describe("income tax page", () => {
     expect(
       screen.getByRole("link", { name: "Computation of Income" }),
     ).toHaveAttribute("href", "/income-tax/computation");
+  });
+
+  it("runs a live return status check for selected clients", async () => {
+    const user = userEvent.setup();
+    const job = makeSampleJob({
+      id: "job-rs",
+      kind: "return_status",
+      status: "completed",
+      message: "Return status check finished.",
+      can_stop: false,
+      client_count: 1,
+      year_labels: ["2025-26"],
+      doc_types: [{ id: "return_status", label: "Return Status" }],
+      progress: { done: 1, total: 1, percent: 100 },
+      rows: [
+        {
+          id: "c1::2025-26",
+          client_id: "c1",
+          name: "Sample Client",
+          pan_masked: "AABXXXXXXX",
+          year_label: "2025-26",
+          status: "ITR processed (10-Sep-2025)",
+          terminal: true,
+        },
+      ],
+      logs: [
+        { seq: 1, ts: "09:00:01", line: "Checked AABXXXXXXX: ITR processed." },
+      ],
+    });
+    await renderIncomeTax({
+      "POST /api/income-tax/return-status/check": {
+        status: 201,
+        body: { job },
+      },
+      "GET /api/jobs/job-rs": { body: { job } },
+    });
+
+    await screen.findByText("123456789012345");
+    await user.click(await screen.findByLabelText(/^Sample Client/i));
+    await user.click(
+      screen.getByRole("button", { name: /^check return status$/i }),
+    );
+
+    await waitFor(() => {
+      expect(
+        callsTo("POST", "/api/income-tax/return-status/check"),
+      ).toHaveLength(1);
+    });
+    const call = callsTo("POST", "/api/income-tax/return-status/check")[0];
+    expect(call.body).toEqual({ client_ids: ["c1"], year: "2025-26" });
+    expect(call.headers["X-Requested-With"]).toBe("AayDocCapioWeb");
+    expect(await screen.findAllByText(/ITR processed/)).not.toHaveLength(0);
+    expect(screen.getByText("job-rs")).toBeInTheDocument();
+    expect(screen.getByText("Checked AABXXXXXXX: ITR processed.")).toBeInTheDocument();
   });
 
   it("embeds scoped Income Tax downloads and documents tabs", async () => {

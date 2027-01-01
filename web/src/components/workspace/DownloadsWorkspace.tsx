@@ -64,15 +64,42 @@ function toggleValue(list: string[], value: string): string[] {
   return list.includes(value) ? list.filter((entry) => entry !== value) : [...list, value];
 }
 
+export type TaxWorkspaceType = "income-tax" | "gst" | "tds";
+
 interface DownloadsWorkspaceProps {
   /** Limit the document types and recent jobs to this tax workspace. */
   allowedDocTypes?: string[];
   presetDocType?: string;
+  /** Show clients that have usable credentials for this tax type. */
+  taxType?: TaxWorkspaceType;
+}
+
+function clientMatchesTaxType(client: Client, taxType: TaxWorkspaceType): boolean {
+  if (taxType === "income-tax") {
+    return (
+      client.enable_income_tax &&
+      client.has_it_credential &&
+      client.id_type === "PAN"
+    );
+  }
+  if (taxType === "gst") {
+    return (
+      client.enable_gst &&
+      client.has_gst_credential &&
+      Boolean(client.gst_username)
+    );
+  }
+  return (
+    client.enable_tds &&
+    client.has_tds_credential &&
+    Boolean(client.tds_username)
+  );
 }
 
 export function DownloadsWorkspace({
   allowedDocTypes,
   presetDocType = "",
+  taxType,
 }: DownloadsWorkspaceProps) {
   const queryClient = useQueryClient();
   const presetAppliedRef = useRef(false);
@@ -87,7 +114,14 @@ export function DownloadsWorkspace({
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
 
   const options = optionsQuery.data;
-  const clients = clientsQuery.data?.clients ?? [];
+  const allClients = clientsQuery.data?.clients ?? [];
+  const clients = useMemo(
+    () =>
+      taxType
+        ? allClients.filter((client) => clientMatchesTaxType(client, taxType))
+        : allClients,
+    [allClients, taxType],
+  );
   const jobs = useMemo(() => {
     const all = jobsQuery.data?.jobs ?? [];
     if (!allowedDocTypes) return all;
@@ -287,11 +321,17 @@ export function DownloadsWorkspace({
                 </div>
               ) : clients.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
-                  No clients found. Add a client first on the{" "}
-                  <Link to="/clients" className="underline underline-offset-4">
-                    Clients page
-                  </Link>
-                  .
+                  {allClients.length === 0 ? (
+                    <>
+                      No clients found. Add a client first on the{" "}
+                      <Link to="/clients" className="underline underline-offset-4">
+                        Clients page
+                      </Link>
+                      .
+                    </>
+                  ) : (
+                    "No clients with saved credentials for this tax type were found. Check the client's sign-in details in Clients."
+                  )}
                 </p>
               ) : visibleClients.length === 0 ? (
                 <p className="text-sm text-muted-foreground">

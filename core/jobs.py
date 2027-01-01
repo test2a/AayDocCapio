@@ -557,14 +557,22 @@ class JobQueue:
                             row["terminal"] = True
                 elif record.error:
                     record.status = "failed"
-                    record.message = "The download job failed."
+                    record.message = (
+                        "The return status check failed."
+                        if record.kind == "return_status"
+                        else "The download job failed."
+                    )
                     for row in record.rows:
                         if not row.get("terminal"):
                             row["status"] = "Failed"
                             row["terminal"] = True
                 else:
                     record.status = "completed"
-                    record.message = "Download job finished."
+                    record.message = (
+                        "Return status check finished."
+                        if record.kind == "return_status"
+                        else "Download job finished."
+                    )
                     for row in record.rows:
                         if not row.get("terminal"):
                             row["terminal"] = True
@@ -601,7 +609,11 @@ class JobQueue:
                         continue
                     record.status = "running"
                     record.started_at = _now()
-                    record.message = "Starting download..."
+                    record.message = (
+                        "Starting return status check..."
+                        if record.kind == "return_status"
+                        else "Starting download..."
+                    )
                     self._emit_job(record)
                     self._save_history()
                 self._run_job(record)

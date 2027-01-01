@@ -124,6 +124,27 @@ def _validate_job_request(ctx: AppContext, body: CreateJobBody) -> tuple[list[di
             raise HTTPException(status_code=400, detail="One of the selected document types is not available.")
         selected_doc_types.append(doc_type_options[key])
 
+    selected_keys = [d["id"] for d in selected_doc_types]
+    if "gst_proceedings" in selected_keys and len(selected_keys) > 1:
+        raise HTTPException(
+            status_code=400,
+            detail="Download GST documents in a separate job from other document types.",
+        )
+    if selected_keys == ["gst_proceedings"]:
+        for client in selected_clients:
+            if "GST" not in ctx.vault.credential_sources(client):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Select clients with saved GST credentials for GST downloads.",
+                )
+    if selected_keys == ["tds_challans"]:
+        for client in selected_clients:
+            if "TDS" not in ctx.vault.credential_sources(client):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Select clients with saved TDS credentials for TDS downloads.",
+                )
+
     return selected_clients, year_labels, selected_doc_types
 
 

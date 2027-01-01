@@ -1286,6 +1286,65 @@ def test_phase1_run_batch_tds_only_login_and_target_aware_callbacks(tmp_path):
     assert logs[-1] == "[System] Batch finished."
 
 
+def test_phase1_run_batch_gst_only_uses_gst_login_and_client_folder(tmp_path):
+    root = tmp_path / "downloads"
+    target = {
+        "id": "gst-1",
+        "pan": "",
+        "name": "Sample Client",
+        "gst_username": "gstuser01",
+        "gst_password": "testpass",
+    }
+    login_calls = []
+    logout_calls = []
+    seen = {}
+
+    async def login_gst(target_arg, context, log_cb, is_running=None):
+        login_calls.append(target_arg["id"])
+        return object()
+
+    async def logout_gst(page, log_cb):
+        logout_calls.append(True)
+
+    async def gst_handler(page, pan, dob, year_specs, out_for_year, log,
+                          set_status, filing_scope="all", is_running=None,
+                          client_dir=None):
+        seen["pan"] = pan
+        seen["client_dir"] = client_dir
+        seen["out"] = out_for_year("AY", "2025-26")
+        set_status(pan, SPEC_AY["ay_label"],
+                   "\u2705 GST Proceedings Downloaded")
+        return {"saved": []}
+
+    hooks, logs, calls, _page, vault, log_store, _browser = _phase1_batch_hooks(
+        handlers={"gst_proceedings": gst_handler},
+        login_gst=login_gst,
+        logout_gst=logout_gst,
+    )
+
+    result = asyncio.run(run_batch(
+        [target], [SPEC_AY], str(root), {"gst_proceedings"}, hooks))
+
+    expected_dir = os.path.join(str(root), "GSTUSER01-Sample Client")
+    assert login_calls == ["gst-1"]
+    assert logout_calls == [True]
+    assert calls["login_itd"] == []
+    assert calls["portal_login"] == []
+    assert seen["pan"] == ""
+    assert seen["client_dir"] == expected_dir
+    assert seen["out"] == os.path.join(expected_dir, "AY_2025_26")
+    assert result.ais_results == {}
+    assert result.last_errors == {}
+    assert any(
+        "GST Proceedings Downloaded" in row["status"]
+        for row in vault.downloads
+    )
+    assert len(vault.downloads) == 1
+    assert vault.downloads[0]["doc_type"] == "gst_proceedings"
+    assert log_store.records
+    assert logs[-1] == "[System] Batch finished."
+
+
 def test_phase1_run_batch_skip_current_skips_handler_and_logs_out(tmp_path):
     root = tmp_path / "downloads"
     target = {

@@ -24,6 +24,7 @@ import { ApiError } from "@/lib/api";
 import { useClients, useIncomeTaxChallans, useReturnStatus } from "@/lib/hooks";
 import { DownloadsWorkspace } from "@/components/workspace/DownloadsWorkspace";
 import { DocumentsWorkspace } from "@/components/workspace/DocumentsWorkspace";
+import { ReturnStatusCheck } from "@/components/workspace/ReturnStatusCheck";
 import { TaxWorkspaceTabs } from "@/components/workspace/TaxWorkspaceTabs";
 import { useWorkspaceTab } from "@/lib/workspace-tabs";
 import type { ChallanRecord, ReturnStatusRow } from "@/types";
@@ -240,6 +241,15 @@ export function IncomeTaxPage() {
     return [...years];
   }, [statusQuery.data?.years, statusYear]);
 
+  const checkYearOptions = useMemo(() => {
+    const options = statusQuery.data?.year_options ?? [];
+    if (options.length > 0) return options;
+    return (statusQuery.data?.years ?? []).map((year) => ({
+      value: year,
+      label: `AY ${year}`,
+    }));
+  }, [statusQuery.data?.year_options, statusQuery.data?.years]);
+
   const challanYears = useMemo(() => {
     const years = new Set(
       challans.map((challan) => challan.year).filter((year) => year !== ""),
@@ -269,6 +279,7 @@ export function IncomeTaxPage() {
         <DownloadsWorkspace
           allowedDocTypes={INCOME_TAX_DOC_TYPES}
           presetDocType={docType}
+          taxType="income-tax"
         />
       ) : activeTab === "documents" ? (
         <DocumentsWorkspace downloadsHref="/income-tax?tab=downloads" />
@@ -314,10 +325,13 @@ export function IncomeTaxPage() {
         <CardHeader>
           <CardTitle className="text-base">Return status</CardTitle>
           <CardDescription>
-            Return status saved by earlier downloads or return-status checks.
+            Run a live check for selected clients, or filter status saved by
+            earlier downloads and checks.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
+          <ReturnStatusCheck yearOptions={checkYearOptions} />
+
           <div className="max-w-xs space-y-2">
             <Label htmlFor="return-status-year">Year</Label>
             <Select
@@ -371,8 +385,8 @@ export function IncomeTaxPage() {
           ) : rows.length === 0 ? (
             <div className="rounded-md border border-dashed p-6 text-center">
               <p className="text-sm text-muted-foreground">
-                No return status has been saved yet. Run a download or
-                return-status check in the desktop app to populate it.
+                No return status has been saved yet. Use Live portal check
+                above or run a filed-returns download to populate it.
               </p>
             </div>
           ) : (

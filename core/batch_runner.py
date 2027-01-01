@@ -66,6 +66,8 @@ class BatchHooks:
     on_target_started: Callable[[dict], None] | None = None
     on_target_finished: Callable[[dict, str, str], None] | None = None
     on_target_path: Callable[[dict, str, str, str], None] | None = None
+    login_gst: Callable | None = None
+    logout_gst: Callable | None = None
 
 
 @dataclass
@@ -85,6 +87,7 @@ async def run_batch(
     result = BatchResult()
     selected_docs = set(selected_docs)
     tds_only_run = selected_docs == {"tds_challans"}
+    gst_only_run = selected_docs == {"gst_proceedings"}
     years_desc = ", ".join(spec["ay_label"] for spec in year_specs)
     hooks.log(
         f"[System] Batch: {len(targets)} client(s) | Year(s): {years_desc} | "
@@ -154,7 +157,54 @@ async def run_batch(
         hooks.log(f"[System Error] Browser init failed: {exc}")
         return result
 
-    if hooks.warmup:
+    async def _open_portal_page(target: dict, pan: str, retry: bool = False):
+        if gst_only_run:
+            if hooks.login_gst is None:
+                raise RuntimeError("GST portal login is not available.")
+            label = "Logging in to GST portal" + (" (retry)..." if retry else "...")
+            for spec in year_specs:
+                set_status(pan, spec["ay_label"], f"\u23f3 {label}")
+            page = await hooks.login_gst(
+                target, context, hooks.log,
+                is_running=lambda: hooks.is_running() and not hooks.skip_current(),
+            )
+            for spec in year_specs:
+                set_status(pan, spec["ay_label"], "\u2705 Logged in to GST portal")
+            return page
+        if retry:
+            for spec in year_specs:
+                set_status(
+                    pan, spec["ay_label"],
+                    "\u23f3 Logging in to ITD (retry)...")
+            return await hooks.login_itd(
+                pan, target.get("password"), hooks.log, context,
+                is_running=lambda: hooks.is_running())
+        for spec in year_specs:
+            set_status(pan, spec["ay_label"], "\u23f3 Logging in to ITD...")
+        if tds_only_run:
+            login_user, login_pwd = hooks.portal_login(target, "tds")
+        else:
+            login_user, login_pwd = hooks.portal_login(target)
+        page = await hooks.login_itd(
+            login_user, login_pwd, hooks.log, context,
+            is_running=lambda: hooks.is_running() and not hooks.skip_current())
+        for spec in year_specs:
+            set_status(pan, spec["ay_label"], "\u2705 Logged in to ITD")
+        return page
+
+    async def _close_portal_page(page, target: dict) -> None:
+        try:
+            if gst_only_run:
+                if hooks.logout_gst is not None:
+                    await hooks.logout_gst(page, hooks.log)
+                else:
+                    await page.close()
+            else:
+                await hooks.logout_itd(page, hooks.log)
+        except Exception:
+            pass
+
+    if hooks.warmup and not gst_only_run:
         try:
             hooks.log("[System] Warming up ITD portal...")
             warmup_page = await context.new_page()
@@ -184,7 +234,14 @@ async def run_batch(
 
             name_safe = "".join(c if c.isalnum() or c in " _-" else "" for c in name)
 
-            def out_for_year(year_type, value, _root=root_dir, _pan=pan,
+            out_ident = pan
+            if gst_only_run:
+                out_ident = (
+                    str(target.get("pan") or "").strip().upper()
+                    or str(target.get("gst_username") or "").strip().upper()
+                )
+
+            def out_for_year(year_type, value, _root=root_dir, _pan=out_ident,
                              _name_safe=name_safe):
                 return os.path.join(
                     _root, f"{_pan}-{_name_safe}",
@@ -197,17 +254,7 @@ async def run_batch(
 
             page = None
             try:
-                for spec in year_specs:
-                    set_status(pan, spec["ay_label"], "\u23f3 Logging in to ITD...")
-                if tds_only_run:
-                    login_user, login_pwd = hooks.portal_login(target, "tds")
-                else:
-                    login_user, login_pwd = hooks.portal_login(target)
-                page = await hooks.login_itd(
-                    login_user, login_pwd, hooks.log, context,
-                    is_running=lambda: hooks.is_running() and not hooks.skip_current())
-                for spec in year_specs:
-                    set_status(pan, spec["ay_label"], "\u2705 Logged in to ITD")
+                page = await _open_portal_page(target, pan)
 
                 if hooks.skip_current():
                     for spec in year_specs:
@@ -216,10 +263,7 @@ async def run_batch(
                         _notify_finished(target, pan, spec["ay_label"])
                     hooks.log(f"[Skip] {pan[:3]}XXXXXXX skipped by user.")
                     if page:
-                        try:
-                            await hooks.logout_itd(page, hooks.log)
-                        except Exception:
-                            pass
+                        await _close_portal_page(page, target)
                     page = None
                     await asyncio.sleep(1)
                     continue
@@ -232,11 +276,29 @@ async def run_batch(
                         continue
                     doc_set_status = (
                         lambda p, yl, t, _dt=doc_type: set_status(p, yl, t, _dt))
+                    handler_kwargs = {
+                        "filing_scope": hooks.filing_scope,
+                        "is_running": lambda: hooks.is_running(),
+                    }
+                    if doc_type == "gst_proceedings":
+                        client_dir = os.path.dirname(
+                            out_for_year(year_specs[0]["year_type"], year_specs[0]["value"])
+                        ) if year_specs else root_dir
+                        ident = (
+                            str(target.get("pan") or "").strip().upper()
+                            or str(target.get("gst_username") or "").strip().upper()
+                        )
+                        if ident:
+                            name_safe = "".join(
+                                c if c.isalnum() or c in " _-" else ""
+                                for c in str(target.get("name") or "")
+                            )
+                            client_dir = os.path.join(
+                                root_dir, f"{ident}-{name_safe}")
+                        handler_kwargs["client_dir"] = client_dir
                     handler_result = await handler(
                         page, pan, dob, year_specs, out_for_year, hooks.log,
-                        doc_set_status,
-                        filing_scope=hooks.filing_scope,
-                        is_running=lambda: hooks.is_running(),
+                        doc_set_status, **handler_kwargs,
                     ) or {}
 
                     if doc_type == "26as":
@@ -276,7 +338,7 @@ async def run_batch(
                                 result.ais_results[key] = "failed"
 
                 if hooks.is_running():
-                    await hooks.logout_itd(page, hooks.log)
+                    await _close_portal_page(page, target)
                     page = None
 
                 hooks.log(f"[Victory] {mask_pan(pan)} done.")
@@ -295,10 +357,7 @@ async def run_batch(
                             f"{QUEUED_FOR_RETRY_PREFIX} \u2014 "
                             f"{hooks.friendly_error(str(exc))}")
                     if page:
-                        try:
-                            await hooks.logout_itd(page, hooks.log)
-                        except Exception:
-                            pass
+                        await _close_portal_page(page, target)
                     retry_queue.append(target)
                 else:
                     friendly = hooks.friendly_error(str(exc))
@@ -313,10 +372,7 @@ async def run_batch(
                             set_status(pan, spec["ay_label"],
                                        f"\u274c Failed \u2014 {friendly}")
                     if page:
-                        try:
-                            await hooks.logout_itd(page, hooks.log)
-                        except Exception:
-                            pass
+                        await _close_portal_page(page, target)
 
             for spec in year_specs:
                 key = (pan, spec["ay_label"])
@@ -353,7 +409,14 @@ async def run_batch(
                 hooks.log(f"[Retry] {name}")
                 name_safe = "".join(c if c.isalnum() or c in " _-" else "" for c in name)
 
-                def out_for_year(year_type, value, _root=root_dir, _pan=pan,
+                out_ident = pan
+                if gst_only_run:
+                    out_ident = (
+                        str(target.get("pan") or "").strip().upper()
+                        or str(target.get("gst_username") or "").strip().upper()
+                    )
+
+                def out_for_year(year_type, value, _root=root_dir, _pan=out_ident,
                                  _name_safe=name_safe):
                     return os.path.join(
                         _root, f"{_pan}-{_name_safe}",
@@ -361,13 +424,7 @@ async def run_batch(
 
                 page = None
                 try:
-                    for spec in year_specs:
-                        set_status(
-                            pan, spec["ay_label"],
-                            "\u23f3 Logging in to ITD (retry)...")
-                    page = await hooks.login_itd(
-                        pan, target.get("password"), hooks.log, context,
-                        is_running=lambda: hooks.is_running())
+                    page = await _open_portal_page(target, pan, retry=True)
 
                     for doc_type in hooks.ordered_doc_types(selected_docs):
                         if not hooks.is_running():
@@ -377,11 +434,26 @@ async def run_batch(
                             continue
                         doc_set_status = (
                             lambda p, yl, t, _dt=doc_type: set_status(p, yl, t, _dt))
+                        handler_kwargs = {
+                            "filing_scope": hooks.filing_scope,
+                            "is_running": lambda: hooks.is_running(),
+                        }
+                        if doc_type == "gst_proceedings":
+                            ident = (
+                                str(target.get("pan") or "").strip().upper()
+                                or str(target.get("gst_username") or "").strip().upper()
+                            )
+                            name_safe = "".join(
+                                c if c.isalnum() or c in " _-" else ""
+                                for c in str(target.get("name") or "")
+                            )
+                            handler_kwargs["client_dir"] = os.path.join(
+                                root_dir,
+                                f"{ident}-{name_safe}" if ident else f"-{name_safe}",
+                            )
                         handler_result = await handler(
                             page, pan, dob, year_specs, out_for_year, hooks.log,
-                            doc_set_status,
-                            filing_scope=hooks.filing_scope,
-                            is_running=lambda: hooks.is_running(),
+                            doc_set_status, **handler_kwargs,
                         ) or {}
                         if doc_type == "26as":
                             for txt_path in (handler_result.get("txt_paths") or {}).values():
@@ -416,7 +488,7 @@ async def run_batch(
                                     else "failed")
 
                     if hooks.is_running():
-                        await hooks.logout_itd(page, hooks.log)
+                        await _close_portal_page(page, target)
                     hooks.log(f"[Retry] {pan_masked} done.")
                 except Exception as exc:
                     hooks.log(f"[Retry Error] {pan_masked}: {exc}")
@@ -428,10 +500,7 @@ async def run_batch(
                             pan, spec["ay_label"],
                             f"\u274c Failed \u2014 {hooks.friendly_error(str(exc))}")
                     if page:
-                        try:
-                            await hooks.logout_itd(page, hooks.log)
-                        except Exception:
-                            pass
+                        await _close_portal_page(page, target)
 
                 for spec in year_specs:
                     key = (pan, spec["ay_label"])

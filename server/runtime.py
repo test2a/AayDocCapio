@@ -71,12 +71,24 @@ def _as_bool(value: Any, default: bool) -> bool:
     return bool(value)
 
 
-def read_web_settings(vault) -> dict:
-    """Read and validate the web settings stored in the vault."""
-    enabled = _as_bool(vault.get_setting("web_enabled", True), True)
-    raw_port = vault.get_setting("web_port", DEFAULT_PORT)
-    raw_mode = vault.get_setting("web_bind_mode", DEFAULT_BIND_MODE)
-    raw_access = vault.get_setting("web_access_mode", DEFAULT_ACCESS_MODE)
+def read_web_settings(vault, overrides: dict | None = None) -> dict:
+    """Read and validate the web settings stored in the vault.
+
+    ``overrides`` lets the standalone server apply command-line choices
+    without writing them back into the shared vault.
+    """
+    overrides = overrides or {}
+    enabled = _as_bool(
+        overrides.get("enabled", vault.get_setting("web_enabled", True)),
+        True,
+    )
+    raw_port = overrides.get("port", vault.get_setting("web_port", DEFAULT_PORT))
+    raw_mode = overrides.get(
+        "bind_mode", vault.get_setting("web_bind_mode", DEFAULT_BIND_MODE)
+    )
+    raw_access = overrides.get(
+        "access_mode", vault.get_setting("web_access_mode", DEFAULT_ACCESS_MODE)
+    )
     return {
         "enabled": enabled,
         "port": validate_port(raw_port),
@@ -171,6 +183,7 @@ class WebServerController:
         version: str,
         prefs_path: str | None = None,
         log: Callable[[str], None] | None = None,
+        settings_override: dict | None = None,
     ):
         self.vault = vault
         self.runtime = runtime
@@ -178,6 +191,7 @@ class WebServerController:
         self.version = version
         self.prefs_path = prefs_path
         self.log = log
+        self.settings_override = dict(settings_override or {})
         self._lock = threading.RLock()
         self._server: _QuietServer | None = None
         self._serve_future: concurrent.futures.Future | None = None
@@ -254,7 +268,7 @@ class WebServerController:
             state = WebServerState()
 
             try:
-                settings = read_web_settings(self.vault)
+                settings = read_web_settings(self.vault, self.settings_override)
             except ValueError as exc:
                 state.enabled = True
                 state.error = str(exc)

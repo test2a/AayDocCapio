@@ -277,6 +277,15 @@ export const api = {
     const query = year ? `?${new URLSearchParams({ year }).toString()}` : "";
     return request<ReturnStatusResponse>(`/api/income-tax/return-status${query}`);
   },
+  checkReturnStatus(body: {
+    client_ids: string[];
+    year: string;
+  }): Promise<{ job: Job }> {
+    return request<{ job: Job }>("/api/income-tax/return-status/check", {
+      method: "POST",
+      body,
+    });
+  },
   getIncomeTaxChallans(params: {
     year?: string;
     clientId?: string;

@@ -12,13 +12,16 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
 
 from automation.challan_index import (
     format_size,
     format_timestamp,
     scan_saved_challans,
 )
+from config import _app_dir, _bundled_dir
 from core.files import _is_link_like
+from core.years import ay_json_path, load_ay_list
 from server.auth import Session
 from server.routers._deps import (
     client_display_map,
@@ -38,6 +41,31 @@ def _text(value: Any) -> str:
     if value is None:
         return ""
     return str(value)
+
+
+class ReturnStatusCheckBody(BaseModel):
+    client_ids: list[str] = Field(default_factory=list)
+    year: str = ""
+
+
+def _mask_pan(pan: str) -> str:
+    pan = str(pan or "")
+    return pan[:3] + "XXXXXXX" if len(pan) >= 3 else "UNKNOWN"
+
+
+def _return_status_year_options() -> list[dict[str, str]]:
+    entries = load_ay_list(ay_json_path(_app_dir(), _bundled_dir()))
+    options: list[dict[str, str]] = []
+    for entry in entries:
+        if not isinstance(entry, dict) or not entry.get("enabled", True):
+            continue
+        year = entry.get("year") if isinstance(entry.get("year"), dict) else {}
+        ay = _text(year.get("AY")).strip()
+        if not ay:
+            continue
+        label = _text(entry.get("label")).strip() or f"AY {ay}"
+        options.append({"value": ay, "label": label})
+    return options
 
 
 def _lookup_challan_target(
@@ -155,6 +183,16 @@ def income_tax_return_status(
                 "section": _text(entry.get("section")),
                 "revised_section": _text(entry.get("revised_section")),
                 "refund_status": _text(entry.get("refund_status")),
+                "filed": bool(entry.get("filed")) if entry.get("filed") is not None else None,
+                "revised": bool(entry.get("revised")) if entry.get("revised") is not None else None,
+                "rectified": bool(entry.get("rectified")) if entry.get("rectified") is not None else None,
+                "e_verified": bool(entry.get("e_verified")) if entry.get("e_verified") is not None else None,
+                "processed": bool(entry.get("processed")) if entry.get("processed") is not None else None,
+                "everify_pending": (
+                    bool(entry.get("everify_pending"))
+                    if entry.get("everify_pending") is not None
+                    else None
+                ),
             })
 
     sorted_years = sorted(years, reverse=True)
@@ -164,7 +202,78 @@ def income_tax_return_status(
     else:
         rows = all_rows
     rows.sort(key=lambda row: (row["year"], row["pan"]), reverse=True)
-    return {"years": sorted_years, "rows": rows}
+    return {
+        "years": sorted_years,
+        "year_options": _return_status_year_options(),
+        "rows": rows,
+    }
+
+
+@router.post("/api/income-tax/return-status/check", status_code=201)
+def income_tax_return_status_check(
+    body: ReturnStatusCheckBody,
+    request: Request,
+    _session: Session = Depends(require_auth_dep),
+):
+    ctx = get_ctx(request)
+    jobs = getattr(ctx, "jobs", None)
+    if jobs is None:
+        raise HTTPException(
+            status_code=503,
+            detail="The job service is not available yet.",
+        )
+
+    year = _text(body.year).strip()
+    year_options = {item["value"] for item in _return_status_year_options()}
+    if not year or year not in year_options:
+        raise HTTPException(
+            status_code=400, detail="Choose an available assessment year."
+        )
+
+    client_ids = [str(cid).strip() for cid in (body.client_ids or []) if str(cid).strip()]
+    if not client_ids:
+        raise HTTPException(status_code=400, detail="Select at least one client.")
+    known = {str(c.get("id") or ""): c for c in ctx.vault.get_all_assessees()}
+    selected = []
+    for cid in client_ids:
+        client = known.get(cid)
+        if client is None:
+            raise HTTPException(
+                status_code=400,
+                detail="One of the selected clients could not be found.",
+            )
+        if "Income Tax" not in ctx.vault.credential_sources(client):
+            raise HTTPException(
+                status_code=400,
+                detail="Select clients with saved Income Tax credentials.",
+            )
+        selected.append(client)
+
+    rows = []
+    for client in selected:
+        cid = str(client.get("id") or "")
+        rows.append({
+            "id": f"{cid}::{year}",
+            "client_id": cid,
+            "name": _text(client.get("name")),
+            "pan_masked": _mask_pan(_text(client.get("pan"))),
+            "year_label": year,
+            "status": "Waiting",
+            "terminal": False,
+        })
+
+    job = jobs.submit(
+        kind="return_status",
+        params={
+            "client_ids": [str(c.get("id") or "") for c in selected],
+            "year": year,
+        },
+        rows=rows,
+        year_labels=[year],
+        doc_types=[{"id": "return_status", "label": "Return Status"}],
+        message="Waiting to check return status.",
+    )
+    return {"job": job}
 
 
 def _challan_list(

@@ -342,6 +342,32 @@ to `/activity`, and Open cases, Due in 7 days, Overdue cases, Linked matters and
 Fee outstanding to `/litigation?kpi=...`; Litigation reads `?kpi=` to apply the
 same filter or open the Matters tab.
 
+### D12 - Standalone server entry point, GST job login and live return-status checks
+
+The web backend can run without PyQt6 through `python -m server` (or the
+convenience launcher `python run_web.py`). `server/__main__.py` reuses
+`WebServerController` and `BackendRuntime`, applies optional per-run CLI
+overrides (`--port`, `--bind`, `--access`, `--force`) through
+`settings_override` without rewriting the vault, and exposes `--show-token`
+and `--rotate-token`. Only Qt-free modules are imported, so the same server
+can be hosted on a machine where the desktop app is not running; the vault,
+download output and settings remain shared.
+
+Shared batch jobs now distinguish GST-only runs: `core/batch_runner.py` accepts
+optional `login_gst`/`logout_gst` hooks, skips the Income Tax warmup path for
+GST jobs, passes the client output folder to the GST handler, and uses PAN or
+GST username for folder identity. `server/job_runner.py` wires the headless GST
+login/logout, and `/api/jobs` rejects mixing `gst_proceedings` with other
+document types and checks GST/TDS credentials before starting those jobs.
+
+The Income Tax workspace can start live ITR processing-status checks through
+`POST /api/income-tax/return-status/check`. The job runs in the shared queue as
+kind `return_status`, uses headless ITD login/logout, calls
+`automation.return_status.check_return_status`, stores the result with the
+existing vault history fields, and streams masked progress through the normal
+job events. `GET /api/income-tax/return-status` now also returns
+`year_options` and the stored status flags.
+
 ### Backend and runtime model
 
 - **FastAPI + Uvicorn + Pydantic**, run in-process on a dedicated background

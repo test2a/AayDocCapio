@@ -38,6 +38,12 @@ RETURN_ROW_FIELDS = {
     "section",
     "revised_section",
     "refund_status",
+    "filed",
+    "revised",
+    "rectified",
+    "e_verified",
+    "processed",
+    "everify_pending",
 }
 
 CHALLAN_FIELDS = {
@@ -190,7 +196,11 @@ def test_return_status_empty_returns_empty_lists(build_client):
     client, _ = build_client()
     res = client.get("/api/income-tax/return-status")
     assert res.status_code == 200
-    assert res.json() == {"years": [], "rows": []}
+    body = res.json()
+    assert body["years"] == []
+    assert body["rows"] == []
+    assert body["year_options"]
+    assert all(set(item) == {"value", "label"} for item in body["year_options"])
 
 
 def test_return_status_rows_years_filter_and_client_mapping(build_client, vault):
@@ -201,7 +211,7 @@ def test_return_status_rows_years_filter_and_client_mapping(build_client, vault)
     res = client.get("/api/income-tax/return-status")
     assert res.status_code == 200
     body = res.json()
-    assert set(body.keys()) == {"years", "rows"}
+    assert set(body.keys()) == {"years", "rows", "year_options"}
     assert body["years"] == ["AY 2025-26", "AY 2024-25", "AY 2023-24"]
     assert len(body["rows"]) == 3
     for row in body["rows"]:
@@ -221,6 +231,12 @@ def test_return_status_rows_years_filter_and_client_mapping(build_client, vault)
         "section": "139(1)",
         "revised_section": "",
         "refund_status": "paid",
+        "filed": True,
+        "revised": False,
+        "rectified": False,
+        "e_verified": True,
+        "processed": True,
+        "everify_pending": False,
     }
 
     older = by_key[(PAN, "AY 2024-25")]

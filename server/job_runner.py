@@ -67,10 +67,113 @@ def _doc_type_options() -> list[dict[str, str]]:
     return items
 
 
+async def _run_return_status_job(vault, queue, job_id: str) -> None:
+    """Live ITR processing-status check for the web queue (F-74)."""
+    from automation.return_status import check_return_status
+
+    params = queue.params(job_id)
+    client_ids = [str(x) for x in (params.get("client_ids") or []) if str(x)]
+    year = str(params.get("year") or "").strip()
+    all_clients = {str(c.get("id") or ""): c for c in vault.get_all_assessees()}
+    targets = [all_clients[cid] for cid in client_ids if cid in all_clients]
+
+    def qlog(message: str) -> None:
+        queue.add_log(job_id, _safe_log_line(message))
+
+    def is_running() -> bool:
+        return not queue.is_cancelled(job_id)
+
+    qlog(
+        f"Starting return status check for {len(targets)} client(s) | AY {year}."
+    )
+    manager = BrowserManager()
+    context = None
+    try:
+        context = await manager.get_context(log_callback=qlog, interactive=False)
+        for target in targets:
+            if not is_running():
+                break
+            cid = str(target.get("id") or "")
+            pan = str(target.get("pan") or "")
+            dob = str(target.get("dob") or "")
+            name = str(target.get("name") or "")
+            row_key = year
+            queue.update_message(job_id, f"Checking {name}...")
+            queue.set_row_status(job_id, cid, row_key, "Logging in to ITD...", terminal=False)
+            page = None
+            try:
+                page = await login_itd(
+                    pan,
+                    target.get("password"),
+                    qlog,
+                    context,
+                    is_running=is_running,
+                )
+                queue.set_row_status(job_id, cid, row_key, "Checking status...", terminal=False)
+                result = await check_return_status(
+                    page, year, qlog, pan=pan, dob=dob
+                )
+                if result.get("ok"):
+                    vault.record_return_status(
+                        pan,
+                        year,
+                        str(result.get("status") or ""),
+                        status_date=str(result.get("status_date") or ""),
+                        filing_date=str(result.get("filing_date") or ""),
+                        ack_no=str(result.get("ack_no") or ""),
+                        filed=result.get("filed"),
+                        section=str(result.get("section") or ""),
+                        revised=result.get("revised"),
+                        revised_section=str(result.get("revised_section") or ""),
+                        rectified=result.get("rectified"),
+                        e_verified=result.get("e_verified"),
+                        processed=result.get("processed"),
+                        refund_status=str(result.get("refund_status") or ""),
+                        everify_pending=result.get("everify_pending"),
+                    )
+                    status_text = str(result.get("status") or "Checked")
+                    if result.get("status_date"):
+                        status_text += f" ({result['status_date']})"
+                    queue.set_row_status(job_id, cid, row_key, status_text, terminal=True)
+                    qlog(f"Checked {mask_pan(pan)}: {status_text}")
+                else:
+                    reason = str(result.get("reason") or "Could not check status.")
+                    queue.set_row_status(
+                        job_id, cid, row_key, f"Could not check - {reason}", terminal=True
+                    )
+                    qlog(f"Could not check {mask_pan(pan)}: {reason}")
+            except Exception as exc:  # noqa: BLE001 - per-client failure is reported
+                friendly = _friendly_error(str(exc))
+                queue.set_row_status(
+                    job_id, cid, row_key, f"Failed - {friendly}", terminal=True
+                )
+                qlog(f"Error checking {mask_pan(pan)}: {friendly}")
+            finally:
+                if page is not None:
+                    try:
+                        await logout_itd(page, qlog)
+                    except Exception:
+                        pass
+            if is_running():
+                await asyncio.sleep(1.0)
+    finally:
+        try:
+            await manager.close()
+        except Exception:
+            pass
+    if queue.is_cancelled(job_id):
+        qlog("Return status check stopped.")
+    else:
+        qlog("Return status check finished.")
+
+
 def create_job_runner(vault, log: Callable[[str], None] | None = None):
     async def runner(queue, job_id: str):
         record = queue.get(job_id)
         if not record:
+            return
+        if record.get("kind") == "return_status":
+            await _run_return_status_job(vault, queue, job_id)
             return
         params = queue.params(job_id)
         client_ids = [str(x) for x in (params.get("client_ids") or []) if str(x)]
@@ -158,6 +261,66 @@ def create_job_runner(vault, log: Callable[[str], None] | None = None):
             # Do not expose local filesystem paths in job rows/events beyond fixed output dir.
             return None
 
+        async def login_gst(target: dict, context, log_cb, is_running=None):
+            from automation.eproc_scheduler import client_key
+            from automation.gst.login import login_gst as portal_gst_login
+
+            page = await context.new_page()
+            try:
+                result = await portal_gst_login(
+                    page,
+                    str(target.get("gst_username") or ""),
+                    str(target.get("gst_password") or ""),
+                    log_cb,
+                )
+            except Exception:
+                try:
+                    await page.close()
+                except Exception:
+                    pass
+                raise
+            reason = str((result or {}).get("reason") or "")
+            ok = bool((result or {}).get("ok")) and reason not in (
+                "credentials", "otp", "locked", "exhausted",
+                "too-many-wrong", "error",
+            )
+            if not ok:
+                if reason == "credentials":
+                    ident = client_key(target)
+                    if ident:
+                        try:
+                            vault.set_client_credential_invalid(ident, True)
+                        except Exception:
+                            pass
+                try:
+                    await page.close()
+                except Exception:
+                    pass
+                if reason == "otp":
+                    raise RuntimeError("GST OTP required - sign in manually.")
+                if reason == "locked":
+                    raise RuntimeError(
+                        "GST account locked - reset the password on the portal."
+                    )
+                if reason == "credentials":
+                    raise RuntimeError("GST login failed - check credentials.")
+                raise RuntimeError(
+                    f"GST login not completed ({reason or 'unknown reason'})."
+                )
+            if is_running is not None and not is_running():
+                try:
+                    await page.close()
+                except Exception:
+                    pass
+                raise RuntimeError("Stopped by user")
+            return page
+
+        async def logout_gst(page, _log_cb):
+            try:
+                await page.close()
+            except Exception:
+                pass
+
         manager = BrowserManager()
         hooks = BatchHooks(
             vault=vault,
@@ -170,6 +333,8 @@ def create_job_runner(vault, log: Callable[[str], None] | None = None):
             ordered_doc_types=ordered_doc_types,
             friendly_error=_friendly_error,
             portal_login=portal_login,
+            login_gst=login_gst,
+            logout_gst=logout_gst,
             is_running=is_running,
             skip_current=lambda: False,
             reset_skip=lambda: None,

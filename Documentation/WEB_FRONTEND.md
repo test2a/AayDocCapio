@@ -2,7 +2,9 @@
 
 AayDocCapio can serve a browser interface from the running desktop app so staff
 can use it from another computer, tablet or phone on the same local network.
-The PyQt6 desktop app stays installed and keeps working normally.
+The PyQt6 desktop app stays installed and keeps working normally. The same
+server can also be started without the desktop app using `python -m server` or
+`python run_web.py`; it uses the same vault, downloads and settings.
 
 Phase 1 provides the server, access gate, dashboard shell, theme/profile
 settings, client management (list/add/edit/delete, import/export, template) and
@@ -49,6 +51,29 @@ disabled.
 If the computer has no usable LAN IPv4 address, LAN mode falls back to
 `127.0.0.1` and says so in Settings. If the LAN address changes, apply the
 settings again (or reopen Settings) to refresh the address.
+
+### Running without the desktop app
+
+Start the browser interface on its own with:
+
+```
+python -m server
+```
+
+`python run_web.py` does the same thing. Both read the saved web settings from
+the vault and share the desktop app's vault, output folders and job queue.
+Useful options:
+
+- `--port 8765`, `--bind lan|localhost`, `--access open|token` - override the
+  saved values for this run without changing the vault;
+- `--force` - start even when the saved web interface setting is disabled;
+- `--vault`, `--static-dir`, `--prefs`, `--log-file` - override data paths;
+- `--show-token` / `--rotate-token` - print the saved access token or replace
+  it, then exit;
+- `--no-browser-check` - skip the background Chromium readiness check.
+
+Press Ctrl+C to stop the server cleanly. The desktop app does not need to be
+running, and the desktop app can still be started later against the same data.
 
 ## What you can do in the browser
 
@@ -104,8 +129,9 @@ search already applied.
   Overview shows saved return status for a selected year (PAN, client, year,
   status, status/filing date, acknowledgment number, section, revised section,
   refund status) and saved Income Tax challans with a download link for each
-  file. Return status comes from earlier desktop return-status checks or
-  downloads; the web page does not run live return-status checks. Quick links
+  file. **Live portal check** runs an ITR processing-status check for selected
+  clients through the job queue, updates each client row live and saves the
+  result to the table. Quick links
   open the Downloads tab preset for 26AS/Form 168 (`26as`), filed returns
   (`filed_returns`), AIS/TIS (`ais_tis`), e-Proceedings (`e_proceedings`), tax
   challans (`challans`) and filed IT forms (`filed_forms`). **Workspaces** links
@@ -125,8 +151,10 @@ search already applied.
   files. **Reconciliation** builds a report workbook from the stored returns and
   downloads it as `GST-Reconciliation-{code}-{fy}.xlsx`. Reports require the
   needed returns to be downloaded on the server first. The Downloads tab lists
-  GST document types (`gst_proceedings`) and the Documents tab browses saved
-  files. **GST Notices & Orders** (`/gst/proceedings`) lists saved notices and
+  GST document types (`gst_proceedings`); GST jobs sign in to the GST portal
+  with the client's GST credentials and save under the client's PAN or GST
+  username folder. The Documents tab browses saved files. **GST Notices &
+  Orders** (`/gst/proceedings`) lists saved notices and
   orders with KPIs, notice-type/status/search filters, linked chains, documents,
   timeline, limitations and mark replied / close / reopen actions; it accepts
   `?case=` preselection.
@@ -494,16 +522,22 @@ Safe file access lives in `core/files.py`:
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
-| GET | `/api/income-tax/return-status?year=` | session | Saved return status rows and available years (`{"years":[...],"rows":[...]}`) |
+| GET | `/api/income-tax/return-status?year=` | session | Saved return status rows, available years and year choices (`{"years":[...],"year_options":[...],"rows":[...]}`) |
+| POST | `/api/income-tax/return-status/check` | session | Start a live return status check job; body `{client_ids, year}` |
 | GET | `/api/income-tax/challans?year=&client_id=` | session | Saved Income Tax challans (`{"challans":[...]}`) |
 | GET | `/api/income-tax/challans/download?path=` | session | Download one saved Income Tax challan file |
 | GET | `/api/tds/challans?year=&client_id=` | session | Saved TDS/TCS challans (`{"challans":[...]}`) |
 | GET | `/api/tds/challans/download?path=` | session | Download one saved TDS/TCS challan file |
 
 Return status rows contain `pan`, `client_id`, `name`, `year`, `status`,
-`status_date`, `filing_date`, `ack_no`, `section`, `revised_section` and
-`refund_status`. The stored history is keyed by PAN; rows are matched to vault
-clients by PAN when possible. Both filters are optional and empty means all.
+`status_date`, `filing_date`, `ack_no`, `section`, `revised_section`,
+`refund_status` and the optional flags `filed`, `revised`, `rectified`,
+`e_verified`, `processed` and `everify_pending`. The stored history is keyed by
+PAN; rows are matched to vault clients by PAN when possible. Both filters are
+optional and empty means all. The live check requires the job service, an
+enabled assessment year from `year_options`, and clients with saved Income Tax
+credentials; it queues a `return_status` job whose rows update through SSE and
+whose results are saved to the return-status history.
 
 Challan entries come from `automation.challan_index.scan_saved_challans` over
 the configured download root and contain `id` (relative path), `filename`,
@@ -958,7 +992,7 @@ or a Python environment.
 | Dashboard changes did not save | Set a profile display name first; layouts are saved per profile in `web_preferences.json`. |
 | Mail Docs says email is not set up yet | Configure SMTP under Settings → Email (or in the desktop app); the web page can still scan clients without SMTP. |
 | Mail Docs send fails for a client | Check the client has an email address and saved documents for the selected year, then scan again; per-client results show the failure reason. |
-| Income Tax return status is empty | Return status is populated by earlier desktop return-status checks or downloads; the web page only reads saved status. |
+| Income Tax return status is empty | Use **Live portal check** on the Income Tax Overview tab (or run a filed-returns download) to populate it. |
 | TDS page cannot generate a new challan | Generating TDS/TCS challans remains a desktop action; the web page lists and downloads saved challans, and its Downloads tab starts the TDS challan download preset. |
 | GST reconciliation cannot be generated | Download the required GST returns for that client, year and GSTIN first; the workbook is built from stored returns only. |
 | GST or challan file download is refused | Paths with `..`, absolute/drive parts, links/junctions or files outside the client's own folder (or not in the challan index) are rejected on purpose. |
