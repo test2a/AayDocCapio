@@ -20,7 +20,7 @@ REQUEST_HEADERS = {"X-Requested-With": "AayDocCapioWeb"}
 
 PAN = "AABCP1234F"
 TAN = "ABCD12345E"
-OTHER_PAN = "AABCP9999Z"
+OTHER_PAN = "AAACP3456F"
 CLIENT_NAME = "Sample Client"
 TDS_CLIENT_NAME = "Sample Deductor"
 DOB = "01-01-1990"

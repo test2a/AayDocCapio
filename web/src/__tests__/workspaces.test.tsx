@@ -16,6 +16,43 @@ import {
 } from "@/test/mockApi";
 import type { Job, JobSummary, LitigationOverviewResponse, MailOptionsResponse, MailScanResponse, MailSendResponse } from "@/types";
 
+const emptyFeeTotals = {
+  fee: 0,
+  billing: 0,
+  reimbursement: 0,
+  agreed: 0,
+  billed: 0,
+  received: 0,
+  outstanding: 0,
+  reimbursed: 0,
+};
+
+const sampleCase = {
+  uid: "it:case-1",
+  module: "it",
+  module_label: "Income Tax",
+  native_id: "AABCP1234F:01:AY_2025_26",
+  client_pan: "AABCP1234F",
+  client_name: "Sample Client",
+  title: "Sample Notice",
+  assessment_year: "2025-26",
+  status: "Open",
+  urgency: "High",
+  case_type: "notice",
+  matter_id: "m1",
+  closed: false,
+  replied: false,
+  ignored: false,
+  issued: "01-Jan-2026",
+  due: "31-Jan-2026",
+  issued_date: "2026-01-01",
+  due_date: "2026-01-31",
+  limitation: "",
+  limitation_date: "",
+  has_limitation: false,
+  is_open: true,
+};
+
 const sampleLitigation: LitigationOverviewResponse = {
   matters: [
     {
@@ -39,6 +76,15 @@ const sampleLitigation: LitigationOverviewResponse = {
       note: "Sample fee note",
     },
   ],
+  fee_totals: {
+    m1: { ...emptyFeeTotals, fee: 25000, billed: 25000, outstanding: 25000 },
+  },
+  all_fee_totals: {
+    ...emptyFeeTotals,
+    fee: 25000,
+    billed: 25000,
+    outstanding: 25000,
+  },
   hearings: { "it:case-1": ["10-Jan-2026"] },
   history: {
     "it:case-1": [
@@ -51,11 +97,53 @@ const sampleLitigation: LitigationOverviewResponse = {
   case_matter_map: { "it:case-1": "m1" },
   case_overrides: {},
   doc_overrides: {},
+  cases: [sampleCase],
+  events: [
+    {
+      eid: "it:case-1|reply_due|doc-1",
+      case_uid: "it:case-1",
+      module: "it",
+      module_label: "Income Tax",
+      kind: "reply_due",
+      kind_label: "Reply due",
+      title: "Reply due for Sample Notice",
+      date: "2026-01-31",
+      state: "pending",
+      urgency: "High",
+      native_doc_id: "doc-1",
+      visible: true,
+    },
+  ],
+  kpis: {
+    total: 1,
+    open: 1,
+    overdue: 0,
+    due7: 0,
+    hearing: 0,
+    closed: 0,
+    matters: 1,
+    linked_cases: 1,
+    ignored: 0,
+    under_appeal: 0,
+    fee_outstanding: 25000,
+    module_counts: { it: 1 },
+  },
+  breakdown: {
+    module_counts: { it: 1 },
+    under_appeal: 0,
+    matters: 1,
+    ignored: 0,
+    linked_cases: 1,
+  },
+  module_labels: { it: "Income Tax", gst: "GST" },
+  event_kind_labels: { reply_due: "Reply due", hearing: "Hearing" },
 };
 
 const emptyLitigation: LitigationOverviewResponse = {
   matters: [],
   fees: [],
+  fee_totals: {},
+  all_fee_totals: { ...emptyFeeTotals },
   hearings: {},
   history: {},
   itat_cases: [],
@@ -64,6 +152,31 @@ const emptyLitigation: LitigationOverviewResponse = {
   case_matter_map: {},
   case_overrides: {},
   doc_overrides: {},
+  cases: [],
+  events: [],
+  kpis: {
+    total: 0,
+    open: 0,
+    overdue: 0,
+    due7: 0,
+    hearing: 0,
+    closed: 0,
+    matters: 0,
+    linked_cases: 0,
+    ignored: 0,
+    under_appeal: 0,
+    fee_outstanding: 0,
+    module_counts: {},
+  },
+  breakdown: {
+    module_counts: {},
+    under_appeal: 0,
+    matters: 0,
+    ignored: 0,
+    linked_cases: 0,
+  },
+  module_labels: {},
+  event_kind_labels: {},
 };
 
 const sampleMailOptions: MailOptionsResponse = {
@@ -198,7 +311,8 @@ afterEach(() => {
 });
 
 describe("litigation page", () => {
-  it("renders matters, fees, hearings and history with summary counts", async () => {
+  it("renders KPIs, case detail, and matters with fees", async () => {
+    const user = userEvent.setup();
     mockFetch(litigationRoutes());
     const { element } = wrapWithProviders(<LitigationPage />);
     render(element);
@@ -209,14 +323,17 @@ describe("litigation page", () => {
         name: /litigation & drafting/i,
       }),
     ).toBeInTheDocument();
-    expect(await screen.findByText("Sample Matter")).toBeInTheDocument();
-    expect(screen.getByText("Sample matter description")).toBeInTheDocument();
+    expect((await screen.findAllByText("Sample Notice")).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Sample history line/)).toBeInTheDocument();
+    expect(screen.getByText("Portfolio mix")).toBeInTheDocument();
+    expect(screen.getAllByText("Total cases").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Deadline summary")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: /matters/i }));
+    expect((await screen.findAllByText("Sample Matter")).length).toBeGreaterThan(0);
     expect(screen.getByText("Sample Fee")).toBeInTheDocument();
-    expect(screen.getByText(/Outstanding: INR 25,000/)).toBeInTheDocument();
+    expect(screen.getByText(/Sample matter description/)).toBeInTheDocument();
     expect(screen.getAllByText(/INR 25,000/).length).toBeGreaterThan(0);
-    expect(screen.getByText(/ITAT 1, GSTAT 0, CESTAT 0/)).toBeInTheDocument();
-    expect(await screen.findByText("10-Jan-2026")).toBeInTheDocument();
-    expect(screen.getByText("Sample history line")).toBeInTheDocument();
   });
 
   it("adds a matter with the right body and CSRF header", async () => {
@@ -225,7 +342,10 @@ describe("litigation page", () => {
     const { element } = wrapWithProviders(<LitigationPage />);
     render(element);
 
-    await screen.findByText("Sample Matter");
+    await screen.findAllByText("Sample Notice");
+    await user.click(screen.getByRole("tab", { name: /matters/i }));
+    const newMatterButtons = await screen.findAllByRole("button", { name: /new matter/i });
+    await user.click(newMatterButtons[0]);
     await user.selectOptions(screen.getByLabelText(/^client$/i), "c1");
     await user.type(screen.getByLabelText(/^matter title$/i), "Sample New Matter");
     await user.type(
@@ -255,7 +375,15 @@ describe("litigation page", () => {
     const { element } = wrapWithProviders(<LitigationPage />);
     render(element);
 
-    await screen.findByText("Sample Matter");
+    await screen.findAllByText("Sample Notice");
+    await user.click(screen.getByRole("tab", { name: /matters/i }));
+    const newMatterButtons = await screen.findAllByRole("button", { name: /new matter/i });
+    await user.click(newMatterButtons[0]);
+    await user.click(screen.getByRole("button", { name: /add matter/i }));
+    expect(
+      await screen.findByText("Enter a matter title."),
+    ).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/^matter title$/i), "Sample New Matter");
     await user.click(screen.getByRole("button", { name: /add matter/i }));
     expect(
       await screen.findByText("Choose a client for this matter."),
@@ -269,7 +397,7 @@ describe("litigation page", () => {
     const { element } = wrapWithProviders(<LitigationPage />);
     render(element);
 
-    expect(await screen.findByText("Sample history line")).toBeInTheDocument();
+    expect(await screen.findByText(/Sample history line/)).toBeInTheDocument();
 
     await user.type(screen.getByLabelText(/^hearing date$/i), "15-Feb-2026");
     await user.click(screen.getByRole("button", { name: /^add hearing$/i }));
@@ -282,7 +410,7 @@ describe("litigation page", () => {
     });
     expect(await screen.findByText("Hearing added.")).toBeInTheDocument();
 
-    await user.type(screen.getByLabelText(/^note$/i), "Sample note text");
+    await user.type(screen.getByLabelText(/^case note$/i), "Sample note text");
     await user.click(screen.getByRole("button", { name: /^add note$/i }));
     await waitFor(() => {
       expect(callsTo("POST", "/api/litigation/notes")).toHaveLength(1);
@@ -295,6 +423,7 @@ describe("litigation page", () => {
   });
 
   it("shows empty states when there are no matters or cases", async () => {
+    const user = userEvent.setup();
     mockFetch(
       litigationRoutes({
         "GET /api/litigation": { body: structuredClone(emptyLitigation) },
@@ -304,11 +433,15 @@ describe("litigation page", () => {
     render(element);
 
     expect(
-      await screen.findByText("No matters yet. Add a matter using the form below."),
+      await screen.findByText(
+        "No litigation cases have been downloaded yet. Download e-Proceedings or GST notices to populate the hub.",
+      ),
     ).toBeInTheDocument();
-    expect(
-      screen.getByText("No cases with hearings or notes are saved yet."),
-    ).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: /matters/i }));
+    const emptyMatters = await screen.findAllByText(
+      "No matters yet. Add a matter using New matter.",
+    );
+    expect(emptyMatters.length).toBeGreaterThan(0);
   });
 
   it("shows a server error with a Try again button", async () => {
@@ -335,7 +468,7 @@ describe("litigation page", () => {
       await screen.findByText("Litigation store is unavailable."),
     ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /try again/i }));
-    expect(await screen.findByText("Sample Matter")).toBeInTheDocument();
+    expect((await screen.findAllByText("Sample Matter")).length).toBeGreaterThan(0);
   });
 });
 
@@ -587,9 +720,13 @@ describe("help page", () => {
       "Downloads",
       "Documents",
       "Income Tax",
+      "Income Tax e-Proceedings",
+      "Computation of Income",
       "GST",
+      "GST Notices & Orders",
       "TDS",
       "Litigation & Drafting",
+      "Litigation drafting workspace",
       "Mail Docs",
       "Activity Log",
       "Dashboard, layout and plugins",
@@ -605,5 +742,6 @@ describe("help page", () => {
     expect(
       screen.getAllByText(/saved passwords in plain text/i).length,
     ).toBeGreaterThan(0);
+    expect(screen.getAllByText(/not legal advice/i).length).toBeGreaterThan(0);
   });
 });

@@ -5,16 +5,24 @@ import type {
   Client,
   ClientInput,
   ClientsMeta,
+  ComputationOptionsResponse,
+  ComputationResponse,
   ConvertFileBody,
   ConvertFileResponse,
   CreateJobBody,
   DashboardLayout,
   DeleteClientResponse,
+  DraftingDraft,
+  DraftingOverviewResponse,
+  EprocProceedingsResponse,
   FilesFoldersResponse,
   FilesListResponse,
   GstOverviewResponse,
   GstPreviewResponse,
+  GstProceedingsActionResponse,
+  GstProceedingsResponse,
   HealthResponse,
+  LitigationFee,
   LitigationHistoryEntry,
   LitigationMatter,
   LitigationOverviewResponse,
@@ -340,6 +348,165 @@ export const api = {
       body,
     });
   },
+  updateLitigationMatter(
+    id: string,
+    body: {
+      client_pan?: string;
+      client_name?: string;
+      title?: string;
+      description?: string;
+    },
+  ): Promise<{ matter: LitigationMatter }> {
+    return request<{ matter: LitigationMatter }>(
+      `/api/litigation/matters/${encodeURIComponent(id)}`,
+      { method: "PUT", body },
+    );
+  },
+  deleteLitigationMatter(id: string): Promise<{ ok: boolean }> {
+    return request<{ ok: boolean }>(
+      `/api/litigation/matters/${encodeURIComponent(id)}`,
+      { method: "DELETE" },
+    );
+  },
+  createLitigationFee(body: {
+    matter_id: string;
+    kind: string;
+    label: string;
+    amount: number;
+    status: string;
+    date?: string;
+    note?: string;
+  }): Promise<{ fee: LitigationFee }> {
+    return request<{ fee: LitigationFee }>("/api/litigation/fees", {
+      method: "POST",
+      body,
+    });
+  },
+  updateLitigationFee(
+    id: string,
+    body: {
+      kind?: string;
+      label?: string;
+      amount?: number;
+      status?: string;
+      date?: string;
+      note?: string;
+    },
+  ): Promise<{ fee: LitigationFee }> {
+    return request<{ fee: LitigationFee }>(
+      `/api/litigation/fees/${encodeURIComponent(id)}`,
+      { method: "PUT", body },
+    );
+  },
+  deleteLitigationFee(id: string): Promise<{ ok: boolean }> {
+    return request<{ ok: boolean }>(
+      `/api/litigation/fees/${encodeURIComponent(id)}`,
+      { method: "DELETE" },
+    );
+  },
+  setLitigationCaseState(body: {
+    case_uid: string;
+    closed?: boolean;
+    ignored?: boolean;
+  }): Promise<{ ok: boolean; case_uid: string; closed: boolean; ignored: boolean }> {
+    return request<{ ok: boolean; case_uid: string; closed: boolean; ignored: boolean }>(
+      "/api/litigation/cases/state",
+      { method: "POST", body },
+    );
+  },
+  markLitigationCaseReplied(caseUid: string): Promise<{
+    ok: boolean;
+    case_uid: string;
+    changed: number;
+  }> {
+    return request<{ ok: boolean; case_uid: string; changed: number }>(
+      "/api/litigation/cases/replied",
+      { method: "POST", body: { case_uid: caseUid } },
+    );
+  },
+  ignoreLitigationEvent(body: {
+    event_uid: string;
+    ignored: boolean;
+  }): Promise<{ ok: boolean; event_uid: string; ignored: boolean }> {
+    return request<{ ok: boolean; event_uid: string; ignored: boolean }>(
+      "/api/litigation/events/ignore",
+      { method: "POST", body },
+    );
+  },
+  linkLitigationCase(body: {
+    case_uid: string;
+    matter_id: string;
+  }): Promise<{ ok: boolean; case_uid: string; matter_id: string }> {
+    return request<{ ok: boolean; case_uid: string; matter_id: string }>(
+      "/api/litigation/cases/link",
+      { method: "POST", body },
+    );
+  },
+  getDraftingOverview(): Promise<DraftingOverviewResponse> {
+    return request<DraftingOverviewResponse>("/api/drafting/overview");
+  },
+  getDraftingDraft(id: string): Promise<{ draft: DraftingDraft }> {
+    return request<{ draft: DraftingDraft }>(
+      `/api/drafting/drafts/${encodeURIComponent(id)}`,
+    );
+  },
+  createDraftingDraft(body: {
+    title?: string;
+    case_uid?: string;
+    matter_id?: string;
+    template_code?: string;
+    content?: string;
+  }): Promise<{ draft: DraftingDraft }> {
+    return request<{ draft: DraftingDraft }>("/api/drafting/drafts", {
+      method: "POST",
+      body,
+    });
+  },
+  updateDraftingDraft(
+    id: string,
+    body: {
+      title?: string;
+      content?: string;
+      case_uid?: string;
+      matter_id?: string;
+      template_code?: string;
+    },
+  ): Promise<{ draft: DraftingDraft }> {
+    return request<{ draft: DraftingDraft }>(
+      `/api/drafting/drafts/${encodeURIComponent(id)}`,
+      { method: "PUT", body },
+    );
+  },
+  deleteDraftingDraft(id: string): Promise<{ ok: boolean }> {
+    return request<{ ok: boolean }>(
+      `/api/drafting/drafts/${encodeURIComponent(id)}`,
+      { method: "DELETE" },
+    );
+  },
+  duplicateDraftingDraft(id: string): Promise<{ draft: DraftingDraft }> {
+    return request<{ draft: DraftingDraft }>(
+      `/api/drafting/drafts/${encodeURIComponent(id)}/duplicate`,
+      { method: "POST", body: {} },
+    );
+  },
+  createDraftingSnapshot(
+    id: string,
+    label = "",
+  ): Promise<{ draft: DraftingDraft }> {
+    return request<{ draft: DraftingDraft }>(
+      `/api/drafting/drafts/${encodeURIComponent(id)}/snapshots`,
+      { method: "POST", body: { label } },
+    );
+  },
+  restoreDraftingSnapshot(
+    id: string,
+    snapshotId: string,
+  ): Promise<{ draft: DraftingDraft }> {
+    return request<{ draft: DraftingDraft }>(
+      `/api/drafting/drafts/${encodeURIComponent(id)}/restore`,
+      { method: "POST", body: { snapshot_id: snapshotId } },
+    );
+  },
   getMailOptions(): Promise<MailOptionsResponse> {
     return request<MailOptionsResponse>("/api/mail/options");
   },
@@ -361,6 +528,65 @@ export const api = {
   getActivity(limit = 200): Promise<ActivityResponse> {
     return request<ActivityResponse>(`/api/activity?limit=${limit}`);
   },
+  getIncomeTaxProceedings(): Promise<EprocProceedingsResponse> {
+    return request<EprocProceedingsResponse>("/api/income-tax/proceedings");
+  },
+  setIncomeTaxCaseClosed(body: {
+    case_id: string;
+    closed: boolean;
+  }): Promise<{ ok: boolean; case_id: string; closed: boolean }> {
+    return request<{ ok: boolean; case_id: string; closed: boolean }>(
+      "/api/income-tax/proceedings/case",
+      { method: "POST", body },
+    );
+  },
+  getGstProceedings(): Promise<GstProceedingsResponse> {
+    return request<GstProceedingsResponse>("/api/gst/proceedings");
+  },
+  gstProceedingsAction(body: {
+    action: "close" | "reopen" | "replied";
+    case_ids: string[];
+  }): Promise<GstProceedingsActionResponse> {
+    return request<GstProceedingsActionResponse>("/api/gst/proceedings/action", {
+      method: "POST",
+      body,
+    });
+  },
+  getGstPreviewYear(params: {
+    clientId: string;
+    reportCode: string;
+    fy: string;
+    gstin?: string;
+  }): Promise<GstPreviewResponse> {
+    const query = new URLSearchParams({
+      client_id: params.clientId,
+      report_code: params.reportCode,
+      fy: params.fy,
+    });
+    if (params.gstin) query.set("gstin", params.gstin);
+    return request<GstPreviewResponse>(
+      `/api/gst/returns/preview-year?${query.toString()}`,
+    );
+  },
+  getComputationOptions(): Promise<ComputationOptionsResponse> {
+    return request<ComputationOptionsResponse>(
+      "/api/income-tax/computation/options",
+    );
+  },
+  getComputation(params: {
+    clientId: string;
+    yearType: string;
+    value: string;
+  }): Promise<ComputationResponse> {
+    const query = new URLSearchParams({
+      client_id: params.clientId,
+      year_type: params.yearType,
+      value: params.value,
+    });
+    return request<ComputationResponse>(
+      `/api/income-tax/computation?${query.toString()}`,
+    );
+  },
 };
 
 export function gstFileDownloadUrl(clientId: string, relPath: string): string {
@@ -381,9 +607,38 @@ export function gstReportDownloadUrl(
   return `/api/gst/reconciliation/download?${query.toString()}`;
 }
 
+export function litigationCalendarUrl(includeClient = false): string {
+  return includeClient
+    ? "/api/litigation/calendar.ics?include_client=1"
+    : "/api/litigation/calendar.ics";
+}
+
 export function fileDownloadUrl(clientId: string, folder: string, path: string): string {
   const query = new URLSearchParams({ client_id: clientId, folder, path });
   return `/api/files/download?${query.toString()}`;
+}
+
+export function incomeTaxProceedingsFileUrl(caseId: string, path: string): string {
+  const query = new URLSearchParams({ case_id: caseId, path });
+  return `/api/income-tax/proceedings/file?${query.toString()}`;
+}
+
+export function gstProceedingsFileUrl(caseId: string, path: string): string {
+  const query = new URLSearchParams({ case_id: caseId, path });
+  return `/api/gst/proceedings/file?${query.toString()}`;
+}
+
+export function computationDownloadUrl(
+  clientId: string,
+  yearType: string,
+  value: string,
+): string {
+  const query = new URLSearchParams({
+    client_id: clientId,
+    year_type: yearType,
+    value,
+  });
+  return `/api/income-tax/computation/download?${query.toString()}`;
 }
 
 export function fileZipUrl(clientId: string, folder: string): string {

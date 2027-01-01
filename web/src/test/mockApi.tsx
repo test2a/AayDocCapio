@@ -715,6 +715,15 @@ export function defaultAuthenticatedRoutes(
         files: structuredClone(sampleFileEntries),
       },
     },
+    "GET /api/mail/options": {
+      body: {
+        years: ["2025-26", "2024-25"],
+        templates: [{ name: "Default", subject: "Your Tax Documents - {ay}" }],
+        active_template: "Default",
+        smtp_configured: false,
+        firm_name: "Sample Firm",
+      },
+    },
   };
   return routes;
 }

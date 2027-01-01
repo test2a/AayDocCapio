@@ -10,8 +10,13 @@ download jobs with live progress and logs (queue, stop, SSE events). Phase 2
 adds the Documents page for browsing, downloading and converting saved files.
 Phase 3 adds the Income Tax, GST, TDS, Litigation & Drafting, Mail Docs,
 Activity Log and Help workspaces. Phase 4 adds editable dashboard layouts and
-the local plugin SDK with a sample plugin. See the ADR for the decisions behind
-each phase.
+the local plugin SDK with a sample plugin. The UX refresh adds the Income Tax
+e-Proceedings and Computation of Income pages, GST Notices & Orders, full-year
+GST preview, the cross-module litigation workbench (clickable KPIs, calendar,
+matters/fees, tribunals, ICS export) and the split-pane litigation drafting
+workspace. See the ADR for the decisions and
+[WEB_UX_RESEARCH.md](WEB_UX_RESEARCH.md) for the research behind the litigation
+and drafting layouts.
 
 ## Starting and stopping
 
@@ -81,26 +86,57 @@ Settings.
   section, revised section, refund status) and saves Income Tax challans found
   on the server with a download link for each file. Return status comes from
   earlier desktop return-status checks or downloads; the web page does not run
-  live return-status checks.
+  live return-status checks. **Workspaces** links to **e-Proceedings**
+  (`/income-tax/proceedings`) and **Computation of Income**
+  (`/income-tax/computation`). The e-Proceedings page has KPIs, case search and
+  filters, overview/documents/appeals/limitations tabs, safe document
+  downloads and close/reopen; it accepts `?case=` preselection. Computation
+  builds Parts A, B and C from saved ITR JSON, 26AS/Form 168 and AIS files,
+  lists coverage gaps and downloads an Excel workbook.
 - **GST** — choose a client and financial year to see stored GST returns,
   ledger windows, available reconciliation reports and GSTINs. **Returns** shows
   each stored return with its files (download a copy through the server) and
   **Preview** loads parsed tables for one return when preview data is
-  available. **Ledgers** lists saved ledger windows and their files.
+  available, and **Preview full year** combines the saved periods for one
+  return type. **Ledgers** lists saved ledger windows and their files.
   **Reconciliation** builds a report workbook from the stored returns and
   downloads it as `GST-Reconciliation-{code}-{fy}.xlsx`. Reports require the
   needed returns to be downloaded on the server first. Quick links open the
-  GST downloads preset (`gst_proceedings`) and Documents.
+  GST downloads preset (`gst_proceedings`) and Documents. **GST Notices &
+  Orders** (`/gst/proceedings`) lists saved notices and orders with KPIs,
+  notice-type/status/search filters, linked chains, documents, timeline,
+  limitations and mark replied / close / reopen actions; it accepts `?case=`
+  preselection.
 - **TDS** — review saved TDS/TCS challans found on the server, filtered by year
   or client, and download a copy of each file. Quick links open the TDS
   challans Downloads preset (`tds_challans`) and Documents. Generating new
   TDS/TCS challans remains a desktop-only action.
-- **Litigation** — summary cards for matters, fee entries (with outstanding
-  amount), hearings and tribunal cases (ITAT, GSTAT, CESTAT). The page lists
-  matters with linked client and fees, shows hearings and history for a
-  selected case, and lets staff add a matter, add a hearing date, or add a
-  note. Matters, hearings, notes and history are stored in the vault's
-  litigation store.
+- **Litigation** — a cross-module workbench for income tax, GST, TDS and
+  tribunal cases. Eight clickable summary cards (total, open, overdue, due in 7
+  days, upcoming hearings, closed, linked matters and fee outstanding) filter
+  the list, with a per-module breakdown line below. Tabs are **Dashboard**,
+  **Calendar**, **Matters** and **Tribunals**. Dashboard is a sortable
+  master-detail table with a side panel for case detail, timeline, history and
+  actions (open case, close/reopen, ignore, mark replied, link to matter, add
+  hearing, add note), plus Next 7 days, Portfolio mix and Matters with fee
+  exposure. Calendar is a Monday-first month grid with reply/hearing/limitation
+  colours, selected-day details, ignore/restore deadline and `.ics` export
+  (client names masked by default). Matters tracks agreed, billed, received and
+  outstanding fees with linked cases and a fee ledger. Tribunals lists ITAT,
+  GSTAT and CESTAT cases. **Open drafting** goes to
+  `/litigation/drafting`.
+- **Litigation drafting** (`/litigation/drafting`) — a three-pane drafting
+  workspace: saved drafts and template gallery on the left; Markdown editor
+  with formatting toolbar, find/replace, autosave, snapshots, restore and
+  Split / Editor / Preview modes in the centre; and a right panel with Sources
+  (linked case/matter, events, history, hearings, add note/hearing), Standards
+  (prayer, grounds and verification clauses to insert) and Checklist
+  (unresolved merge fields and local helpers). Templates include reply to show
+  cause notice, grounds for CIT(A) and ITAT, stay application, written
+  submissions, synopsis and list of dates, condonation of delay and
+  rectification. Drafts can be linked to a case and matter, duplicated, deleted
+  and exported as Markdown or HTML. Drafts and snapshots are stored in the
+  vault setting `web_drafting`.
 - **Mail Docs** — pick a year and **Scan clients** to find saved documents and
   client email addresses, select clients that have an email address, and send
   the documents using the active email template. The page shows the active
@@ -121,7 +157,9 @@ Settings.
   profile; preferences (including the dashboard layout) are saved in
   `web_preferences.json` on the server. Any built-in page can be chosen as the
   default page: `/`, `/clients`, `/downloads`, `/documents`, `/income-tax`,
-  `/gst`, `/tds`, `/litigation`, `/mail`, `/activity`, `/help` and `/settings`.
+  `/income-tax/proceedings`, `/income-tax/computation`, `/gst`,
+  `/gst/proceedings`, `/tds`, `/litigation`, `/litigation/drafting`, `/mail`,
+  `/activity`, `/help` and `/settings`.
 
 Local plugins can add extra menu entries such as **Sample Notice** when enabled
 in desktop Settings; see [Plugins and dashboard layout](#plugins-and-dashboard-layout).
@@ -426,21 +464,85 @@ directory (`<client>/GST-Reports/<FY>/`), so the web route builds the workbook
 in a temporary folder and deletes the folder after the response with a
 background cleanup task.
 
+### e-Proceedings and GST proceedings
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| GET | `/api/income-tax/proceedings` | session | Saved Income Tax e-Proceedings cases, KPIs, radar, sections and limitations |
+| GET | `/api/income-tax/proceedings/file?case_id=&path=` | session | Download one e-Proceedings document after path validation and whitelist check |
+| POST | `/api/income-tax/proceedings/case` | session | Close/reopen a case; body `{case_id, closed}` |
+| GET | `/api/gst/proceedings` | session | Saved GST notices and orders, chains, KPIs and notice types |
+| GET | `/api/gst/proceedings/file?case_id=&path=` | session | Download one GST proceeding document after validation |
+| POST | `/api/gst/proceedings/action` | session | Apply close/reopen/replied action; body `{action, case_ids}` |
+
+File downloads reject empty/NUL/absolute/drive/`.`/`..`/`:` path parts,
+symlinks and Windows junctions/reparse points, check containment and serve only
+files already whitelisted by the case document/list. Case actions require a
+session and the CSRF header.
+
+### Computation of Income
+
+`GET /api/income-tax/computation/options` lists enabled AY/TY labels from
+`assessment_years.json`. `GET /api/income-tax/computation?client_id=&year_type=&value=`
+validates the client and year, discovers ITR JSON, 26AS and AIS sources, and
+returns Part A, Part B, Part C, coverage, gaps and `available` (never absolute
+paths, filenames, DOB or passwords). `GET /api/income-tax/computation/download`
+rebuilds the workbook in a temporary folder and returns the `.xlsx` file with
+cleanup after the response. Malformed ITR JSON returns `400`; unreadable 26AS
+or AIS files become coverage gaps.
+
+`GET /api/gst/returns/preview-year` combines the saved periods for one return
+type for a client/FY, with the same validation and ledger rejection as the
+monthly preview.
+
 ### Litigation (`/api/litigation`)
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
-| GET | `/api/litigation` | session | Full litigation overview from the vault store |
+| GET | `/api/litigation` | session | Full litigation overview: matters, fees, cases, events, KPIs and breakdown |
+| GET | `/api/litigation/calendar.ics?include_client=0` | session | All-day ICS export; masks client names unless `include_client=1` |
 | POST | `/api/litigation/matters` | session | Add a matter; body `{client_pan, client_name, title, description}`; returns `201` `{"matter":...}` |
-| POST | `/api/litigation/hearings` | session | Add a hearing date; body `{case_uid, date_label}`; returns `{"hearings":[...]}` |
-| POST | `/api/litigation/notes` | session | Add a case note; body `{case_uid, note}`; returns `{"history":[...]}` |
+| PUT | `/api/litigation/matters/{id}` | session | Update matter fields |
+| DELETE | `/api/litigation/matters/{id}` | session | Delete a matter |
+| POST | `/api/litigation/fees` | session | Add a fee/billing/reimbursement entry |
+| PUT | `/api/litigation/fees/{id}` | session | Update a fee entry |
+| DELETE | `/api/litigation/fees/{id}` | session | Delete a fee entry |
+| POST | `/api/litigation/cases/state` | session | Close/reopen or ignore/unignore a case; body `{case_uid, closed?, ignored?}` |
+| POST | `/api/litigation/cases/replied` | session | Mark open reply deadlines on a case replied |
+| POST | `/api/litigation/cases/link` | session | Link/unlink a case to a matter; body `{case_uid, matter_id}` |
+| POST | `/api/litigation/events/ignore` | session | Hide/restore a deadline; body `{event_uid, ignored}` |
+| POST | `/api/litigation/hearings` | session | Add a hearing date; body `{case_uid, date_label}` |
+| POST | `/api/litigation/notes` | session | Add a case note; body `{case_uid, note}` |
 
-The overview returns `matters`, `fees`, `hearings`, `history`, `itat_cases`,
-`gstat_cases`, `cestat_cases`, `case_matter_map`, `case_overrides` and
-`doc_overrides`. Notes are stored as history entries (`kind: "note"`) in the
-vault litigation store. Adding a matter requires a title and either a client
-name or PAN; hearing and note requests require a case id and a date or note.
-Validation failures return `400`.
+The overview runs `core.litigation.adapters.collect_all` (Qt-free income tax,
+GST, ITAT, GSTAT and CESTAT adapters) and returns `matters`, `fees`,
+`fee_totals`, `all_fee_totals`, `hearings`, `history`, `itat_cases`,
+`gstat_cases`, `cestat_cases`, `case_matter_map`, `case_overrides`,
+`doc_overrides`, `cases`, `events`, `kpis`, `breakdown`, `module_labels` and
+`event_kind_labels`. Notes are stored as history entries (`kind: "note"`).
+Adding a matter requires a title and either a client name or PAN; fee entries
+validate kind, status, label and non-negative amount. ICS events use stable UIDs
+from event ids with all-day dates and omit client identity by default.
+
+### Litigation drafting (`/api/drafting`)
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| GET | `/api/drafting/overview` | session | Built-in templates, standard clauses and draft summaries |
+| GET | `/api/drafting/drafts/{id}` | session | Full draft with snapshots summary |
+| POST | `/api/drafting/drafts` | session | Create a draft (optionally from a template); returns `201` |
+| PUT | `/api/drafting/drafts/{id}` | session | Update title/content/case/matter/template |
+| DELETE | `/api/drafting/drafts/{id}` | session | Delete a draft |
+| POST | `/api/drafting/drafts/{id}/duplicate` | session | Duplicate a draft; returns `201` |
+| POST | `/api/drafting/drafts/{id}/snapshots` | session | Save a snapshot with optional label |
+| POST | `/api/drafting/drafts/{id}/restore` | session | Restore content from a snapshot |
+
+Drafts and up to 20 snapshots per draft are stored in the vault setting
+`web_drafting` (plain Markdown/JSON, no secrets). Content is limited to 500,000
+characters, titles to 200, and 200 drafts. Creating from a template fills merge
+fields from the linked case/matter server-side (`client_name`, `pan`, `ay`,
+`case_title`, `case_ref`, `authority`, `firm_name`, `date`). Validation failures
+return `400`; unknown drafts or snapshots return `404`.
 
 ### Mail Docs (`/api/mail`)
 
@@ -495,8 +597,10 @@ dashboard?}`; `dashboard` is `{"widgets": [{"id", "w", "h", "order",
 widget ids, integer sizes and order) and clamps width to 1–3, height to 1–4
 and order to 0–9999. `default_page` must be one of the built-in page paths in
 `server/prefs.py` (`/`, `/clients`, `/downloads`, `/documents`,
-`/income-tax`, `/gst`, `/tds`, `/litigation`, `/mail`, `/activity`, `/help`,
-`/settings`); any other value returns `400`. Layouts are stored per profile in
+`/income-tax`, `/income-tax/proceedings`, `/income-tax/computation`, `/gst`,
+`/gst/proceedings`, `/tds`, `/litigation`, `/litigation/drafting`, `/mail`,
+`/activity`, `/help`, `/settings`); any other value returns `400`. Layouts are
+stored per profile in
 `web_preferences.json`.
 The dashboard grid merges saved entries with `/api/registry` widgets, applies
 defaults for new widgets, hides unknown ids, and lets staff move, resize,

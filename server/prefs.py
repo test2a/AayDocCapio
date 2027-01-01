@@ -13,8 +13,10 @@ import uuid
 
 VALID_THEMES = ("system", "light", "dark")
 VALID_DEFAULT_PAGES = (
-    "/", "/clients", "/downloads", "/documents", "/income-tax", "/gst",
-    "/tds", "/litigation", "/mail", "/activity", "/help", "/settings",
+    "/", "/clients", "/downloads", "/documents", "/income-tax",
+    "/income-tax/proceedings", "/income-tax/computation", "/gst",
+    "/gst/proceedings", "/tds", "/litigation", "/litigation/drafting",
+    "/mail", "/activity", "/help", "/settings",
 )
 
 

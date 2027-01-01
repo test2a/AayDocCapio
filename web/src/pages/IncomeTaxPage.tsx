@@ -255,6 +255,25 @@ export function IncomeTaxPage() {
 
       <Card>
         <CardHeader>
+          <CardTitle className="text-base">Workspaces</CardTitle>
+          <CardDescription>
+            e-Proceedings opens a case workspace for notices, hearings and saved
+            case documents. Computation of Income reads saved ITR JSON, 26AS /
+            Form 168 and AIS files to build a computation you can download.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-wrap gap-2">
+          <Button asChild variant="outline">
+            <Link to="/income-tax/proceedings">Open e-Proceedings</Link>
+          </Button>
+          <Button asChild variant="outline">
+            <Link to="/income-tax/computation">Computation of Income</Link>
+          </Button>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
           <CardTitle className="text-base">Return status</CardTitle>
           <CardDescription>
             Return status saved by earlier downloads or return-status checks.

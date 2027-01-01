@@ -26,8 +26,13 @@ import {
   gstFileDownloadUrl,
   gstReportDownloadUrl,
 } from "@/lib/api";
-import { useClients, useGstOverview, useGstPreview } from "@/lib/hooks";
-import type { GstFile, GstReturnRecord } from "@/types";
+import {
+  useClients,
+  useGstOverview,
+  useGstPreview,
+  useGstPreviewYear,
+} from "@/lib/hooks";
+import type { GstFile, GstPreviewTable, GstReturnRecord } from "@/types";
 
 type TabId = "returns" | "ledgers" | "reconciliation";
 
@@ -121,6 +126,57 @@ function FileLinks({
   );
 }
 
+function PreviewTables({ tables }: { tables: GstPreviewTable[] }) {
+  return (
+    <>
+      {tables.map((table, tableIndex) => (
+        <div key={`${table.name}-${tableIndex}`} className="space-y-2">
+          <h4 className="text-sm font-medium">{table.name}</h4>
+          <div className="overflow-x-auto rounded-md border">
+            <table className="w-full text-sm">
+              <caption className="sr-only">
+                Preview table: {table.name}
+              </caption>
+              <thead>
+                <tr className="border-b bg-muted/50">
+                  {table.headers.map((header) => (
+                    <th
+                      key={header}
+                      scope="col"
+                      className="whitespace-nowrap px-3 py-2 text-left font-medium"
+                    >
+                      {header}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {table.rows.slice(0, 50).map((row, rowIndex) => (
+                  <tr key={rowIndex} className="border-b last:border-0">
+                    {table.headers.map((header) => (
+                      <td
+                        key={header}
+                        className="whitespace-nowrap px-3 py-2"
+                      >
+                        {formatCell(row[header])}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {table.rows.length > 50 ? (
+            <p className="text-xs text-muted-foreground">
+              Showing the first 50 of {table.rows.length} rows.
+            </p>
+          ) : null}
+        </div>
+      ))}
+    </>
+  );
+}
+
 export function GstPage() {
   const queryClient = useQueryClient();
   const clientsQuery = useClients();
@@ -130,6 +186,12 @@ export function GstPage() {
   const [fy, setFy] = useState("");
   const [activeTab, setActiveTab] = useState<TabId>("returns");
   const [previewTarget, setPreviewTarget] = useState<GstReturnRecord | null>(null);
+  const [yearReportCode, setYearReportCode] = useState("");
+  const [yearPreviewTarget, setYearPreviewTarget] = useState<{
+    report_code: string;
+    report_title: string;
+    gstin: string;
+  } | null>(null);
 
   useEffect(() => {
     if (!clientId && clients.length > 0) {
@@ -145,6 +207,38 @@ export function GstPage() {
   const fyChoices = overview?.fy_choices ?? [];
   const effectiveFy = fy || overview?.fy || fyChoices[0] || "";
 
+  const yearReportChoices: {
+    code: string;
+    title: string;
+    gstin: string;
+  }[] = [];
+  const seenYearReports = new Set<string>();
+  for (const record of returns) {
+    if (!record.report_code || seenYearReports.has(record.report_code)) {
+      continue;
+    }
+    seenYearReports.add(record.report_code);
+    yearReportChoices.push({
+      code: record.report_code,
+      title: record.report_title || record.report_code,
+      gstin: record.gstin,
+    });
+  }
+
+  useEffect(() => {
+    const codes: string[] = [];
+    for (const record of returns) {
+      if (record.report_code && !codes.includes(record.report_code)) {
+        codes.push(record.report_code);
+      }
+    }
+    if (codes.length === 0) {
+      setYearReportCode("");
+    } else if (!codes.includes(yearReportCode)) {
+      setYearReportCode(codes[0]);
+    }
+  }, [returns, yearReportCode]);
+
   const previewQuery = useGstPreview(Boolean(clientId && previewTarget), {
     clientId: clientId || "",
     reportCode: previewTarget?.report_code ?? "",
@@ -153,6 +247,17 @@ export function GstPage() {
     fy: previewTarget?.fy_key || effectiveFy,
   });
   const previewTables = previewQuery.data?.tables ?? [];
+
+  const yearPreviewQuery = useGstPreviewYear(
+    Boolean(clientId && effectiveFy && yearPreviewTarget),
+    {
+      clientId: clientId || "",
+      reportCode: yearPreviewTarget?.report_code ?? "",
+      fy: effectiveFy,
+      gstin: yearPreviewTarget?.gstin || undefined,
+    },
+  );
+  const yearPreviewTables = yearPreviewQuery.data?.tables ?? [];
 
   function refreshOverview() {
     void queryClient.invalidateQueries({ queryKey: ["gst-overview"] });
@@ -169,6 +274,9 @@ export function GstPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button asChild variant="outline">
+            <Link to="/gst/proceedings">Open GST Notices &amp; Orders</Link>
+          </Button>
           <Button asChild variant="outline">
             <Link to="/downloads?docType=gst_proceedings">
               <Download aria-hidden="true" />
@@ -241,6 +349,8 @@ export function GstPage() {
                     setClientId(value);
                     setFy("");
                     setPreviewTarget(null);
+                    setYearPreviewTarget(null);
+                    setYearReportCode("");
                   }}
                 >
                   <SelectTrigger id="gst-client" aria-label="Client">
@@ -263,6 +373,8 @@ export function GstPage() {
                   onValueChange={(value) => {
                     setFy(value);
                     setPreviewTarget(null);
+                    setYearPreviewTarget(null);
+                    setYearReportCode("");
                   }}
                   disabled={overviewQuery.isPending || fyChoices.length === 0}
                 >
@@ -359,6 +471,66 @@ export function GstPage() {
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-4">
+                    {returns.length > 0 && effectiveFy ? (
+                      yearReportChoices.length === 0 ? (
+                        <p className="text-sm text-muted-foreground">
+                          No full-year report is available for these returns.
+                        </p>
+                      ) : (
+                        <div className="flex flex-wrap items-end gap-3 rounded-md border p-3">
+                          <div className="space-y-2">
+                            <Label htmlFor="gst-full-year-report">
+                              Full-year report
+                            </Label>
+                            <Select
+                              value={yearReportCode || yearReportChoices[0].code}
+                              onValueChange={(value) =>
+                                setYearReportCode(value)
+                              }
+                            >
+                              <SelectTrigger
+                                id="gst-full-year-report"
+                                aria-label="Full-year report"
+                                className="w-[18rem]"
+                              >
+                                <SelectValue placeholder="Choose a report" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {yearReportChoices.map((choice) => (
+                                  <SelectItem
+                                    key={choice.code}
+                                    value={choice.code}
+                                  >
+                                    {choice.code}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => {
+                              const target =
+                                yearReportChoices.find(
+                                  (choice) => choice.code === yearReportCode,
+                                ) ?? yearReportChoices[0];
+                              if (target) {
+                                setYearPreviewTarget({
+                                  report_code: target.code,
+                                  report_title: target.title,
+                                  gstin: target.gstin,
+                                });
+                              }
+                            }}
+                          >
+                            <Eye aria-hidden="true" />
+                            Preview full year
+                          </Button>
+                        </div>
+                      )
+                    ) : null}
+
                     {returns.length === 0 ? (
                       <p className="text-sm text-muted-foreground">
                         No GST returns are stored for this client yet.
@@ -526,56 +698,77 @@ export function GstPage() {
                             The preview has no tables.
                           </p>
                         ) : (
-                          previewTables.map((table, tableIndex) => (
-                            <div
-                              key={`${table.name}-${tableIndex}`}
-                              className="space-y-2"
-                            >
-                              <h4 className="text-sm font-medium">{table.name}</h4>
-                              <div className="overflow-x-auto rounded-md border">
-                                <table className="w-full text-sm">
-                                  <caption className="sr-only">
-                                    Preview table: {table.name}
-                                  </caption>
-                                  <thead>
-                                    <tr className="border-b bg-muted/50">
-                                      {table.headers.map((header) => (
-                                        <th
-                                          key={header}
-                                          scope="col"
-                                          className="whitespace-nowrap px-3 py-2 text-left font-medium"
-                                        >
-                                          {header}
-                                        </th>
-                                      ))}
-                                    </tr>
-                                  </thead>
-                                  <tbody>
-                                    {table.rows.slice(0, 50).map((row, rowIndex) => (
-                                      <tr
-                                        key={rowIndex}
-                                        className="border-b last:border-0"
-                                      >
-                                        {table.headers.map((header) => (
-                                          <td
-                                            key={header}
-                                            className="whitespace-nowrap px-3 py-2"
-                                          >
-                                            {formatCell(row[header])}
-                                          </td>
-                                        ))}
-                                      </tr>
-                                    ))}
-                                  </tbody>
-                                </table>
-                              </div>
-                              {table.rows.length > 50 ? (
-                                <p className="text-xs text-muted-foreground">
-                                  Showing the first 50 of {table.rows.length} rows.
-                                </p>
-                              ) : null}
-                            </div>
-                          ))
+                          <PreviewTables tables={previewTables} />
+                        )}
+                      </section>
+                    ) : null}
+
+                    {yearPreviewTarget ? (
+                      <section
+                        aria-label="Full-year preview"
+                        className="space-y-3 rounded-md border p-4"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <h3 className="text-sm font-medium">
+                              Full-year preview:{" "}
+                              {yearPreviewTarget.report_title} ({effectiveFy})
+                            </h3>
+                            {yearPreviewTarget.gstin ? (
+                              <p className="text-xs text-muted-foreground">
+                                {yearPreviewTarget.gstin}
+                              </p>
+                            ) : null}
+                          </div>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setYearPreviewTarget(null)}
+                          >
+                            <X aria-hidden="true" />
+                            Close full-year preview
+                          </Button>
+                        </div>
+
+                        {yearPreviewQuery.isPending ? (
+                          <div
+                            className="space-y-2"
+                            aria-label="Loading full-year preview"
+                          >
+                            <p className="text-sm text-muted-foreground">
+                              Loading full-year preview...
+                            </p>
+                            <Skeleton className="h-16 w-full" />
+                          </div>
+                        ) : yearPreviewQuery.isError ? (
+                          <Alert variant="destructive">
+                            <AlertTitle>
+                              Could not load the full-year preview
+                            </AlertTitle>
+                            <AlertDescription className="space-y-2">
+                              <p>
+                                {errorText(
+                                  yearPreviewQuery.error,
+                                  "Something went wrong. Please try again.",
+                                )}
+                              </p>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => void yearPreviewQuery.refetch()}
+                              >
+                                Try again
+                              </Button>
+                            </AlertDescription>
+                          </Alert>
+                        ) : yearPreviewTables.length === 0 ? (
+                          <p className="text-sm text-muted-foreground">
+                            The full-year preview has no tables.
+                          </p>
+                        ) : (
+                          <PreviewTables tables={yearPreviewTables} />
                         )}
                       </section>
                     ) : null}

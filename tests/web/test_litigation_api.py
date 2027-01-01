@@ -13,6 +13,8 @@ REQUEST_HEADERS = {"X-Requested-With": "AayDocCapioWeb"}
 OVERVIEW_KEYS = {
     "matters",
     "fees",
+    "fee_totals",
+    "all_fee_totals",
     "hearings",
     "history",
     "itat_cases",
@@ -21,6 +23,12 @@ OVERVIEW_KEYS = {
     "case_matter_map",
     "case_overrides",
     "doc_overrides",
+    "cases",
+    "events",
+    "kpis",
+    "breakdown",
+    "module_labels",
+    "event_kind_labels",
 }
 
 MATTER_FIELDS = {
@@ -71,7 +79,10 @@ def test_empty_overview_returns_expected_shape(build_client):
     assert res.status_code == 200
     body = res.json()
     assert set(body.keys()) == OVERVIEW_KEYS
-    for key in ("matters", "fees", "itat_cases", "gstat_cases", "cestat_cases"):
+    for key in (
+        "matters", "fees", "itat_cases", "gstat_cases", "cestat_cases",
+        "cases", "events",
+    ):
         assert body[key] == [], key
     for key in (
         "hearings",
@@ -79,8 +90,12 @@ def test_empty_overview_returns_expected_shape(build_client):
         "case_matter_map",
         "case_overrides",
         "doc_overrides",
+        "fee_totals",
     ):
         assert body[key] == {}, key
+    assert body["kpis"]["total"] == 0
+    assert body["kpis"]["open"] == 0
+    assert body["all_fee_totals"]["outstanding"] == 0
 
 
 def test_create_matter_returns_201_and_appears_in_overview(build_client):

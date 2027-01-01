@@ -429,6 +429,9 @@ def create_app(ctx: AppContext) -> FastAPI:
         ("litigation", "Litigation"),
         ("mail", "Mail"),
         ("activity", "Activity"),
+        ("proceedings", "Proceedings"),
+        ("computation", "Computation"),
+        ("drafting", "Drafting"),
     ):
         try:
             _mod = __import__(f"server.routers.{_mod_name}", fromlist=["router"])

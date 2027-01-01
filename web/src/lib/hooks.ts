@@ -30,6 +30,15 @@ export const queryKeys = {
   litigation: ["litigation"] as const,
   mailOptions: ["mail-options"] as const,
   activity: (limit: number) => ["activity", limit] as const,
+  incomeTaxProceedings: ["income-tax-proceedings"] as const,
+  gstProceedings: ["gst-proceedings"] as const,
+  gstPreviewYear: (clientId: string, reportCode: string, fy: string, gstin: string) =>
+    ["gst-preview-year", clientId, reportCode, fy, gstin] as const,
+  computationOptions: ["computation-options"] as const,
+  computation: (clientId: string, yearType: string, value: string) =>
+    ["computation", clientId, yearType, value] as const,
+  draftingOverview: ["drafting-overview"] as const,
+  draftingDraft: (id: string) => ["drafting-draft", id] as const,
 };
 
 export function useHealth() {
@@ -254,6 +263,86 @@ export function useActivity(limit = 200) {
   return useQuery({
     queryKey: queryKeys.activity(limit),
     queryFn: () => api.getActivity(limit),
+    retry: false,
+  });
+}
+
+export function useIncomeTaxProceedings() {
+  return useQuery({
+    queryKey: queryKeys.incomeTaxProceedings,
+    queryFn: () => api.getIncomeTaxProceedings(),
+    retry: false,
+  });
+}
+
+export function useGstProceedings() {
+  return useQuery({
+    queryKey: queryKeys.gstProceedings,
+    queryFn: () => api.getGstProceedings(),
+    retry: false,
+  });
+}
+
+export function useGstPreviewYear(
+  enabled: boolean,
+  params: {
+    clientId: string;
+    reportCode: string;
+    fy: string;
+    gstin?: string;
+  },
+) {
+  return useQuery({
+    queryKey: queryKeys.gstPreviewYear(
+      params.clientId,
+      params.reportCode,
+      params.fy,
+      params.gstin ?? "",
+    ),
+    queryFn: () => api.getGstPreviewYear(params),
+    enabled,
+    retry: false,
+  });
+}
+
+export function useComputationOptions() {
+  return useQuery({
+    queryKey: queryKeys.computationOptions,
+    queryFn: () => api.getComputationOptions(),
+    retry: false,
+  });
+}
+
+export function useComputation(
+  enabled: boolean,
+  params: { clientId: string; yearType: string; value: string },
+) {
+  return useQuery({
+    queryKey: queryKeys.computation(
+      params.clientId,
+      params.yearType,
+      params.value,
+    ),
+    queryFn: () => api.getComputation(params),
+    enabled:
+      enabled && Boolean(params.clientId) && Boolean(params.yearType) && Boolean(params.value),
+    retry: false,
+  });
+}
+
+export function useDraftingOverview() {
+  return useQuery({
+    queryKey: queryKeys.draftingOverview,
+    queryFn: () => api.getDraftingOverview(),
+    retry: false,
+  });
+}
+
+export function useDraftingDraft(id: string | null | undefined, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.draftingDraft(id ?? ""),
+    queryFn: () => api.getDraftingDraft(id as string),
+    enabled: Boolean(id) && enabled,
     retry: false,
   });
 }

@@ -118,6 +118,10 @@ describe("gst page", () => {
     expect(gstDocs.getAttribute("href")).toBe(
       "/downloads?docType=gst_proceedings",
     );
+    const proceedings = screen.getByRole("link", {
+      name: /open gst notices & orders/i,
+    });
+    expect(proceedings.getAttribute("href")).toBe("/gst/proceedings");
     const browse = screen.getByRole("link", {
       name: /browse saved documents/i,
     });
@@ -202,6 +206,96 @@ describe("gst page", () => {
     expect(screen.queryByText("Outward supplies")).not.toBeInTheDocument();
   });
 
+  it("loads a full-year preview for a return report and closes it", async () => {
+    const user = userEvent.setup();
+    await renderGst({
+      "GET /api/gst/returns/preview-year": {
+        body: {
+          tables: [
+            {
+              name: "Full-year outward supplies",
+              headers: ["Period", "Taxable Value"],
+              rows: [{ Period: "Apr-Sep 2025", "Taxable Value": 450000 }],
+            },
+          ],
+        },
+      },
+    });
+    await screen.findByText("GSTR-1 - Outward supplies");
+
+    expect(
+      screen.getByRole("combobox", { name: "Full-year report" }),
+    ).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "Preview full year" }),
+    );
+
+    expect(
+      await screen.findByRole("heading", {
+        name: /full-year preview: gstr-1 - outward supplies \(2025-26\)/i,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText("Full-year outward supplies"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Apr-Sep 2025")).toBeInTheDocument();
+    expect(screen.getByText("450000")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(callsTo("GET", "/api/gst/returns/preview-year")).toHaveLength(1);
+    });
+
+    await user.click(
+      screen.getByRole("button", { name: /close full-year preview/i }),
+    );
+    expect(
+      screen.queryByText("Full-year outward supplies"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows an error and retries when the full-year preview fails", async () => {
+    const user = userEvent.setup();
+    let attempts = 0;
+    await renderGst({
+      "GET /api/gst/returns/preview-year": () => {
+        attempts += 1;
+        if (attempts === 1) {
+          return {
+            status: 500,
+            body: { detail: "Full-year preview could not be built." },
+          };
+        }
+        return {
+          body: {
+            tables: [
+              {
+                name: "Full-year summary",
+                headers: ["Period", "Taxable Value"],
+                rows: [{ Period: "Apr-Sep 2025", "Taxable Value": 450000 }],
+              },
+            ],
+          },
+        };
+      },
+    });
+    await screen.findByText("GSTR-1 - Outward supplies");
+
+    await user.click(
+      screen.getByRole("button", { name: "Preview full year" }),
+    );
+    expect(
+      await screen.findByText("Could not load the full-year preview"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Full-year preview could not be built."),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(
+      await screen.findByText("Full-year summary"),
+    ).toBeInTheDocument();
+    expect(attempts).toBeGreaterThanOrEqual(2);
+  });
+
   it("shows reconciliation reports with a download link", async () => {
     const user = userEvent.setup();
     await renderGst();
@@ -247,6 +341,9 @@ describe("gst page", () => {
         "No GST returns are stored for this client yet.",
       ),
     ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Preview full year" }),
+    ).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Ledgers" }));
     expect(

@@ -385,9 +385,86 @@ export interface LitigationHistoryEntry {
   label: string;
 }
 
+export interface LitigationCase {
+  uid: string;
+  module: string;
+  module_label: string;
+  native_id: string;
+  client_pan: string;
+  client_name: string;
+  title: string;
+  assessment_year: string;
+  status: string;
+  urgency: string;
+  case_type: string;
+  matter_id: string;
+  closed: boolean;
+  replied: boolean;
+  ignored: boolean;
+  issued: string;
+  due: string;
+  issued_date: string;
+  due_date: string;
+  limitation: string;
+  limitation_date: string;
+  has_limitation: boolean;
+  is_open: boolean;
+}
+
+export interface LitigationEvent {
+  eid: string;
+  case_uid: string;
+  module: string;
+  module_label: string;
+  kind: string;
+  kind_label: string;
+  title: string;
+  date: string;
+  state: string;
+  urgency: string;
+  native_doc_id: string;
+  visible: boolean;
+}
+
+export interface LitigationKpis {
+  total: number;
+  open: number;
+  overdue: number;
+  due7: number;
+  hearing: number;
+  closed: number;
+  matters: number;
+  linked_cases: number;
+  ignored: number;
+  under_appeal: number;
+  fee_outstanding: number;
+  module_counts: Record<string, number>;
+}
+
+export interface LitigationBreakdown {
+  module_counts: Record<string, number>;
+  under_appeal: number;
+  matters: number;
+  ignored: number;
+  linked_cases: number;
+}
+
+export interface FeeTotals {
+  fee: number;
+  billing: number;
+  reimbursement: number;
+  agreed: number;
+  billed: number;
+  received: number;
+  outstanding: number;
+  reimbursed: number;
+}
+
 export interface LitigationOverviewResponse {
   matters: LitigationMatter[];
   fees: LitigationFee[];
+  fee_totals: Record<string, FeeTotals>;
+  all_fee_totals: FeeTotals;
   hearings: Record<string, string[]>;
   history: Record<string, LitigationHistoryEntry[]>;
   itat_cases: Array<Record<string, unknown>>;
@@ -396,6 +473,65 @@ export interface LitigationOverviewResponse {
   case_matter_map: Record<string, string>;
   case_overrides: Record<string, boolean>;
   doc_overrides: Record<string, Record<string, unknown>>;
+  cases: LitigationCase[];
+  events: LitigationEvent[];
+  kpis: LitigationKpis;
+  breakdown: LitigationBreakdown;
+  module_labels: Record<string, string>;
+  event_kind_labels: Record<string, string>;
+}
+
+export interface DraftingTemplate {
+  code: string;
+  title: string;
+  forum: string;
+  description: string;
+  fields: string[];
+  body: string;
+}
+
+export interface DraftingStandard {
+  id: string;
+  title: string;
+  kind: string;
+  text: string;
+}
+
+export interface DraftingDraftSummary {
+  id: string;
+  title: string;
+  case_uid: string;
+  matter_id: string;
+  template_code: string;
+  created: string;
+  updated: string;
+  word_count: number;
+  preview: string;
+}
+
+export interface DraftingSnapshotSummary {
+  id: string;
+  label: string;
+  created: string;
+}
+
+export interface DraftingDraft {
+  id: string;
+  title: string;
+  case_uid: string;
+  matter_id: string;
+  template_code: string;
+  content: string;
+  created: string;
+  updated: string;
+  word_count: number;
+  snapshots: DraftingSnapshotSummary[];
+}
+
+export interface DraftingOverviewResponse {
+  templates: DraftingTemplate[];
+  standards: DraftingStandard[];
+  drafts: DraftingDraftSummary[];
 }
 
 export interface MailTemplateOption {
@@ -447,6 +583,312 @@ export interface MailSendResponse {
 export interface ActivityResponse {
   email_log: string[];
   jobs: JobSummary[];
+}
+
+export interface EprocDoc {
+  id: string;
+  kind: string;
+  title: string;
+  section: string;
+  issued: string;
+  served: string;
+  reply_deadline: string;
+  urg: string;
+  triggered_by: string;
+  remands: string;
+  parent: string;
+  note: string;
+  files: string[];
+  inferred: Record<string, unknown>;
+  status: string;
+  responded: boolean;
+  viewed_by_ao: string;
+  responded_on: string;
+  responses: Array<Record<string, unknown>>;
+  din: string;
+}
+
+export interface EprocAppealStep {
+  label: string;
+  date: string;
+  done: boolean;
+}
+
+export interface EprocAppeal {
+  id: string;
+  forum: string;
+  against: string;
+  filed: string;
+  status: string;
+  grounds: string;
+  steps: EprocAppealStep[];
+}
+
+export interface EprocHearing {
+  notice_ref: string;
+  vc_datetime: string;
+  status: string;
+  reason: string;
+  request_date: string;
+  itd_response_date: string;
+  recording_url: string;
+  join_link: string;
+  vc_password: string;
+  files: string[];
+}
+
+export interface EprocAssessee {
+  name: string;
+  pan: string;
+  email: string;
+  phone: string;
+  ward: string;
+  umbrella: string;
+}
+
+export interface EprocLimitation {
+  key: string;
+  title: string;
+  provision: string;
+  due_date: string;
+  status: string;
+  elapsed_pct: number;
+  source_doc: string;
+}
+
+export interface EprocCase {
+  id: string;
+  pan: string;
+  name: string;
+  ays: string[];
+  case_open: boolean;
+  remanded: boolean;
+  assessee: EprocAssessee;
+  docs: EprocDoc[];
+  appeals: EprocAppeal[];
+  proc_name: string;
+  year_label: string;
+  downloaded_at: string;
+  inferred_links: boolean;
+  hearings: EprocHearing[];
+  vc_requestable: boolean;
+  owner: string;
+  represented: boolean;
+  limitations: EprocLimitation[];
+  doc_counts: Record<string, number>;
+  related_ids: string[];
+}
+
+export interface EprocKpis {
+  cases: number;
+  open_cases: number;
+  fresh_notices: number;
+  due7: number;
+  due15: number;
+  under_appeal: number;
+  closed_by_order: number;
+  remanded: number;
+  overdue_limitations: number;
+  awaiting_reply?: number;
+}
+
+export interface EprocRadarRow {
+  today: number;
+  d7: number;
+  d15: number;
+  d30: number;
+}
+
+export interface EprocProceedingsResponse {
+  cases: EprocCase[];
+  kpis: EprocKpis;
+  radar: Record<string, EprocRadarRow>;
+  sections: string[];
+}
+
+export interface GstProcDoc {
+  id: string;
+  kind: string;
+  title: string;
+  label: string;
+  files: string[];
+}
+
+export interface GstTimelineEntry {
+  key: string;
+  case_id: string;
+  kind: string;
+  title: string;
+  date_text: string;
+  status: string;
+  files: string[];
+  parent: string;
+  source: string;
+  note: string;
+}
+
+export interface GstLimitation {
+  key: string;
+  title: string;
+  provision: string;
+  due_date: string;
+  status: string;
+  elapsed_pct: number;
+  source_doc: string;
+  basis: string;
+}
+
+export interface GstCaseBrief {
+  id: string;
+  title: string;
+  reference: string;
+  status: string;
+  is_order: boolean;
+  issued: string;
+  case_open: boolean;
+}
+
+export interface GstProceedingCase {
+  id: string;
+  client_key: string;
+  client_name: string;
+  gstin: string;
+  trade_name: string;
+  notice_type: string;
+  title: string;
+  reference: string;
+  description: string;
+  section: string;
+  issued: string;
+  issued_raw: string;
+  due: string;
+  due_raw: string;
+  raw_status: string;
+  status: string;
+  responded: boolean;
+  is_order: boolean;
+  amount: string;
+  amount_value: number;
+  doc_id: string;
+  app_def_id: string;
+  case_id: string;
+  order_id: string;
+  reply_id: string;
+  detail_url: string;
+  arn: string;
+  appln_cd: string;
+  case_source: string;
+  downloaded_at: string;
+  legacy_ref_id: boolean;
+  case_open: boolean;
+  remanded: boolean;
+  portal_closed: boolean;
+  chain_key: string;
+  detail_kind: string;
+  hearing_date: string;
+  reply_due_date: string;
+  payment_due_date: string;
+  order_date: string;
+  period_from: string;
+  period_to: string;
+  case_tpe_cd: string;
+  case_type_name: string;
+  has_appeal_order: boolean;
+  has_appeal: boolean;
+  linked_case_ref: string;
+  linked_order: GstCaseBrief | null;
+  chains: GstCaseBrief[];
+  docs: GstProcDoc[];
+  history: GstTimelineEntry[];
+  limitations: GstLimitation[];
+}
+
+export interface GstProceedingsKpis {
+  total: number;
+  open: number;
+  orders: number;
+  files: number;
+  demand: number;
+  notices: number;
+  limitations: number;
+  cases: number;
+  open_cases: number;
+  fresh_notices: number;
+  due7: number;
+  due15: number;
+  overdue: number;
+  under_appeal: number;
+  closed_by_order: number;
+  remanded: number;
+  replied: number;
+  overdue_limitations: number;
+}
+
+export interface GstProceedingsResponse {
+  cases: GstProceedingCase[];
+  kpis: GstProceedingsKpis;
+  notice_types: string[];
+}
+
+export interface GstProceedingsActionResponse {
+  action: string;
+  changed: number;
+  message: string;
+}
+
+export interface ComputationYearOption {
+  label: string;
+  year_type: "AY" | "TY";
+  value: string;
+}
+
+export interface ComputationOptionsResponse {
+  years: ComputationYearOption[];
+}
+
+export interface ComputationCoverage {
+  itr_found: boolean;
+  itr_filings: string[];
+  statement_found: boolean;
+  statement_kind: string;
+  ais_found: boolean;
+  tis_found: boolean;
+  gaps: string[];
+  description: string;
+}
+
+export interface ComputationRow {
+  section: string;
+  label: string;
+  amount: number;
+  source: string;
+}
+
+export interface ComputationReconciliationRow {
+  kind: string;
+  key: string;
+  label: string;
+  itr_amount: number | null;
+  source_amount: number | null;
+  difference: number;
+  state: string;
+}
+
+export interface ComputationResponse {
+  available: boolean;
+  client_id: string;
+  client_name: string;
+  year_type: string;
+  value: string;
+  label: string;
+  coverage: ComputationCoverage;
+  message: string;
+  rows_a: ComputationRow[];
+  rows_b: ComputationRow[];
+  reconciliation: ComputationReconciliationRow[];
+  ais_item_count: number;
+  gaps: string[];
+  download_url: string;
 }
 
 export interface PreferencesResponse {

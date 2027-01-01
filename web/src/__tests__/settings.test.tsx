@@ -51,6 +51,33 @@ describe("settings page", () => {
     });
   });
 
+  it("shows read-only server, email and plugin details", async () => {
+    mockFetch(
+      defaultAuthenticatedRoutes({
+        registry: {
+          body: {
+            version: 1,
+            widgets: [],
+            plugins: [
+              {
+                id: "sample_notice",
+                name: "Sample Notice",
+                description: "Example plugin",
+              },
+            ],
+          },
+        },
+      }),
+    );
+    const { element } = wrapWithProviders(<App />, "/settings");
+    render(element);
+
+    expect(await screen.findByText("Server and remote access")).toBeInTheDocument();
+    expect(await screen.findByText(/not configured yet/i)).toBeInTheDocument();
+    expect(await screen.findByText("Sample Notice")).toBeInTheDocument();
+    expect(screen.getByText(/http:\/\/127\.0\.0\.1:8765\//)).toBeInTheDocument();
+  });
+
   it("shows the about section with version and auth mode", async () => {
     mockFetch(defaultAuthenticatedRoutes());
     const { element } = wrapWithProviders(<App />, "/settings");

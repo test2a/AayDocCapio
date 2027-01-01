@@ -72,6 +72,27 @@ const helpSections: HelpSection[] = [
       "Choose a year to see return filing status for saved clients.",
       "The challan list shows saved challan files for Income Tax payments.",
       "Return status and saved challan files are shown for the year you choose.",
+      "Use Workspaces to open e-Proceedings or build a Computation of Income from saved documents.",
+    ],
+  },
+  {
+    id: "income-tax-proceedings",
+    title: "Income Tax e-Proceedings",
+    intro: "Review saved e-Proceedings cases in a case workspace.",
+    points: [
+      "Open e-Proceedings from the Income Tax page to see the saved cases and their documents.",
+      "Download case documents to this device, and close or reopen a case when work is finished or resumes.",
+      "Limitation dates shown in the workspace are computed guidance from saved dates and are not legal advice.",
+    ],
+  },
+  {
+    id: "computation",
+    title: "Computation of Income",
+    intro: "Build a computation of income from documents already saved on this server.",
+    points: [
+      "Computation of Income reads saved ITR JSON, 26AS / Form 168 and AIS files for the chosen client and year.",
+      "Download the finished computation as an Excel file.",
+      "The server uses saved date of birth and PAN while building the computation and never returns them to the browser.",
     ],
   },
   {
@@ -81,7 +102,18 @@ const helpSections: HelpSection[] = [
     points: [
       "Pick a client and a financial year to see GSTINs, returns and ledgers found on the server.",
       "Open a return to preview its saved files or download them to this device.",
+      "Preview full year combines the saved periods for one return type into a single preview.",
       "Saved reports can be downloaded from the same page.",
+    ],
+  },
+  {
+    id: "gst-proceedings",
+    title: "GST Notices & Orders",
+    intro: "Track GST notices and orders for each client in a case workspace.",
+    points: [
+      "Open GST Notices & Orders from the GST page to see saved notices and orders.",
+      "Mark a case as replied, or close and reopen cases as work progresses.",
+      "Limitation guidance shown for cases is computed from saved dates and is not legal advice.",
     ],
   },
   {
@@ -92,17 +124,31 @@ const helpSections: HelpSection[] = [
       "Choose a year or a client to narrow the list of saved TDS challans.",
       "The list shows the client, year, document type and file size.",
       "Use the download action on a row to save that file to this device.",
+      "TDS challan generation remains in the desktop app.",
     ],
   },
   {
     id: "litigation",
     title: "Litigation & Drafting",
-    intro: "Track matters, fees, hearings and notes for tribunal and court work.",
+    intro: "Track cases, matters, deadlines, hearings and fees for income tax, GST and tribunal work in one place.",
     points: [
-      "Add a matter by choosing a client and giving the matter a short title and description.",
-      "Fees linked to a matter are listed under it with amount and status.",
-      "Choose a case reference to see hearing dates and history, then add a hearing date or a note.",
-      "The summary cards show the counts of matters, fee entries, hearings and tribunal cases.",
+      "The summary cards count total cases, open cases, overdue deadlines, deadlines due in 7 days, upcoming hearings, closed cases, linked matters and fees outstanding. Select a card to filter the case list.",
+      "Dashboard lists every case from e-Proceedings, GST notices and tribunal records. Select a row to see its detail, timeline, history and actions such as close, reopen, ignore, mark replied, link to a matter, add a hearing date or add a note.",
+      "Calendar shows reply deadlines, hearings and limitation dates in a month grid. Download .ics exports deadlines without client names by default.",
+      "Matters groups linked cases with agreed, billed, received and outstanding fee amounts. Add or edit a matter and record fees, billing or reimbursements against it.",
+      "Tribunals lists saved ITAT, GSTAT and CESTAT cases. Limitation dates and next milestones are computed guidance, not legal advice.",
+    ],
+  },
+  {
+    id: "litigation-drafting",
+    title: "Litigation drafting workspace",
+    intro: "Draft, review and export litigation documents linked to your cases and matters.",
+    points: [
+      "Open Litigation drafting from the Litigation page. Choose a template or start a blank draft, then link it to a case and matter so client details fill in.",
+      "Use Split, Editor or Preview to work on the text and see the rendered preview side by side. Drag the pane dividers to resize the workspace.",
+      "Save snapshots before large edits and restore an earlier version from the snapshot list.",
+      "The right panel shows case sources and lets you insert standard clauses, add a hearing date or note, and run local checklist checks such as unresolved merge fields.",
+      "Export a draft as Markdown or HTML, or print it from the browser. Drafts are saved on this server and contain no client passwords or dates of birth.",
     ],
   },
   {
@@ -114,6 +160,7 @@ const helpSections: HelpSection[] = [
       "Tick the clients you want and press Send mail. Clients without an email address cannot be selected.",
       "The server uses the active template from the desktop app for every message.",
       "Email sending only works after SMTP is set up in the desktop app under Settings > Email Settings.",
+      "Email templates and SMTP settings remain managed in the desktop app.",
       "Every send is recorded in the email log on the Activity Log page.",
     ],
   },

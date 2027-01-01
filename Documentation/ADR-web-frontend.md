@@ -1,8 +1,10 @@
 # ADR: Local Web Frontend on the LAN (F-74)
 
 - **Date:** 2027-01-01
-- **Status:** Accepted — Phases 0, 1, 2, 3 and 4 implemented (all workspace
-  screens included). Plan: `PlansofThisProject/F-74_extensible_web_frontend.md`.
+- **Status:** Accepted — Phases 0, 1, 2, 3 and 4 implemented, plus the web UX
+  refresh for e-Proceedings, Computation, GST proceedings, the litigation
+  workbench and the drafting workspace. Plan:
+  `PlansofThisProject/F-74_extensible_web_frontend.md`.
 - **Issue:** [#74](https://github.com/test2a/AayDocCapio/issues/74)
 
 ## Context
@@ -59,7 +61,9 @@ the Documents page and safe server-side file API (browse, download, zip,
 26AS/AIS conversions). Phase 3 added the Income Tax, GST, TDS, Litigation &
 Drafting, Mail Docs, Activity Log and Help workspaces with their session-gated
 APIs (see D8). Phase 4 added editable per-profile dashboard layouts, local
-plugin discovery and the sample plugin.
+plugin discovery and the sample plugin. The UX refresh (see D9) added the
+remaining desktop-parity web workspaces and the litigation/drafting discovery
+from online research and GitHub issues #129 and #131.
 
 ### D4 — Commit the built frontend (`web/dist`)
 
@@ -174,7 +178,8 @@ fetches copies.
 
 Phase 3 exposes the remaining workspaces through dedicated routers under
 `server/routers/` (`tax.py`, `gst.py`, `litigation.py`, `mail.py`,
-`activity.py`, shared helpers in `_deps.py`). All endpoints require a session
+`activity.py`, shared helpers in `_deps.py`). The UX refresh adds
+`proceedings.py`, `computation.py` and `drafting.py`. All endpoints require a session
 and mutating calls require the CSRF header. The web workspaces show saved or
 vault data and start new downloads through the existing Downloads presets; they
 do not duplicate desktop-only portal actions.
@@ -188,9 +193,12 @@ do not duplicate desktop-only portal actions.
   is currently in the challan index for the matching type (traversal, absolute/
   drive paths, NUL bytes and link-like components are rejected). The page links
   to Downloads presets (`26as`, `filed_returns`, `ais_tis`, `e_proceedings`,
-  `challans`, `filed_forms` for Income Tax; `tds_challans` for TDS). Downloaded
-  e-Proceedings files are browsed in Documents. Generating new TDS/TCS
-  challans remains desktop-only.
+  `challans`, `filed_forms` for Income Tax; `tds_challans` for TDS). The
+  e-Proceedings workspace (`proceedings.py`, `/api/income-tax/proceedings`) and
+  Computation of Income (`computation.py`, `/api/income-tax/computation`) show
+  saved cases and build Part A/B/C computations with Excel download. Downloaded
+  files can also be browsed in Documents. Generating new TDS/TCS challans
+  remains desktop-only.
 - **GST (`gst.py`)** — `GET /api/gst/overview?client_id=&fy=` returns stored
   returns, ledger windows, report specs, FY choices and GSTINs for a client
   under the configured download root. `GET /api/gst/returns/preview` parses
@@ -203,13 +211,18 @@ do not duplicate desktop-only portal actions.
   directory, the web route saves into a temporary folder and removes it with a
   background cleanup task after the response. Reports need the required
   returns downloaded first. The page links to the `gst_proceedings` Downloads
-  preset and Documents.
-- **Litigation (`litigation.py`)** — `GET /api/litigation` returns matters,
-  fees, hearings, history, ITAT/GSTAT/CESTAT cases and case/document overrides
-  from `core.litigation.store.LitigationStore` in the vault.
-  `POST /api/litigation/matters`, `/hearings` and `/notes` add a matter, a
-  hearing date, or a note (stored as history). The UI shows the summary cards,
-  matters with linked fees, hearings and history, and the add forms.
+  preset and Documents. `GET /api/gst/returns/preview-year` combines saved
+  periods for a full-year preview, and `proceedings.py` exposes
+  `/api/gst/proceedings` with whitelisted document downloads and
+  close/reopen/replied actions.
+- **Litigation (`litigation.py`)** — `GET /api/litigation` returns the vault
+  store data plus unified `cases`/`events` from the Qt-free
+  `core.litigation.adapters.collect_all`, KPI and breakdown values and per-case
+  fee totals. Matter/fee CRUD, case state (close/reopen/ignore), mark replied,
+  event ignore/restore, case-to-matter linking, hearings, notes and an
+  all-day `.ics` export are session-gated with CSRF on mutations. The ICS
+  export omits client names unless `include_client=1`. The UI implements the
+  research-derived hub (see D9).
 - **Mail Docs (`mail.py`)** — `GET /api/mail/options` returns enabled years,
   template names/subjects, active template, firm name and a boolean
   `smtp_configured`; it never returns SMTP host, username, password or other
@@ -234,6 +247,36 @@ do not duplicate desktop-only portal actions.
   checks and GST/e-Proceedings downloads beyond the existing download handlers)
   and TDS/TCS challan generation stay in the desktop app; the web starts
   download jobs through Downloads presets and displays saved/vault data.
+
+### D9 — Web UX refresh: litigation hub and drafting workspace not tied to Qt
+
+The web view is a distinct browser experience and is not constrained by the
+PyQt6 desktop layouts. Online research into tax practice management and
+litigation drafting tools, plus GitHub issues #129 (reviewed mockup) and #131
+(F-131 drafting phases), drove these choices (details in
+`Documentation/WEB_UX_RESEARCH.md`):
+
+- **Litigation hub** — eight clickable KPI cards, a master-detail sortable
+  table, a side panel with timeline/history/actions, a Monday-first month
+  calendar with ignore/restore and ICS export, matter fee cards and ledger,
+  and a tribunal tab. Data comes from the existing Qt-free litigation adapters
+  and store; no desktop widgets are imported.
+- **Drafting workspace** — a three-pane split editor with resizable dividers,
+  live React-rendered Markdown preview (no raw HTML injection), template
+  gallery with server-side merge fields, standard clauses, case sources,
+  autosave/snapshots/restore, local deterministic checklist and Markdown/HTML
+  export. Drafts live in vault setting `web_drafting` plain Markdown/JSON and
+  never include passwords or DOB. AI chat, redlining and citation checks from
+  later F-131 phases stay out of scope for this slice and the UI does not claim
+  legal advice.
+- **Proceedings and Computation** — e-Proceedings and GST proceedings reuse
+  the Qt-free model builders and strict file whitelists; Computation builds on
+  the existing computation core. Case links from the hub pass `?case=` to the
+  proceedings pages for preselection.
+- **Security** — all new endpoints require a session, all mutations require
+  the CSRF header, file endpoints reject traversal/absolute/drive/NUL/link-like
+  paths against a case whitelist, and no server paths, secrets or DOB appear in
+  responses.
 
 ### Backend and runtime model
 

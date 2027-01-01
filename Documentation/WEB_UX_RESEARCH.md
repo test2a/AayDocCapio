@@ -1,0 +1,167 @@
+# Web UX research: tax practice, notice management and litigation drafting
+
+Research notes for the F-74 web frontend (branch
+`feature/74_extensible_web_frontend`), dated 2027-01-01. The goal was to look at
+how established tax, notice-management and litigation-drafting products lay out
+their pages, tables, client records and split-screen editors, and to bring the
+useful ideas into the browser interface without the constraints of the PyQt6
+desktop screens.
+
+## Sources reviewed
+
+### Tax practice and notice management
+
+- TaxDome (practice management, client portal, workflow boards, document
+  checklists) - https://www.taxdome.com/
+- Canopy (tax practice management, client tasks, document requests, notices) -
+  https://www.canopy.co/
+- Karbon (workflow and matter tracking) - https://karbonhq.com/
+- Clio (matter-centric dashboard, tasks, calendars and fee tracking) -
+  https://www.clio.com/
+- PracticePanther and MyCase (matter dashboards, trust/fee balances, calendar
+  views) - https://www.practicepanther.com/ and https://www.mycasesite.com/
+- ClearTax / Zoho Books GST notice trackers and Indian tax utility portals
+  (notice status views, reply deadlines, document lists) -
+  https://cleartax.in/ and https://www.zoho.com/books/
+
+Common patterns across these products:
+
+1. **One clickable summary row** at the top (open work, overdue, due this
+   week, hearings, fees outstanding) that filters the main list instead of
+   opening separate reports.
+2. **Master-detail tables** with sortable column headers, a persistent side
+   panel for the selected row, and a timeline/history underneath the summary.
+3. **Month calendar** for deadlines with colour by event type, a selected-day
+   list and an export to the user's own calendar.
+4. **Matter-centric fee tracking** showing agreed, billed, received and
+   outstanding amounts in the same place as linked cases.
+5. **Client search and filters** that stay visible above the table, with clear
+   empty states and plain-language validation.
+
+### Litigation drafting and review
+
+- CourtAid and Indian litigation drafting tools (template-driven petitions,
+  matter context and prayer/grounds clauses) - https://courtaid.in/
+- Arbiter, Libra and Definely (split document workspace, clause library,
+  document preview beside the editor, version history) -
+  https://www.arbiter.in/, https://www.libratech.ai/,
+  https://www.definely.com/
+- Microsoft Word / Google Docs review conventions (outline navigation, comments,
+  find and replace, tracked versions) as baseline expectations for any web
+  editor - https://support.microsoft.com/ and https://support.google.com/docs/
+
+Common patterns across drafting products:
+
+1. **Three-pane split view**: document navigator on the left, editor in the
+   centre with a live preview beside it, and a context panel on the right.
+2. **Resizable dividers and view toggles** (split, editor only, preview only)
+   so staff can choose how much of each pane to see.
+3. **Case context beside the draft**: linked matter, client, PAN, assessment
+   year, notices, deadlines, hearings and history, with one-click insertion.
+4. **Template gallery and standard clause library** (prayers, grounds,
+   verifications) with merge fields such as `{{client_name}}` and `{{pan}}`.
+5. **Autosave, snapshots and restore**, plus export to Markdown/HTML/print.
+6. **Deterministic local checks** (unresolved merge fields, empty title,
+   missing case link) rather than claiming legal advice or unverifiable AI
+   output.
+
+## GitHub issue research
+
+- [`dkbholusaria/AayDocCapio#129`](https://github.com/dkbholusaria/AayDocCapio/issues/129)
+  - reviewed e-Proceedings / GST / Litigation mockup
+  (`docs/eproc_gst_litigation_mockup.html` in the repository). It established
+  the cross-module hub with KPI cards, tabs for Dashboard / Calendar / Matters /
+  Tribunals, a master-detail layout and a side panel.
+- [`dkbholusaria/AayDocCapio#131`](https://github.com/dkbholusaria/AayDocCapio/issues/131)
+  - F-131 Litigation drafting workspace epic. Phases #151-#162 cover the shell
+    and editor, autosave/snapshots, templates and sections, numbering and cross
+    references, grounded assistant chat, precedents, bundle/annexures/export,
+    review/redline/redaction/citation checks, search and backup. The web
+    workspace implements the self-contained first slice: split editor/preview,
+    templates, standards, case context, autosave, snapshots, local checklist
+    and export.
+- Fork issues used as requirements input:
+  - `test2a/AayDocCapio#26` - unified litigation hub across modules.
+  - `test2a/AayDocCapio#40` - KPIs, timeline and history.
+  - `test2a/AayDocCapio#47` - sortable tables and filters.
+  - `test2a/AayDocCapio#45` - month calendar, selected-day details and ICS.
+  - `test2a/AayDocCapio#46` - tribunal case states and actions.
+  - `test2a/AayDocCapio#44` - e-Proceedings and GST proceedings workspaces.
+  - `test2a/AayDocCapio#59`, `#64`, `#70` - client/matter linking, fee
+    tracking and notice download shortcuts.
+
+## What was implemented in the web view
+
+### Litigation hub (`/litigation`)
+
+- Eight clickable KPI cards: total cases, open, overdue, due in 7 days,
+  upcoming hearings, closed, linked matters and fee outstanding. Clicking a case
+  KPI filters the table; linked matters and fee outstanding open the Matters
+  tab. A one-line breakdown by module, under appeal, matters and ignored follows.
+- Tabs for **Dashboard**, **Calendar**, **Matters** and **Tribunals**.
+- Dashboard: sortable master-detail table (Module, Client, Type, Issued, Reply
+  due, Status, Urgency, Case), with a side panel showing case detail, next
+  milestone, actions (open case in e-Proceedings/GST/Litigation, close/reopen,
+  ignore/unignore, mark replied, link to matter, add hearing date, add note),
+  timeline and history. Below/next to it are Next 7 days, Portfolio mix and
+  Matters with fee exposure.
+- Calendar: Monday-first month grid with reply, hearing and limitation colours,
+  previous/today/next controls, selected-day event list, ignore/restore deadline
+  actions, summary counts and a `.ics` download. The ICS export masks client
+  names by default and only includes them when requested explicitly.
+- Matters: searchable matter list with agreed, billed, received and outstanding
+  cards, linked cases, add/edit/delete matter, and a fee/billing/reimbursement
+  ledger with add and delete.
+- Tribunals: ITAT, GSTAT and CESTAT cases with the same detail and action panel.
+- Backend additions in `server/routers/litigation.py` expose unified cases and
+  events from `core.litigation.adapters.collect_all` (no Qt), KPI/breakdown
+  values, case state/replied/event-ignore/link actions, matter and fee CRUD and
+  the ICS endpoint.
+
+### Drafting workspace (`/litigation/drafting`)
+
+- Three-pane split workspace: saved drafts and template gallery on the left,
+  Markdown editor and live preview in the centre, and a right panel with
+  **Sources**, **Standards** and **Checklist** tabs.
+- Resizable pane dividers (`role="separator"`, keyboard controls) and
+  Split / Editor / Preview view buttons; panes stack on narrow screens.
+- Editor: title, link to case and matter, formatting toolbar, standard clause
+  insert, find and replace, word/character counts, explicit Save and debounced
+  autosave, snapshots and restore, duplicate and two-step delete, and
+  Markdown/HTML/print export. Markdown is rendered as React elements with no
+  raw HTML injection.
+- Templates: reply to show cause notice, grounds for CIT(A) and ITAT, stay
+  application, written submissions, synopsis and list of dates, condonation of
+  delay and rectification application, with merge fields filled server-side
+  from the linked case/matter (`{{client_name}}`, `{{pan}}`, `{{ay}}`, etc.).
+- Sources: linked case/matter summary, open events, history, hearings, quick add
+  hearing/note and a link to open the case in the matching proceedings page.
+- Checklist: unresolved merge fields, empty content, missing title or case link,
+  and local deterministic helpers to insert a list of dates or case summary.
+  These are described as local helpers, not AI or legal advice.
+- Backend additions in `server/routers/drafting.py` store drafts and snapshots
+  in the vault setting `web_drafting`; all endpoints require a session, and
+  mutating calls require the CSRF header. Drafts contain no passwords or dates
+  of birth.
+
+### Related gap-fix pages delivered in the same pass
+
+- `/income-tax/proceedings` - Income Tax e-Proceedings workspace with KPIs,
+  case search/filter, documents with safe download links, appeals, limitations
+  and close/reopen. Supports `?case=` preselection from the Litigation hub.
+- `/gst/proceedings` - GST notices and orders workspace with KPIs, notice types,
+  linked chains, documents, timeline, limitations and close/reopen/mark replied.
+  Supports `?case=` preselection.
+- `/income-tax/computation` - Computation of Income from saved ITR JSON, 26AS
+  and AIS with Parts A/B/C, gaps and Excel download.
+- GST full-year preview combines saved periods for one return type.
+
+## Deliberately left for later
+
+- Grounded AI chat, precedent search, redlining and citation checking from the
+  later F-131 phases. The web workspace stays deterministic and offline-first.
+- Live portal fetch actions beyond the existing download presets, and TDS/TCS
+  challan generation, remain in the desktop app.
+- ICS export is all-day and deliberately omits client identity by default.
+- Styling and layout are not tied to the PyQt6 desktop screens; the desktop app
+  is unchanged.

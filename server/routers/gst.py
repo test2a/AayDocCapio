@@ -389,6 +389,60 @@ def gst_return_preview(request: Request, client_id: str = "",
     return {"tables": payload}
 
 
+@router.get("/returns/preview-year")
+def gst_return_preview_year(request: Request, client_id: str = "",
+                            report_code: str = "", fy: str = "",
+                            gstin: str = "",
+                            _session: Session = Depends(require_auth_dep)):
+    ctx = get_ctx(request)
+    client = require_client(ctx.vault, client_id)
+    root = download_root(ctx.vault)
+    client_dir = gst_query.client_folder(root, client)
+
+    try:
+        fiscal = FiscalYear.parse(fy)
+    except ValueError:
+        raise HTTPException(
+            status_code=400, detail="Choose a valid financial year."
+        ) from None
+
+    try:
+        definition = gst_returns_registry.get_report(report_code)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Report not found.") from None
+    if definition.is_ledger:
+        raise HTTPException(
+            status_code=400, detail="Choose a GST return to preview.")
+
+    records = _safe_find_returns(
+        client_dir, fy=fiscal.key, report_code=definition.code)
+    wanted_gstin = str(gstin or "").strip()
+    if wanted_gstin:
+        records = [record for record in records if record.gstin == wanted_gstin]
+    if not records:
+        raise HTTPException(
+            status_code=404,
+            detail="That return was not found on the server.",
+        )
+
+    def _period_label(period_key: str) -> str:
+        try:
+            return Period.parse(period_key, kind="month").label
+        except ValueError:
+            return period_key
+
+    try:
+        tables = gst_query.preview_tables_for_year(
+            client_dir, records, period_label=_period_label)
+        payload = [table.to_dict() for table in tables]
+    except Exception:
+        raise HTTPException(
+            status_code=400,
+            detail="This return could not be previewed.",
+        ) from None
+    return {"tables": payload}
+
+
 @router.get("/file")
 def gst_file(request: Request, client_id: str = "", rel_path: str = "",
              _session: Session = Depends(require_auth_dep)):

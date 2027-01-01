@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Info, Save } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -15,7 +16,14 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError, api } from "@/lib/api";
-import { queryKeys, useHealth, useOverview, usePreferences } from "@/lib/hooks";
+import {
+  queryKeys,
+  useHealth,
+  useMailOptions,
+  useOverview,
+  usePreferences,
+  useRegistry,
+} from "@/lib/hooks";
 import { useTheme } from "@/lib/theme";
 import type { Profile, ThemePreference } from "@/types";
 
@@ -34,6 +42,8 @@ export function SettingsPage({ profile, authMode }: SettingsPageProps) {
   const preferencesQuery = usePreferences();
   const overviewQuery = useOverview();
   const healthQuery = useHealth();
+  const mailOptionsQuery = useMailOptions();
+  const registryQuery = useRegistry();
 
   const [displayName, setDisplayName] = useState(profile.name);
   const [nameFeedback, setNameFeedback] = useState<string | null>(null);
@@ -201,9 +211,21 @@ export function SettingsPage({ profile, authMode }: SettingsPageProps) {
                     <SelectItem value="/downloads">Downloads</SelectItem>
                     <SelectItem value="/documents">Documents</SelectItem>
                     <SelectItem value="/income-tax">Income Tax</SelectItem>
+                    <SelectItem value="/income-tax/proceedings">
+                      Income Tax e-Proceedings
+                    </SelectItem>
+                    <SelectItem value="/income-tax/computation">
+                      Computation of Income
+                    </SelectItem>
                     <SelectItem value="/gst">GST</SelectItem>
+                    <SelectItem value="/gst/proceedings">
+                      GST Notices &amp; Orders
+                    </SelectItem>
                     <SelectItem value="/tds">TDS</SelectItem>
                     <SelectItem value="/litigation">Litigation</SelectItem>
+                    <SelectItem value="/litigation/drafting">
+                      Litigation Drafting
+                    </SelectItem>
                     <SelectItem value="/mail">Mail Docs</SelectItem>
                     <SelectItem value="/activity">Activity Log</SelectItem>
                     <SelectItem value="/help">Help</SelectItem>
@@ -230,6 +252,109 @@ export function SettingsPage({ profile, authMode }: SettingsPageProps) {
               <AlertDescription>{preferencesFeedback}</AlertDescription>
             </Alert>
           ) : null}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Server and remote access</CardTitle>
+          <CardDescription>
+            Read-only details of this server. Port, network address, access
+            token and email settings are managed in the desktop app.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3 text-sm">
+          <div>
+            <p className="font-medium">Local addresses</p>
+            {overviewQuery.data?.local_urls?.length ? (
+              <ul className="list-disc pl-5 font-mono text-xs">
+                {overviewQuery.data.local_urls.map((url) => (
+                  <li key={url}>{url}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-muted-foreground">
+                {overviewQuery.isPending ? "Loading..." : "Not available."}
+              </p>
+            )}
+          </div>
+          <div>
+            <p className="font-medium">Local network addresses</p>
+            {overviewQuery.data?.lan_urls?.length ? (
+              <ul className="list-disc pl-5 font-mono text-xs">
+                {overviewQuery.data.lan_urls.map((url) => (
+                  <li key={url}>{url}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-muted-foreground">
+                Limited to this computer.
+              </p>
+            )}
+          </div>
+          <div>
+            <p className="font-medium">Email sending</p>
+            {mailOptionsQuery.isPending ? (
+              <p className="text-muted-foreground">Loading...</p>
+            ) : mailOptionsQuery.isError ? (
+              <p className="text-muted-foreground">
+                Could not read email settings.
+              </p>
+            ) : (
+              <p className="text-muted-foreground">
+                {mailOptionsQuery.data?.smtp_configured
+                  ? "SMTP is configured in the desktop app."
+                  : "SMTP is not configured yet. Configure it in the desktop app under Settings then Email Settings."}
+                {mailOptionsQuery.data?.active_template
+                  ? ` Active template: ${mailOptionsQuery.data.active_template}.`
+                  : ""}{" "}
+                <Link
+                  to="/mail"
+                  className="font-medium text-primary underline underline-offset-4 hover:no-underline"
+                >
+                  Open Mail Docs
+                </Link>
+              </p>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Plugins</CardTitle>
+          <CardDescription>
+            Local plugins are enabled in the desktop app under Settings then Web
+            Interface (LAN). Save and apply there to load or unload a plugin.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="text-sm">
+          {registryQuery.isPending ? (
+            <p className="text-muted-foreground">Loading plugins...</p>
+          ) : registryQuery.isError ? (
+            <p className="text-muted-foreground">Could not load plugins.</p>
+          ) : registryQuery.data?.plugins?.length ? (
+            <ul className="list-disc space-y-1 pl-5">
+              {registryQuery.data.plugins.map((plugin) => (
+                <li key={plugin.id}>
+                  <span className="font-medium">{plugin.name}</span>{" "}
+                  <span className="font-mono text-xs text-muted-foreground">
+                    ({plugin.id})
+                  </span>
+                  {plugin.description ? (
+                    <span className="block text-xs text-muted-foreground">
+                      {plugin.description}
+                    </span>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-muted-foreground">
+              No plugins are loaded. The sample plugin can be enabled from the
+              desktop app.
+            </p>
+          )}
         </CardContent>
       </Card>
 

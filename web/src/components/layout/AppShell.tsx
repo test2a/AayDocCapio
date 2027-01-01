@@ -26,12 +26,16 @@ import { useUiStore } from "@/store/ui-store";
 import type { NavItem, Profile } from "@/types";
 import { ActivityLogPage } from "@/pages/ActivityLogPage";
 import { ClientsPage } from "@/pages/ClientsPage";
+import { ComputationPage } from "@/pages/ComputationPage";
 import { DashboardPage } from "@/pages/DashboardPage";
 import { DocumentsPage } from "@/pages/DocumentsPage";
+import { DraftingPage } from "@/pages/DraftingPage";
 import { DownloadsPage } from "@/pages/DownloadsPage";
 import { GstPage } from "@/pages/GstPage";
+import { GstProceedingsPage } from "@/pages/GstProceedingsPage";
 import { HelpPage } from "@/pages/HelpPage";
 import { IncomeTaxPage } from "@/pages/IncomeTaxPage";
+import { IncomeTaxProceedingsPage } from "@/pages/IncomeTaxProceedingsPage";
 import { LitigationPage } from "@/pages/LitigationPage";
 import { MailDocsPage } from "@/pages/MailDocsPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
@@ -62,9 +66,13 @@ const KNOWN_PATHS = new Set([
   "/downloads",
   "/documents",
   "/income-tax",
+  "/income-tax/proceedings",
+  "/income-tax/computation",
   "/gst",
+  "/gst/proceedings",
   "/tds",
   "/litigation",
+  "/litigation/drafting",
   "/mail",
   "/activity",
   "/help",
@@ -294,9 +302,19 @@ export function AppShell({ profile, authMode, isTokenMode }: AppShellProps) {
             <Route path="/downloads" element={<DownloadsPage />} />
             <Route path="/documents" element={<DocumentsPage />} />
             <Route path="/income-tax" element={<IncomeTaxPage />} />
+            <Route
+              path="/income-tax/proceedings"
+              element={<IncomeTaxProceedingsPage />}
+            />
+            <Route
+              path="/income-tax/computation"
+              element={<ComputationPage />}
+            />
             <Route path="/gst" element={<GstPage />} />
+            <Route path="/gst/proceedings" element={<GstProceedingsPage />} />
             <Route path="/tds" element={<TdsPage />} />
             <Route path="/litigation" element={<LitigationPage />} />
+            <Route path="/litigation/drafting" element={<DraftingPage />} />
             <Route path="/mail" element={<MailDocsPage />} />
             <Route path="/activity" element={<ActivityLogPage />} />
             <Route path="/help" element={<HelpPage />} />

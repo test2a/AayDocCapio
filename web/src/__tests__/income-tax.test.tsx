@@ -104,6 +104,12 @@ describe("income tax page", () => {
     expect(
       screen.getByRole("link", { name: "Browse saved documents" }),
     ).toHaveAttribute("href", "/documents");
+    expect(
+      screen.getByRole("link", { name: "Open e-Proceedings" }),
+    ).toHaveAttribute("href", "/income-tax/proceedings");
+    expect(
+      screen.getByRole("link", { name: "Computation of Income" }),
+    ).toHaveAttribute("href", "/income-tax/computation");
   });
 
   it("shows saved challans with a download link", async () => {
