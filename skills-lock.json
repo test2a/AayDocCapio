@@ -1,0 +1,180 @@
+{
+  "skills": {
+    "accessibility-audit": {
+      "commit": "42241ae6e1f74a536a731923b4ea3ec24a3a6a43",
+      "computedHash": "1e2704be3c5660aa511b25f416d15075acec4f5bcfddb41219e4897590a6530b",
+      "skillPath": "design-systems/skills/accessibility-audit/SKILL.md",
+      "source": "Owl-Listener/designer-skills",
+      "sourceType": "github"
+    },
+    "color-system": {
+      "commit": "42241ae6e1f74a536a731923b4ea3ec24a3a6a43",
+      "computedHash": "f550f81c7f2979c9d6cb54b5c7b0f19c912e5d3e84d81b4c9d392e5a588a1c4c",
+      "skillPath": "ui-design/skills/color-system/SKILL.md",
+      "source": "Owl-Listener/designer-skills",
+      "sourceType": "github"
+    },
+    "critique-affordance": {
+      "commit": "42241ae6e1f74a536a731923b4ea3ec24a3a6a43",
+      "computedHash": "65ce7ac344fb051b53aa61a19226eb565d9ffef19b024070766123de2b69f1bd",
+      "skillPath": "visual-critique/skills/critique-affordance/SKILL.md",
+      "source": "Owl-Listener/designer-skills",
+      "sourceType": "github"
+    },
+    "critique-color": {
+      "commit": "42241ae6e1f74a536a731923b4ea3ec24a3a6a43",
+      "computedHash": "98f7a23a5d9d814afcc478113b7f9ab219d37be1db241297c79f946ed9ceb8da",
+      "skillPath": "visual-critique/skills/critique-color/SKILL.md",
+      "source": "Owl-Listener/designer-skills",
+      "sourceType": "github"
+    },
+    "critique-composition": {
+      "commit": "42241ae6e1f74a536a731923b4ea3ec24a3a6a43",
+      "computedHash": "ffe2ee6f78400bb1f1e18aba066af4dd6f1699c4ba08ddfc0c0d6202d2cf43d1",
+      "skillPath": "visual-critique/skills/critique-composition/SKILL.md",
+      "source": "Owl-Listener/designer-skills",
+      "sourceType": "github"
+    },
+    "critique-information-density": {
+      "commit": "42241ae6e1f74a536a731923b4ea3ec24a3a6a43",
+      "computedHash": "d542f26e8d9526904c181a1e4c082caa676a88285f3a54bd56812c9977a1fee4",
+      "skillPath": "visual-critique/skills/critique-information-density/SKILL.md",
+      "source": "Owl-Listener/designer-skills",
+      "sourceType": "github"
+    },
+    "critique-typography": {
+      "commit": "42241ae6e1f74a536a731923b4ea3ec24a3a6a43",
+      "computedHash": "63e2435049402ba7f6e0746f55677b9367b9ae635ba0ce9768e453172a27a0c1",
+      "skillPath": "visual-critique/skills/critique-typography/SKILL.md",
+      "source": "Owl-Listener/designer-skills",
+      "sourceType": "github"
+    },
+    "critique-visual-hierarchy": {
+      "commit": "42241ae6e1f74a536a731923b4ea3ec24a3a6a43",
+      "computedHash": "18463307244656a17d8829e5789f69334edaefffb463ef52e3ac0917b4dc705d",
+      "skillPath": "visual-critique/skills/critique-visual-hierarchy/SKILL.md",
+      "source": "Owl-Listener/designer-skills",
+      "sourceType": "github"
+    },
+    "dark-mode-design": {
+      "commit": "42241ae6e1f74a536a731923b4ea3ec24a3a6a43",
+      "computedHash": "a04e8eb924c96d387b374cd0307037c4e15b90587301fdb193b9ecc25bf473f4",
+      "skillPath": "ui-design/skills/dark-mode-design/SKILL.md",
+      "source": "Owl-Listener/designer-skills",
+      "sourceType": "github"
+    },
+    "data-visualization": {
+      "commit": "42241ae6e1f74a536a731923b4ea3ec24a3a6a43",
+      "computedHash": "c6f41dedf0215a92caada13ff01202396a8c121cc8f778075b85b657b7f68ab4",
+      "skillPath": "ui-design/skills/data-visualization/SKILL.md",
+      "source": "Owl-Listener/designer-skills",
+      "sourceType": "github"
+    },
+    "design-token": {
+      "commit": "42241ae6e1f74a536a731923b4ea3ec24a3a6a43",
+      "computedHash": "3dbc113828d4d8fdc470873124306877421b4b264406420f10814709c6e6a0d0",
+      "skillPath": "design-systems/skills/design-token/SKILL.md",
+      "source": "Owl-Listener/designer-skills",
+      "sourceType": "github"
+    },
+    "error-handling-ux": {
+      "commit": "42241ae6e1f74a536a731923b4ea3ec24a3a6a43",
+      "computedHash": "f810f7aafa8fd8442bde18550039dfd820a19edf84e6084251194fa2a1c9d521",
+      "skillPath": "interaction-design/skills/error-handling-ux/SKILL.md",
+      "source": "Owl-Listener/designer-skills",
+      "sourceType": "github"
+    },
+    "feedback-patterns": {
+      "commit": "42241ae6e1f74a536a731923b4ea3ec24a3a6a43",
+      "computedHash": "fdd954c641fda1c508794e2e16d11499a1a15c10cb82b0a50a4d742c80a98264",
+      "skillPath": "interaction-design/skills/feedback-patterns/SKILL.md",
+      "source": "Owl-Listener/designer-skills",
+      "sourceType": "github"
+    },
+    "form-design": {
+      "commit": "42241ae6e1f74a536a731923b4ea3ec24a3a6a43",
+      "computedHash": "683cb7a36df743692c625e3ceb6bb9f8ce2e43423cfcb40afb9925b37082738c",
+      "skillPath": "interaction-design/skills/form-design/SKILL.md",
+      "source": "Owl-Listener/designer-skills",
+      "sourceType": "github"
+    },
+    "frontend-design": {
+      "commit": "719bc4d770751e89b8937629f83a2f87bcdef070",
+      "computedHash": "83485963700bcf11d5bf78118facb301676b69d918fee2e45a95e7f1a2840f6c",
+      "skillPath": "skills/frontend-design/SKILL.md",
+      "source": "anthropics/skills",
+      "sourceType": "github"
+    },
+    "impeccable": {
+      "commit": "b6ac55db8e4d880695f2a5f03dc39e9facf0e839",
+      "computedHash": "48b10cd4340170104779e01ccabc54210976cf2366c556a0ec31e91275e3b20a",
+      "skillPath": ".agents/skills/impeccable/SKILL.md",
+      "source": "pbakaus/impeccable",
+      "sourceType": "github"
+    },
+    "layout-grid": {
+      "commit": "42241ae6e1f74a536a731923b4ea3ec24a3a6a43",
+      "computedHash": "3f8d20682ee56171e2b112674442033c7d20cb9264580a1b428f5b84f8c07aa5",
+      "skillPath": "ui-design/skills/layout-grid/SKILL.md",
+      "source": "Owl-Listener/designer-skills",
+      "sourceType": "github"
+    },
+    "loading-states": {
+      "commit": "42241ae6e1f74a536a731923b4ea3ec24a3a6a43",
+      "computedHash": "84670507ec9ceebb3411a57e202a939073d29b7035ef2b8f63a23982c2256a64",
+      "skillPath": "interaction-design/skills/loading-states/SKILL.md",
+      "source": "Owl-Listener/designer-skills",
+      "sourceType": "github"
+    },
+    "navigation-patterns": {
+      "commit": "42241ae6e1f74a536a731923b4ea3ec24a3a6a43",
+      "computedHash": "8c3621a27652067dc10159e7013ce436f01db7e3b6b873491fdd950c353a6ba2",
+      "skillPath": "interaction-design/skills/navigation-patterns/SKILL.md",
+      "source": "Owl-Listener/designer-skills",
+      "sourceType": "github"
+    },
+    "responsive-design": {
+      "commit": "42241ae6e1f74a536a731923b4ea3ec24a3a6a43",
+      "computedHash": "af203889e9adda3a7961b247a12e71b258d3156caadb79bd5e7ed8af3d9d3a39",
+      "skillPath": "ui-design/skills/responsive-design/SKILL.md",
+      "source": "Owl-Listener/designer-skills",
+      "sourceType": "github"
+    },
+    "search-ux": {
+      "commit": "42241ae6e1f74a536a731923b4ea3ec24a3a6a43",
+      "computedHash": "a805cf99be0c3909fed781dac1b134194ccb5d5f24ada0952dd9a4b2fdba4c4b",
+      "skillPath": "interaction-design/skills/search-ux/SKILL.md",
+      "source": "Owl-Listener/designer-skills",
+      "sourceType": "github"
+    },
+    "spacing-system": {
+      "commit": "42241ae6e1f74a536a731923b4ea3ec24a3a6a43",
+      "computedHash": "b2b0e0c85bae270f40829ca43b27be5e5518c649abdc47482bb162a1105d12d3",
+      "skillPath": "ui-design/skills/spacing-system/SKILL.md",
+      "source": "Owl-Listener/designer-skills",
+      "sourceType": "github"
+    },
+    "typography-scale": {
+      "commit": "42241ae6e1f74a536a731923b4ea3ec24a3a6a43",
+      "computedHash": "61f0458e6a23207bdb10aba692c54532493093ca2f88f76093de0c897855cc63",
+      "skillPath": "ui-design/skills/typography-scale/SKILL.md",
+      "source": "Owl-Listener/designer-skills",
+      "sourceType": "github"
+    },
+    "ui-ux-pro-max": {
+      "commit": "662ee36deaf157f173ec1a0cd791f0540965ce0f",
+      "computedHash": "c0ef2d65d90faebbd6e7a6b2a3a0345f88c514d0e457f055dcafe3b90755c89c",
+      "skillPath": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "source": "nextlevelbuilder/ui-ux-pro-max-skill",
+      "sourceType": "github"
+    },
+    "visual-hierarchy": {
+      "commit": "42241ae6e1f74a536a731923b4ea3ec24a3a6a43",
+      "computedHash": "587a321ecba609102957251f39bd4cc1ddfcbce551466a589c14f9f0898156f6",
+      "skillPath": "ui-design/skills/visual-hierarchy/SKILL.md",
+      "source": "Owl-Listener/designer-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
