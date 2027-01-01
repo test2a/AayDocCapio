@@ -6,8 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { BrandLogo } from "@/components/layout/BrandLogo";
-import { ThemeToggle } from "@/components/layout/ThemeToggle";
+import { AuthShell } from "@/components/layout/AuthShell";
 import { ApiError, api } from "@/lib/api";
 import { useBranding } from "@/lib/hooks";
 
@@ -43,57 +42,54 @@ export function OnboardingPage({ onCreated }: OnboardingPageProps) {
   }
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center bg-background px-4 py-10">
-      <div className="absolute right-4 top-4">
-        <ThemeToggle persist={false} />
-      </div>
-      <div className="w-full max-w-md">
-        <div className="mb-6 flex justify-center">
-          <BrandLogo branding={brandingQuery.data} logoClassName="h-12" />
-        </div>
+    <AuthShell
+      branding={brandingQuery.data}
+      headline="Set up this browser profile."
+      description="Give this browser a display name so your theme, default page and dashboard layout stay together on this server."
+    >
+      <Card>
+        <CardHeader className="space-y-2">
+          <CardTitle className="flex items-center gap-2 text-xl">
+            <span className="flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <UserRound className="size-5" aria-hidden="true" />
+            </span>
+            Welcome
+          </CardTitle>
+          <CardDescription>
+            What should we call you in this browser? Your display name is saved
+            with your preferences on this server.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={handleSubmit} noValidate className="space-y-5">
+            {errorMessage ? (
+              <Alert variant="destructive">
+                <AlertTitle>Could not continue</AlertTitle>
+                <AlertDescription>{errorMessage}</AlertDescription>
+              </Alert>
+            ) : null}
 
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <UserRound className="size-5 text-primary" aria-hidden="true" />
-              Welcome
-            </CardTitle>
-            <CardDescription>
-              What should we call you in this browser? Your display name is
-              saved with your preferences on this server.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={handleSubmit} noValidate className="space-y-4">
-              {errorMessage ? (
-                <Alert variant="destructive">
-                  <AlertTitle>Could not continue</AlertTitle>
-                  <AlertDescription>{errorMessage}</AlertDescription>
-                </Alert>
-              ) : null}
+            <div className="space-y-2">
+              <Label htmlFor="display-name">Display name</Label>
+              <Input
+                id="display-name"
+                name="displayName"
+                type="text"
+                autoComplete="name"
+                autoFocus
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                placeholder="e.g. Alex Morgan"
+                aria-invalid={errorMessage ? true : undefined}
+              />
+            </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="display-name">Display name</Label>
-                <Input
-                  id="display-name"
-                  name="displayName"
-                  type="text"
-                  autoComplete="name"
-                  autoFocus
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  placeholder="e.g. Alex Morgan"
-                  aria-invalid={errorMessage ? true : undefined}
-                />
-              </div>
-
-              <Button type="submit" className="w-full" disabled={profileMutation.isPending}>
-                {profileMutation.isPending ? "Saving…" : "Continue"}
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
-      </div>
-    </div>
+            <Button type="submit" size="lg" className="w-full" disabled={profileMutation.isPending}>
+              {profileMutation.isPending ? "Saving…" : "Continue"}
+            </Button>
+          </form>
+        </CardContent>
+      </Card>
+    </AuthShell>
   );
 }

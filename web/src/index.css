@@ -27,6 +27,15 @@
     --accent-foreground: 43 60% 12%;
     --destructive: 0 68% 42%;
     --destructive-foreground: 0 0% 100%;
+    --success: 152 55% 30%;
+    --success-foreground: 0 0% 100%;
+    --warning: 30 82% 38%;
+    --warning-foreground: 0 0% 100%;
+    --info: 213 65% 40%;
+    --info-foreground: 0 0% 100%;
+    --brand-panel: 222 47% 13%;
+    --brand-panel-foreground: 43 40% 94%;
+    --brand-line: 43 52% 55%;
     --border: 40 30% 68%;
     --input: 40 30% 56%;
     --ring: 43 62% 32%;
@@ -50,6 +59,15 @@
     --accent-foreground: 43 70% 12%;
     --destructive: 0 72% 62%;
     --destructive-foreground: 0 0% 100%;
+    --success: 152 50% 58%;
+    --success-foreground: 152 60% 10%;
+    --warning: 38 85% 62%;
+    --warning-foreground: 38 70% 12%;
+    --info: 210 75% 68%;
+    --info-foreground: 213 60% 12%;
+    --brand-panel: 218 55% 12%;
+    --brand-panel-foreground: 43 40% 94%;
+    --brand-line: 43 52% 55%;
     --border: 213 35% 47%;
     --input: 213 35% 52%;
     --ring: 43 65% 62%;
@@ -61,33 +79,77 @@
 
   html {
     scrollbar-color: hsl(var(--input)) transparent;
+    scroll-padding-top: 4.5rem;
+    text-rendering: optimizeLegibility;
   }
 
   body {
     @apply bg-background text-foreground antialiased;
-    font-feature-settings: "rlig" 1, "calt" 1;
+    font-feature-settings: "rlig" 1, "calt" 1, "kern" 1;
+    font-optical-sizing: auto;
+    min-height: 100vh;
+    caret-color: hsl(var(--primary));
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  ::selection {
+    background: hsl(var(--accent));
+    color: hsl(var(--accent-foreground));
   }
 
   :focus-visible {
     outline: 2px solid hsl(var(--ring));
     outline-offset: 2px;
   }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background-color: hsl(var(--input) / 0.65);
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background-clip: content-box;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: hsl(var(--input));
+  }
 }
 
 @layer utilities {
   .animate-dialog-in {
-    animation: aay-dialog-in 160ms ease-out;
+    animation: aay-dialog-in 180ms cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   .animate-fade-in {
-    animation: aay-fade-in 140ms ease-out;
+    animation: aay-fade-in 180ms ease-out;
+  }
+
+  .animate-page-in {
+    animation: aay-page-in 260ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
   }
 }
 
 @keyframes aay-dialog-in {
   from {
     opacity: 0;
-    transform: translateY(4px) scale(0.98);
+    transform: translateY(6px) scale(0.985);
   }
   to {
     opacity: 1;
@@ -101,5 +163,27 @@
   }
   to {
     opacity: 1;
+  }
+}
+
+@keyframes aay-page-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
   }
 }

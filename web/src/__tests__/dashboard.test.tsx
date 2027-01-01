@@ -93,6 +93,109 @@ describe("dashboard", () => {
     expect(await screen.findByText(/welcome, alex morgan/i)).toBeInTheDocument();
   });
 
+  it("shows the next seven days of litigation deadlines", async () => {
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const iso = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, "0")}-${String(tomorrow.getDate()).padStart(2, "0")}`;
+    mockFetch(
+      defaultAuthenticatedRoutes({
+        litigation: {
+          body: {
+            matters: [],
+            fees: [],
+            fee_totals: {},
+            all_fee_totals: {},
+            hearings: {},
+            history: {},
+            itat_cases: [],
+            gstat_cases: [],
+            cestat_cases: [],
+            case_matter_map: {},
+            case_overrides: {},
+            doc_overrides: {},
+            cases: [
+              {
+                uid: "it:case-1",
+                module: "it",
+                module_label: "Income Tax",
+                native_id: "AABCP1234F:01:AY_2025_26",
+                client_pan: "AABCP1234F",
+                client_name: "Sample Client",
+                title: "Sample Notice",
+                assessment_year: "2025-26",
+                status: "Open",
+                urgency: "High",
+                case_type: "notice",
+                matter_id: "",
+                closed: false,
+                replied: false,
+                ignored: false,
+                issued: "01-Jan-2027",
+                due: iso,
+                issued_date: "2027-01-01",
+                due_date: iso,
+                limitation: "",
+                limitation_date: "",
+                has_limitation: false,
+                is_open: true,
+              },
+            ],
+            events: [
+              {
+                eid: "it:case-1|reply_due|doc-1",
+                case_uid: "it:case-1",
+                module: "it",
+                module_label: "Income Tax",
+                kind: "reply_due",
+                kind_label: "Reply due",
+                title: "Reply to Sample Notice",
+                date: iso,
+                state: "pending",
+                urgency: "High",
+                native_doc_id: "doc-1",
+                visible: true,
+              },
+            ],
+            kpis: {
+              total: 1,
+              open: 1,
+              overdue: 0,
+              due7: 1,
+              hearing: 0,
+              closed: 0,
+              matters: 0,
+              linked_cases: 0,
+              ignored: 0,
+              under_appeal: 0,
+              fee_outstanding: 0,
+              module_counts: { it: 1 },
+            },
+            breakdown: {
+              module_counts: { it: 1 },
+              under_appeal: 0,
+              matters: 0,
+              ignored: 0,
+              linked_cases: 0,
+            },
+            module_labels: { it: "Income Tax" },
+            event_kind_labels: { reply_due: "Reply due" },
+          },
+        },
+      }),
+    );
+    const { element } = wrapWithProviders(<App />);
+    render(element);
+
+    expect(await screen.findByText("Upcoming deadlines")).toBeInTheDocument();
+    expect(await screen.findByText("Reply to Sample Notice")).toBeInTheDocument();
+    expect(screen.getByText("Sample Client - Income Tax")).toBeInTheDocument();
+    expect(screen.getAllByText("Reply due").length).toBeGreaterThan(0);
+    expect(screen.getByRole("link", { name: /drafting workspace/i })).toHaveAttribute(
+      "href",
+      "/litigation/drafting",
+    );
+  });
+
   it("does not show the LAN warning when there are no LAN urls", async () => {
     mockFetch(
       defaultAuthenticatedRoutes({

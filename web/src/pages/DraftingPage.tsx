@@ -1423,7 +1423,7 @@ export function DraftingPage() {
 
                     {(draft?.snapshots.length ?? 0) > 0 ? (
                       <div className="rounded-md border border-border p-2">
-                        <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                        <p className="mb-1 text-xs font-medium text-muted-foreground">
                           Snapshots
                         </p>
                         <ul className="space-y-1">
@@ -1512,7 +1512,7 @@ export function DraftingPage() {
                   className="flex min-w-0 flex-1 flex-col gap-2 rounded-md border border-border p-3 md:min-h-[420px]"
                   aria-label="Draft preview"
                 >
-                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  <p className="text-xs font-medium text-muted-foreground">
                     Preview
                   </p>
                   <h2 className="text-lg font-semibold">{title || "Untitled draft"}</h2>
@@ -1650,7 +1650,7 @@ export function DraftingPage() {
                             </div>
 
                             <div>
-                              <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                              <p className="mb-1 text-xs font-medium text-muted-foreground">
                                 Events
                               </p>
                               {(() => {
@@ -1680,7 +1680,7 @@ export function DraftingPage() {
                             </div>
 
                             <div>
-                              <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                              <p className="mb-1 text-xs font-medium text-muted-foreground">
                                 History
                               </p>
                               {(() => {
@@ -1709,7 +1709,7 @@ export function DraftingPage() {
                             </div>
 
                             <div className="space-y-2">
-                              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                              <p className="text-xs font-medium text-muted-foreground">
                                 Hearings
                               </p>
                               {(() => {
@@ -1764,7 +1764,7 @@ export function DraftingPage() {
                             </div>
 
                             <div className="space-y-2">
-                              <Label htmlFor="case-note" className="text-xs uppercase tracking-wide text-muted-foreground">
+                              <Label htmlFor="case-note" className="text-xs text-muted-foreground">
                                 Add note
                               </Label>
                               <textarea

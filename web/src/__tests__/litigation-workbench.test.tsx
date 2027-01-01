@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LitigationPage } from "@/pages/LitigationPage";
@@ -470,6 +470,19 @@ describe("litigation workbench", () => {
     expect(
       screen.queryByText("Choose a client for this matter."),
     ).not.toBeInTheDocument();
+  });
+
+  it("opens the calendar tab and new-matter form from query links", async () => {
+    mockFetch(routes());
+    const calendar = wrapWithProviders(<LitigationPage />, "/litigation?tab=calendar");
+    render(calendar.element);
+    expect(await screen.findByText("Deadline summary")).toBeInTheDocument();
+
+    cleanup();
+    const matter = wrapWithProviders(<LitigationPage />, "/litigation?new=matter");
+    render(matter.element);
+    expect(await screen.findByText("Add a matter")).toBeInTheDocument();
+    expect(screen.getByLabelText(/^matter title$/i)).toBeInTheDocument();
   });
 
   it("lists tribunal cases and lets the user close one", async () => {

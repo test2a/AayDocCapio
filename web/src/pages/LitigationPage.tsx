@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowDown,
@@ -371,7 +371,7 @@ function CaseDetailPanel({
       <CardContent className="space-y-4 p-4">
         <div className="space-y-1">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+            <span className="text-[11px] font-semibold text-muted-foreground">
               {caseItem.module_label}
             </span>
             <div className="flex flex-wrap items-center justify-end gap-1">
@@ -399,25 +399,25 @@ function CaseDetailPanel({
 
         <dl className="grid grid-cols-2 gap-2 text-xs">
           <div className="rounded-md border bg-muted/20 p-2">
-            <dt className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+            <dt className="text-[10px] font-semibold text-muted-foreground">
               Type
             </dt>
             <dd className="mt-1 font-medium">{caseTypeLabel(caseItem.case_type)}</dd>
           </div>
           <div className="rounded-md border bg-muted/20 p-2">
-            <dt className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+            <dt className="text-[10px] font-semibold text-muted-foreground">
               Matter
             </dt>
             <dd className="mt-1 font-medium">{matter ? matter.title : "-"}</dd>
           </div>
           <div className="rounded-md border bg-muted/20 p-2">
-            <dt className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+            <dt className="text-[10px] font-semibold text-muted-foreground">
               AY / Period
             </dt>
             <dd className="mt-1 font-medium">{caseItem.assessment_year || "-"}</dd>
           </div>
           <div className="rounded-md border bg-muted/20 p-2">
-            <dt className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+            <dt className="text-[10px] font-semibold text-muted-foreground">
               Issued
             </dt>
             <dd className="mt-1 font-medium">
@@ -425,7 +425,7 @@ function CaseDetailPanel({
             </dd>
           </div>
           <div className="rounded-md border bg-muted/20 p-2">
-            <dt className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+            <dt className="text-[10px] font-semibold text-muted-foreground">
               Reply due
             </dt>
             <dd className="mt-1 font-medium">
@@ -434,7 +434,7 @@ function CaseDetailPanel({
           </div>
           {caseItem.limitation ? (
             <div className="rounded-md border bg-muted/20 p-2">
-              <dt className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              <dt className="text-[10px] font-semibold text-muted-foreground">
                 Limitation
               </dt>
               <dd className="mt-1 font-medium">{caseItem.limitation}</dd>
@@ -448,7 +448,7 @@ function CaseDetailPanel({
         ) : null}
 
         <div className="space-y-1">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+          <p className="text-[11px] font-semibold text-muted-foreground">
             Next milestone
           </p>
           <p className="text-sm font-medium">{milestoneText()}</p>
@@ -607,7 +607,7 @@ function CaseDetailPanel({
         ) : null}
 
         <div className="space-y-2">
-          <h4 className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+          <h4 className="text-[11px] font-semibold text-muted-foreground">
             Timeline
           </h4>
           {caseEvents.length === 0 ? (
@@ -635,7 +635,7 @@ function CaseDetailPanel({
         </div>
 
         <div className="space-y-2">
-          <h4 className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+          <h4 className="text-[11px] font-semibold text-muted-foreground">
             History
           </h4>
           {historyEntries.length === 0 ? (
@@ -677,7 +677,16 @@ export function LitigationPage() {
   const today = todayIso();
   const horizon = addDaysIso(today, 7);
 
-  const [tab, setTab] = useState<LitTab>("dashboard");
+  const [searchParams] = useSearchParams();
+  const requestedTab = searchParams.get("tab");
+  const requestedNew = searchParams.get("new");
+  const initialTab: LitTab =
+    requestedTab === "calendar" ||
+    requestedTab === "matters" ||
+    requestedTab === "tribunals"
+      ? requestedTab
+      : "dashboard";
+  const [tab, setTab] = useState<LitTab>(initialTab);
   const [kpiFilter, setKpiFilter] = useState<KpiKey | "">("");
   const [moduleFilter, setModuleFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
@@ -701,7 +710,7 @@ export function LitigationPage() {
   // Matters state.
   const [selectedMatterId, setSelectedMatterId] = useState("");
   const [matterSearch, setMatterSearch] = useState("");
-  const [showMatterForm, setShowMatterForm] = useState(false);
+  const [showMatterForm, setShowMatterForm] = useState(requestedNew === "matter");
   const [editingMatter, setEditingMatter] = useState(false);
   const [confirmDeleteMatter, setConfirmDeleteMatter] = useState(false);
   const [formClientId, setFormClientId] = useState("");
@@ -716,6 +725,25 @@ export function LitigationPage() {
   const [feeDate, setFeeDate] = useState("");
   const [feeNote, setFeeNote] = useState("");
   const [feeError, setFeeError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (
+      requestedTab === "dashboard" ||
+      requestedTab === "calendar" ||
+      requestedTab === "matters" ||
+      requestedTab === "tribunals"
+    ) {
+      setTab(requestedTab);
+    }
+    if (requestedNew === "matter") {
+      setTab("matters");
+      setEditingMatter(false);
+      resetMatterForm();
+      setShowMatterForm(true);
+    }
+    // Only react when the URL query changes, not when the user switches tabs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestedTab, requestedNew]);
 
   async function runAction(
     key: string,
@@ -1769,7 +1797,7 @@ export function LitigationPage() {
               </div>
             </CardHeader>
             <CardContent className="space-y-2">
-              <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+              <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-medium text-muted-foreground">
                 {weekdays.map((day) => (
                   <div key={day} className="py-1">
                     {day}
@@ -2042,7 +2070,7 @@ export function LitigationPage() {
                   <CardHeader className="space-y-2">
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="space-y-1">
-                        <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                        <p className="text-[11px] font-semibold text-muted-foreground">
                           Matter
                         </p>
                         <h3 className="text-lg font-semibold leading-tight">
@@ -2114,7 +2142,7 @@ export function LitigationPage() {
                         ] as const
                       ).map(([key, label, value]) => (
                         <div key={key} className="rounded-md border p-3">
-                          <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                          <p className="text-[11px] font-medium text-muted-foreground">
                             {label}
                           </p>
                           <p
@@ -2138,7 +2166,7 @@ export function LitigationPage() {
                     </div>
 
                     <div className="space-y-2">
-                      <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      <h4 className="text-xs font-semibold text-muted-foreground">
                         Linked cases
                       </h4>
                       {selectedMatterCases.length === 0 ? (
@@ -2215,7 +2243,7 @@ export function LitigationPage() {
                     </div>
 
                     <div className="space-y-2">
-                      <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      <h4 className="text-xs font-semibold text-muted-foreground">
                         Fees, billing and reimbursements
                       </h4>
                       {selectedMatterFees.length === 0 ? (
@@ -2608,12 +2636,9 @@ export function LitigationPage() {
   return (
     <div className="mx-auto w-full max-w-[1600px] space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-            Litigation hub - all modules
-          </p>
+        <div className="max-w-2xl">
           <h1 className="text-2xl font-semibold tracking-tight">Litigation &amp; Drafting</h1>
-          <p className="text-sm text-muted-foreground">
+          <p className="mt-1 text-pretty text-sm text-muted-foreground">
             One cross-module tracker for income tax, GST, TDS and tribunal
             deadlines, hearings, limitation clocks, matters and fees.
           </p>
@@ -2700,15 +2725,15 @@ export function LitigationPage() {
                   type="button"
                   aria-pressed={active}
                   onClick={() => handleKpiClick(card.key)}
-                  className={`rounded-lg border bg-card p-3 text-left shadow-sm transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                    active ? "border-primary ring-1 ring-primary/30" : ""
+                  className={`rounded-xl border bg-card p-3 text-left transition-[border-color,background-color] duration-150 hover:border-primary/40 hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    active ? "border-primary bg-primary/[0.04] ring-1 ring-primary/20" : ""
                   }`}
                 >
-                  <span className="block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  <span className="block text-[11px] font-medium text-muted-foreground">
                     {card.label}
                   </span>
                   <span
-                    className={`mt-1 block truncate text-xl font-semibold leading-tight ${
+                    className={`mt-1 block truncate font-semibold leading-tight tabular-nums ${
                       typeof card.value === "string" ? "text-base" : "text-2xl"
                     } ${valueClass}`}
                     title={String(card.value)}

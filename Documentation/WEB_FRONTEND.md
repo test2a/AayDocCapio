@@ -51,13 +51,25 @@ settings again (or reopen Settings) to refresh the address.
 After opening the address (and signing in with the access token when token mode
 is enabled), the left menu has, in order: Dashboard, Clients, Downloads,
 Documents, Income Tax, GST, TDS, Litigation, Mail Docs, Activity Log, Help,
-Settings.
+Settings. The sidebar groups these into Overview, Clients & files, Tax &
+compliance, Litigation and Workspace, and shows nested links for Income Tax
+(Return status, e-Proceedings, Computation), GST (Returns & ledgers, Notices &
+orders) and Litigation (Workbench, Drafting).
 
-- **Dashboard** — client count, active and queued job counts, recent jobs and
-  the server URLs. **Edit dashboard** lets you move cards (drag or Move
-  up/down), resize them (width 1–3, height 1–4), remove them (hidden, not
-  deleted, and addable again from "Add a widget") and **Reset layout**. The
-  layout is saved for the current browser profile.
+The header shows the current page and a **Search** button (or press Ctrl+K /
+Cmd+K) that opens a command palette. Search jumps to pages, opens the
+litigation calendar or drafting workspace, runs actions such as switching the
+theme, refreshing server data or signing out, and finds clients by name, PAN,
+email or group. Selecting a client opens Clients with the search already
+applied.
+
+- **Dashboard** — a welcome header with quick actions, client/active/queued
+  counts, grouped workspace launcher, recent jobs with progress, the next 7
+  days of litigation deadlines, server addresses and widgets. **Edit dashboard**
+  lets you move cards (drag or Move up/down), resize them (width 1–3, height
+  1–4), remove them (hidden, not deleted, and addable again from "Add a
+  widget") and **Reset layout**. The layout is saved for the current browser
+  profile.
 - **Clients** — search, filter and sort clients; add, edit or delete a client.
   Passwords and dates of birth can be entered when adding or editing, but are
   never shown again by the browser API. **Import** accepts `.xlsx` or `.csv`
@@ -121,7 +133,9 @@ Settings.
   hearing, add note), plus Next 7 days, Portfolio mix and Matters with fee
   exposure. Calendar is a Monday-first month grid with reply/hearing/limitation
   colours, selected-day details, ignore/restore deadline and `.ics` export
-  (client names masked by default). Matters tracks agreed, billed, received and
+  (client names masked by default). `/litigation?tab=calendar` opens the
+  calendar directly and `/litigation?new=matter` opens the new matter form.
+  Matters tracks agreed, billed, received and
   outstanding fees with linked cases and a fee ledger. Tribunals lists ITAT,
   GSTAT and CESTAT cases. **Open drafting** goes to
   `/litigation/drafting`.
@@ -150,6 +164,9 @@ Settings.
   progress, years and latest message) and the tail of the email log. **Refresh**
   reloads both. PANs are masked and `password`/`token` values are hidden before
   the log text is returned.
+- **Sign-in and onboarding** — token sign-in and first-run profile setup use a
+  split layout: a brand/context panel on wide screens and the focused form on
+  the right, with the theme switch kept in the corner.
 - **Help** — static help sections for the web interface and an About card
   showing the server version, sign-in mode and whether it is reachable on the
   local network, read from `/api/health`.

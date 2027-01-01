@@ -409,6 +409,7 @@ export interface AppMockOverrides {
   fileFolders?: MockRoute | MockHandler;
   filesList?: MockRoute | MockHandler;
   fileConvert?: MockRoute | MockHandler;
+  litigation?: MockRoute | MockHandler;
 }
 
 export function defaultAuthenticatedRoutes(
@@ -678,6 +679,56 @@ export function defaultAuthenticatedRoutes(
     "POST /api/auth/login": overrides.login ?? { body: { ok: true } },
     "POST /api/profile": overrides.profilePost ?? {
       body: { profile: { id: "p1", name: "Alex Morgan" } },
+    },
+    "/api/litigation": overrides.litigation ?? {
+      body: {
+        matters: [],
+        fees: [],
+        fee_totals: {},
+        all_fee_totals: {
+          fee: 0,
+          billing: 0,
+          reimbursement: 0,
+          agreed: 0,
+          billed: 0,
+          received: 0,
+          outstanding: 0,
+          reimbursed: 0,
+        },
+        hearings: {},
+        history: {},
+        itat_cases: [],
+        gstat_cases: [],
+        cestat_cases: [],
+        case_matter_map: {},
+        case_overrides: {},
+        doc_overrides: {},
+        cases: [],
+        events: [],
+        kpis: {
+          total: 0,
+          open: 0,
+          overdue: 0,
+          due7: 0,
+          hearing: 0,
+          closed: 0,
+          matters: 0,
+          linked_cases: 0,
+          ignored: 0,
+          under_appeal: 0,
+          fee_outstanding: 0,
+          module_counts: {},
+        },
+        breakdown: {
+          module_counts: {},
+          under_appeal: 0,
+          matters: 0,
+          ignored: 0,
+          linked_cases: 0,
+        },
+        module_labels: {},
+        event_kind_labels: {},
+      },
     },
     "GET /api/clients": clientsRoute,
     "GET /api/clients/meta": overrides.clientsMeta ?? { body: structuredClone(sampleClientsMeta) },

@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -530,7 +531,9 @@ export function ClientsPage() {
   const metaQuery = useClientsMeta();
   const invalidate = useInvalidateClientData();
 
-  const [search, setSearch] = useState("");
+  const [searchParams] = useSearchParams();
+  const querySearch = searchParams.get("q") ?? "";
+  const [search, setSearch] = useState(querySearch);
   const [groupFilter, setGroupFilter] = useState<string>(ALL_GROUPS);
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
   const [sortKey, setSortKey] = useState<SortKey>("name");
@@ -541,6 +544,10 @@ export function ClientsPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [importResult, setImportResult] = useState<ImportClientsResult | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setSearch(querySearch);
+  }, [querySearch]);
 
   const clients = clientsQuery.data?.clients ?? [];
 

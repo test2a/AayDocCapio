@@ -29,6 +29,23 @@ export default {
           DEFAULT: "hsl(var(--destructive))",
           foreground: "hsl(var(--destructive-foreground))",
         },
+        success: {
+          DEFAULT: "hsl(var(--success))",
+          foreground: "hsl(var(--success-foreground))",
+        },
+        warning: {
+          DEFAULT: "hsl(var(--warning))",
+          foreground: "hsl(var(--warning-foreground))",
+        },
+        info: {
+          DEFAULT: "hsl(var(--info))",
+          foreground: "hsl(var(--info-foreground))",
+        },
+        brand: {
+          panel: "hsl(var(--brand-panel))",
+          "panel-foreground": "hsl(var(--brand-panel-foreground))",
+          line: "hsl(var(--brand-line))",
+        },
         muted: {
           DEFAULT: "hsl(var(--muted))",
           foreground: "hsl(var(--muted-foreground))",
@@ -53,16 +70,19 @@ export default {
       },
       fontFamily: {
         sans: [
+          '"Aptos"',
+          '"Segoe UI Variable Text"',
+          '"Segoe UI"',
           "ui-sans-serif",
           "system-ui",
           "-apple-system",
-          '"Segoe UI"',
           "Arial",
           "sans-serif",
         ],
         mono: [
-          "ui-monospace",
+          '"Cascadia Mono"',
           '"Cascadia Code"',
+          "ui-monospace",
           "Consolas",
           "monospace",
         ],

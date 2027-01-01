@@ -44,8 +44,8 @@ export function ThemeToggle({ persist = true }: { persist?: boolean }) {
               }
             }}
             className={cn(
-              "inline-flex size-7 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              selected && "bg-primary text-primary-foreground hover:text-primary-foreground",
+              "inline-flex size-8 items-center justify-center rounded-md text-muted-foreground transition-[color,background-color,transform] duration-150 hover:text-foreground active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              selected && "bg-primary text-primary-foreground shadow-sm hover:text-primary-foreground",
             )}
           >
             <Icon className="size-4" aria-hidden="true" />
