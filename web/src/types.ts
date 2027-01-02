@@ -1112,11 +1112,32 @@ export interface EmailImportSummary {
   templates_updated: number;
 }
 
+export interface SettingsMcp {
+  enabled: boolean;
+  port: number;
+  write_enabled: boolean;
+  running: boolean;
+  host: string;
+  url: string;
+  connected_clients: number;
+  effective_write_enabled: boolean;
+  token_configured: boolean;
+  managed: boolean;
+  error: string;
+  client_config: {
+    http: Record<string, unknown>;
+    stdio: Record<string, unknown>;
+  };
+  snippet: string;
+  restart_required: boolean;
+}
+
 export interface SettingsResponse {
   general: SettingsGeneral;
   assessment_years: SettingsYearEntry[];
   groups: SettingsGroup[];
   web: SettingsWeb;
+  mcp: SettingsMcp;
   email: SettingsEmail;
   eproc_autofetch: SettingsEproc;
   calendar: SettingsCalendar;

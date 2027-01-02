@@ -23,7 +23,7 @@ from server.routers import gst as gst_router
 from server.routers import litigation as litigation_router
 from server.routers import proceedings as proceedings_router
 from server.routers import tax as tax_router
-from server.routers._deps import download_root
+from server.routers._deps import client_display_map, download_root
 
 from .redaction import PROCEEDING_SECRET_KEYS
 from .registry import (
@@ -446,7 +446,6 @@ def tool_challans_list(ctx, args: dict[str, Any]) -> dict[str, Any]:
         return {"challans": [], "count": 0}
     try:
         from automation.challan_index import (
-            client_display_map,
             format_size,
             format_timestamp,
             scan_saved_challans,

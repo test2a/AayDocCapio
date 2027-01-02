@@ -654,6 +654,22 @@ export const api = {
       body,
     });
   },
+  updateSettingsMcp(body: {
+    enabled?: boolean;
+    port?: number;
+    write_enabled?: boolean;
+  }): Promise<SettingsResponse> {
+    return request<SettingsResponse>("/api/settings/mcp", {
+      method: "PUT",
+      body,
+    });
+  },
+  rotateMcpToken(): Promise<{ ok: boolean; message: string }> {
+    return request<{ ok: boolean; message: string }>(
+      "/api/settings/mcp/rotate-token",
+      { method: "POST" },
+    );
+  },
   updateSettingsEmail(body: {
     smtp_host?: string;
     smtp_port?: number;

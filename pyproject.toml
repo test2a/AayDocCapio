@@ -28,6 +28,7 @@ requires = [
     "cryptography",
     "fastapi",
     "uvicorn",
+    "mcp==1.30.0",
 ]
 
 [tool.briefcase.app.aaydoccapio.windows]
@@ -38,6 +39,7 @@ requires = [
     "xlsxwriter",
     "playwright",
     "cryptography",
+    "mcp==1.30.0",
 ]
 
 # To build:

@@ -40,12 +40,19 @@ python -m nuitka ^
     --output-filename=AayDocCapio.exe ^
     --include-data-file=assessment_years.json=assessment_years.json ^
     --include-data-dir=resources=resources ^
+    --include-data-dir=web\dist=web\dist ^
     --include-data-file=automation\gst\model.onnx=automation\gst\model.onnx ^
     --include-package-data=ddddocr ^
     --include-package-data=imageio_ffmpeg ^
     --include-package-data=onnxruntime ^
     --include-package=imageio_ffmpeg ^
     --include-package=automation ^
+    --include-package=server ^
+    --include-package=mcp ^
+    --include-package=sse_starlette ^
+    --include-package=uvicorn ^
+    --include-package=fastapi ^
+    --include-package=starlette ^
     --include-module=vault ^
     --enable-plugin=pyqt6 ^
     --assume-yes-for-downloads ^

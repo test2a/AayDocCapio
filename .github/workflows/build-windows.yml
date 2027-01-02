@@ -52,10 +52,13 @@ jobs:
         run: |
           python -c "
           import app
+          import mcp
           from automation import browser, downloader, downloader_26as, downloader_ais_tis, as26_converter
+          from server.mcp import McpServerController
           from vault import VaultManager
           print('All imports OK')
           "
+          python -m server.mcp --help
 
       # ── 6. Nuitka compile ──────────────────────────────────────────────────
       - name: Build with Nuitka
@@ -76,6 +79,8 @@ jobs:
             --include-package=imageio_ffmpeg `
             --include-package=automation `
             --include-package=server `
+            --include-package=mcp `
+            --include-package=sse_starlette `
             --include-package=uvicorn `
             --include-package=fastapi `
             --include-package=starlette `

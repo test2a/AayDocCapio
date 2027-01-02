@@ -363,6 +363,10 @@ in desktop Settings or under Settings → Web & plugins; see
   web interface enabled/port/bind/access/plugin settings requires a desktop app
   restart; other settings save immediately to the shared vault. Browser
   sessions are in memory and must sign in again in token mode after a restart.
+  The MCP server settings (`GET/PUT /api/settings/mcp`,
+  `POST /api/settings/mcp/rotate-token`, `POST /api/settings/mcp/restart`)
+  return status, the copyable snippet with a token placeholder and live client
+  counts, but never the MCP access token; see [MCP_SERVER.md](MCP_SERVER.md).
 
 ## Firewall
 
@@ -751,6 +755,9 @@ is running, `jobs` is empty.
 | POST | `/api/settings/calendar/google/disconnect` | session + CSRF | Revoke and clear Google tokens while leaving the calendar in place |
 | POST | `/api/settings/calendar/google/ensure-calendar` | session + CSRF | Check or create the app Google calendar; returns `google_connect` status |
 | POST | `/api/settings/web/restart` | session + CSRF | Restart the in-process web server after a short delay so saved web settings/plugins apply; returns `503` when no restart callback exists |
+| PUT | `/api/settings/mcp` | session + CSRF | Save MCP `enabled`, `port`, `write_enabled`, apply/restart the in-process MCP server and return the public `mcp` status block (token never returned) |
+| POST | `/api/settings/mcp/rotate-token` | session + CSRF | Replace the MCP access token; returns only `{ok, message}`, never the token |
+| POST | `/api/settings/mcp/restart` | session + CSRF | Restart the in-process MCP server with saved settings; `503` when no MCP controller is attached |
 | POST | `/api/settings/backup/run` | session + CSRF | Run an incremental or forced full backup (`forced_full`), record `last_result` and return `backup_result`; blocked for encrypted repositories or active jobs |
 | GET | `/api/settings/backup/repository?destination=` | session | Repository summary and snapshot list (no server paths) |
 | POST | `/api/settings/backup/verify` | session + CSRF | Verify the newest archive against the catalog |
@@ -958,6 +965,7 @@ Run the backend tests and checks from the repository root:
 ```powershell
 # Windows (PowerShell), using the project virtualenv
 .venv\Scripts\python -m pytest tests/web -q
+.venv\Scripts\python -m pytest tests/mcp -q
 .venv\Scripts\python -m pytest test_no_real_identifiers.py test_theme_contrast.py -q
 .venv\Scripts\python scripts/check_licenses.py
 ```
@@ -1001,8 +1009,10 @@ All tests use synthetic placeholders such as `Sample Client`, `AABCP1234F` and
 
 Windows Nuitka builds include `web/dist` and the `server` package plus the
 Uvicorn/FastAPI/Starlette modules; macOS PyInstaller builds add `web/dist` and
-collect the server/Uvicorn submodules. Briefcase metadata lists `server` and
-`web/dist`. Local plugins live under `plugins/`; include that folder in packaged
+collect the server/Uvicorn submodules. The local MCP server (F-75) adds the
+`server.mcp` modules, `mcp==1.30.0` and `sse_starlette` to the same build
+scripts and `pyproject.toml` Briefcase metadata (which lists `server` and
+`web/dist`). Local plugins live under `plugins/`; include that folder in packaged
 builds if plugins are distributed, and update the build scripts if a new
 runtime data folder is added.
 
@@ -1038,3 +1048,5 @@ or a Python environment.
 | Activity Log shows no email lines | No emails have been logged yet, or the email log file does not exist; send a test mail or check desktop email activity. |
 | LAN URL missing or wrong after switching networks | Save the choice and use Apply and restart server in Settings -> Web & plugins (or reopen desktop Settings); if no LAN address exists the app falls back to 127.0.0.1. |
 | Want no network listener at all | Turn off Enable web interface or choose This device only. |
+| MCP client cannot connect | Enable MCP server in Settings -> MCP server (desktop or web), check it is Running and use `http://127.0.0.1:<mcp port>/mcp` (default 8766). The MCP port must differ from the web port. See [MCP_SERVER.md](MCP_SERVER.md). |
+| MCP HTTP returns 401 or write tool is refused | Copy the current token from desktop Settings (or `python -m server.mcp --show-token`); turn on Allow write actions and pass `confirm: true` for write/destructive tools. |

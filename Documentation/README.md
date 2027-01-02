@@ -118,8 +118,10 @@ server/
     tax.py               — Income Tax and TDS APIs: return status and saved challans
 plugins/
   sample_notice/         — Example local plugin (Sample Notice nav page and widget)
-web/                     — React + TypeScript + Vite frontend (built into web/dist)
-tests/web/               — Web backend/API tests (synthetic data only)
+web/                     - React + TypeScript + Vite frontend (built into web/dist)
+server/mcp/              - Local MCP server (tools, resources, stdio/HTTP, CLI)
+tests/web/               - Web backend/API tests (synthetic data only)
+tests/mcp/               - MCP server tests using a real MCP client (synthetic data)
 scripts/
   release.sh             — GitHub release automation (--dry-run, --rerun)
   bump.sh                — Version bump utility
@@ -150,7 +152,7 @@ configured under Settings → Email in the web interface or desktop app (scannin
 works without it), and SMTP passwords are never returned by the web API. The
 web Settings page covers all shared settings through `server/routers/settings.py`
 (`/api/settings`): profile/appearance, general toggles and output folder, years
-and groups, web interface and plugins, email templates/SMTP, e-Proceedings
+and groups, web interface and plugins, MCP server, email templates/SMTP, e-Proceedings
 auto-fetch, calendar sync (CalDAV, ntfy, Google), backup and about/shortcuts.
 Secrets are write-only and server-local paths are never returned. Phase 4 adds
 editable per-profile dashboard layouts, the plugin registry in
@@ -162,6 +164,17 @@ share the process-wide `core/automation_gate.py` gate and the per-vault-path
 lock in `core/vault_lock.py`; download log history lives in
 `core/log_history.py`. See [WEB_FRONTEND.md](WEB_FRONTEND.md) for setup,
 security, the browser API and the plugin SDK.
+
+The local MCP server (F-75) runs in `server/mcp/`: an off-by-default,
+loopback-only Model Context Protocol endpoint for local AI clients. It can run
+inside the desktop app as Streamable HTTP on `127.0.0.1:8766/mcp` (Settings ->
+MCP Server, desktop or web) or standalone with `python -m server.mcp` (stdio by
+default, `--transport http` optional). Tools are tiered read/write/destructive,
+write mode is off by default, every write needs `confirm: true`, HTTP requires
+a bearer token stored encrypted in the vault, results are redacted and every
+call is audited in `mcp_audit.jsonl` beside the vault. See
+[MCP_SERVER.md](MCP_SERVER.md) for setup, the tool catalogue, permissions,
+security and client configuration (Claude Desktop, Cursor, VS Code).
 
 New tables must sort with `ui/table_sort.py`. Do not call
 `QTableWidget.setSortingEnabled` when cells contain widgets (checkboxes,

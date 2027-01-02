@@ -1,0 +1,66 @@
+# ADR - Local MCP server for AayDocCapio (F-75, 2027-01-02)
+
+## Context
+
+Users and local AI tools needed controlled access to AayDocCapio's saved data and
+download workflows without automating the PyQt window. The MCP server must be off
+by default, local-only, read-first, audited and usable from both the desktop app
+and a standalone command line. The client can disconnect mid-job, and clients
+such as Claude Desktop, Cursor and VS Code support different transports.
+
+## Decision
+
+1. **Two transports, one server.** Desktop Settings starts an in-process
+   Streamable HTTP server on `127.0.0.1:8766/mcp` (separate from the web port
+   8765). `python -m server.mcp` runs stdio by default and also accepts
+   `--transport http`. The MCP layer is Qt-free and reuses the shared vault,
+   job queue, automation gate and services.
+2. **Three permission tiers with two locks.** Tools are `read`, `write` or
+   `destructive`. Read tools are always available. Write and destructive tools
+   need the vault setting `mcp_write_enabled` to be true **and**
+   `"confirm": true` on the call. The write-mode toggle is checked before schema
+   validation and confirmation. Write mode is off by default and cannot be
+   changed through MCP.
+3. **Loopback plus bearer token.** HTTP binds `127.0.0.1` only, requires
+   `Authorization: Bearer <token>` on `/mcp`, and applies DNS-rebinding Host and
+   Origin checks (`421` / `403`). The token is generated on first use, stored
+   encrypted as `mcp_access_token_enc`, rotated from Settings or the CLI, and
+   never returned by the web API, logs or audit log. Stdio trusts its local
+   parent process.
+4. **Redaction at the boundary.** Every tool result is redacted recursively
+   before it is returned or audited: secrets, DOB, tokens, cookies, portal raw
+   payloads, PAN/TAN/GSTIN, emails, e-Proceedings links/passwords/recordings,
+   download URLs and local absolute paths are masked or removed. Files are
+   described by relative path and metadata only.
+5. **Append-only audit.** Tool calls, resource reads and failed HTTP
+   authentication append JSON lines to `mcp_audit.jsonl` beside the vault with
+   redacted arguments, outcome, error code, duration and transport. It rotates
+   at 2 MiB.
+6. **Jobs through the shared queue.** `jobs_start`, `jobs_get` and `jobs_stop`
+   use the shared job queue and automation gate, so MCP, desktop and web jobs
+   never run a browser batch at the same time. Disabling the server or a client
+   disconnecting does not affect the desktop or web app.
+
+## Rejected alternatives
+
+- **LAN or hosted MCP** - exposes client data to other devices and is out of
+  scope.
+- **No token on HTTP** - any local process could call tools; bearer auth and
+  Host/Origin checks are cheap and block accidental or cross-site access.
+- **Allowing writes with only `confirm: true`** - a prompt-injected client could
+  pass the flag; a separate Settings toggle keeps writes off unless the user
+  turns them on.
+- **Raw Playwright, filesystem or credential tools** - not exposed; tools return
+  safe projections and use existing service functions only.
+- **Returning raw tool data and redacting in the UI** - too easy to leak in
+  logs, audit or alternate clients; redaction happens once in the server.
+
+## Implications
+
+- Search/download features available only in the desktop app remain desktop
+  actions; MCP exposes the shared saved-data and job workflows.
+- Rotating the access token requires updating client configs.
+- The audit log is local and append-only; it is as sensitive as the vault
+  metadata folder.
+- Builds must bundle `server.mcp`, `mcp==1.30.0` and its SSE/Starlette/Uvicorn
+  dependencies; see `Documentation/MCP_SERVER.md`.

@@ -171,10 +171,16 @@ Write-Host ""
 Write-Host "--------------------------------------------------------"
 Write-Host "[Step 4] Smoke test"
 Write-Host "--------------------------------------------------------"
-Write-Host "  Importing vault and automation modules..."
-& $PYTHON -c "from vault import VaultManager; from automation import downloader_26as; print('  imports OK')"
+Write-Host "  Importing vault, automation and MCP modules..."
+& $PYTHON -c "from vault import VaultManager; from automation import downloader_26as; from server.mcp import McpServerController; import mcp; print('  imports OK')"
 if ($LASTEXITCODE -ne 0) {
     Write-Host "[Error] Smoke test failed."
+    exit 1
+}
+Write-Host "  Checking MCP CLI..."
+& $PYTHON -m server.mcp --help | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "[Error] MCP CLI smoke test failed."
     exit 1
 }
 Write-Host "[OK] Smoke test passed."
@@ -211,6 +217,8 @@ if (Test-Path "dist\app.dist")  { Remove-Item -Recurse -Force "dist\app.dist";  
     --include-package=imageio_ffmpeg `
     --include-package=automation `
     --include-package=server `
+    --include-package=mcp `
+    --include-package=sse_starlette `
     --include-package=uvicorn `
     --include-package=fastapi `
     --include-package=starlette `
