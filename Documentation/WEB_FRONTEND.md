@@ -75,6 +75,25 @@ Useful options:
 Press Ctrl+C to stop the server cleanly. The desktop app does not need to be
 running, and the desktop app can still be started later against the same data.
 
+### Synthetic sample data
+
+To try every workspace without real client data, run:
+
+```
+python scripts/seed_sample_vault.py
+```
+
+It creates or updates the gitignored `tax_vault.json`, `Downloads-demo/`,
+`app.log` and `email_log.txt` in the repository root (or use `--vault`,
+`--download-root` and `--app-dir` for another folder). The script is
+idempotent and seeds synthetic clients, Income Tax/GST/TDS documents, Form
+26AS/AIS/TIS, Form 168, ITR-V and acknowledgements, challans, e-Proceedings
+and GST notices/orders, GST returns and ledgers, proceedings sync history,
+litigation matters/fees/hearings/history, ITAT/GSTAT/CESTAT tracker rows,
+drafting drafts/snapshots and activity log examples. Re-running replaces only
+its own sample records and marked log lines. Use `--vault` with a temporary
+path if you do not want to change your working vault.
+
 ## What you can do in the browser
 
 After opening the address (and signing in with the access token when token mode
