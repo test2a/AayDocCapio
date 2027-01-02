@@ -111,33 +111,39 @@ Common patterns observed:
 
 ### Drafting workspace (`/litigation/drafting`)
 
-- Three-pane split workspace: saved drafts and template gallery on the left,
-  Markdown editor and live preview in the centre, and a right panel with
-  **Sources**, **Standards** and **Checklist** tabs.
-- Resizable pane dividers (`role="separator"`, keyboard controls) and
-  Split / Editor / Preview view buttons; panes stack on narrow screens.
-- Editor: title, link to case and matter, formatting toolbar, standard clause
-  insert, find and replace, word/character counts, explicit Save and debounced
-  autosave, snapshots and restore, duplicate and two-step delete, and
-  Markdown/HTML/print export. Markdown is rendered as React elements with no
-  raw HTML injection.
-- Templates: reply to show cause notice, grounds for CIT(A) and ITAT, stay
-  application, written submissions, synopsis and list of dates, condonation of
-  delay and rectification application, with merge fields filled server-side
-  from the linked case/matter (`{{client_name}}`, `{{pan}}`, `{{ay}}`, etc.).
-- Sources: linked case/matter summary, open events, history, hearings, quick add
-  hearing/note and a link to open the case in the matching proceedings page.
-- Checklist: pre-filing readiness summary with warning count on the tab,
-  unresolved `{{merge}}` fields and `[bracket]` fields with jump-to-field
-  buttons that focus and select the text in the editor, verification and
-  filing-date checks with one-click standard verification insert, linked-case
-  deadline warning, empty content/title/case-link checks, save-state warning,
-  and local deterministic helpers to insert a list of dates or case summary.
-  These are described as local helpers, not AI or legal advice.
+- Focused three-pane workspace: a compact drafts library on the left, a
+  document editor with optional preview in the centre, and one collapsible
+  right panel with **AI helper** and **Matter** tabs. The writing surface comes
+  first; tools that are only occasionally needed are behind menus or toggles.
+- Editor: title, linked-context chips, compact formatting bar with find/replace
+  behind a toggle, Editor / Split / Preview modes, word/character count, Save
+  and Export in the header, and a Draft actions menu for versions/snapshots,
+  duplicate, print and two-step delete. Markdown is rendered as React elements
+  with no raw HTML injection.
+- Templates belong to creation, not writing: New draft opens a dialog with
+  **Blank draft** and compact starting formats (reply to show cause notice,
+  grounds for CIT(A) and ITAT, stay application, written submissions, synopsis
+  and list of dates, condonation of delay, rectification) that fill merge fields
+  server-side from the linked case/matter. There is no permanent template
+  gallery or Standards tab while drafting.
+- Matter panel: linked case/matter selectors, compact summary with Open case,
+  Insert case summary and Insert list of dates, linked client documents grouped
+  by folder with download links, and collapsed Events, History, Hearings and
+  Add note sections.
+- AI helper panel: when an agent is configured in Settings it shows the model,
+  quick prompts, conversation and Insert at cursor / Copy for replies; when
+  off it links to Settings. Prompts include the current draft, linked case or
+  matter and linked client documents; replies are suggestions to review, not
+  legal advice.
+- Pre-filing checks live behind the header **Before you file** button: local
+  readiness summary, unresolved `{{merge}}` and `[bracket]` fields with
+  jump-to-field selection, verification and filing-date checks with one-click
+  verification clause insert, linked-case deadline warning, empty content/title/
+  case-link checks and save-state warning.
 - Backend additions in `server/routers/drafting.py` store drafts and snapshots
-  in the vault setting `web_drafting`; all endpoints require a session, and
-  mutating calls require the CSRF header. Drafts contain no passwords or dates
-  of birth.
+  in the vault setting `web_drafting`, expose linked context and AI assist
+  endpoints, and keep all endpoints session-gated with CSRF on mutations.
+  Drafts contain no passwords or dates of birth.
 
 ### Related gap-fix pages delivered in the same pass
 
@@ -157,8 +163,9 @@ Common patterns observed:
 
 ## Deliberately left for later
 
-- Grounded AI chat, precedent search, redlining and citation checking from the
-  later F-131 phases. The web workspace stays deterministic and offline-first.
+- Precedent search, tracked-change redlining and citation verification from
+  later F-131 phases. The drafting helper is optional and off by default; when
+  enabled, prompts go only to the endpoint configured in Settings.
 - Live portal fetch actions beyond the existing download presets, and TDS/TCS
   challan generation, remain in the desktop app.
 - ICS export is all-day and deliberately omits client identity by default.

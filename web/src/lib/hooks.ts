@@ -45,6 +45,8 @@ export const queryKeys = {
     ["computation", clientId, yearType, value] as const,
   draftingOverview: ["drafting-overview"] as const,
   draftingDraft: (id: string) => ["drafting-draft", id] as const,
+  draftingContext: (caseUid: string, matterId: string) =>
+    ["drafting-context", caseUid, matterId] as const,
   settings: ["settings"] as const,
 };
 
@@ -396,6 +398,15 @@ export function useDraftingDraft(id: string | null | undefined, enabled = true) 
     queryKey: queryKeys.draftingDraft(id ?? ""),
     queryFn: () => api.getDraftingDraft(id as string),
     enabled: Boolean(id) && enabled,
+    retry: false,
+  });
+}
+
+export function useDraftingContext(caseUid: string, matterId: string) {
+  return useQuery({
+    queryKey: queryKeys.draftingContext(caseUid, matterId),
+    queryFn: () => api.getDraftingContext({ caseUid, matterId }),
+    enabled: Boolean(caseUid) || Boolean(matterId),
     retry: false,
   });
 }

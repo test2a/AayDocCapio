@@ -12,8 +12,11 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
+from core.files import download_file, list_files, list_folders
 from core.litigation.adapters import collect_all
+from core.litigation.model import EVENT_KIND_LABELS, MODULE_LABELS
 from core.litigation.store import LitigationStore
+from server import ai_assistant
 from server.auth import Session
 from server.routers._deps import download_root, get_ctx, require_auth_dep
 
@@ -377,6 +380,16 @@ class RestoreInput(BaseModel):
     snapshot_id: str = ""
 
 
+class AssistInput(BaseModel):
+    draft_id: str = ""
+    title: str = ""
+    content: str = ""
+    case_uid: str = ""
+    matter_id: str = ""
+    question: str = ""
+    selection: str = ""
+
+
 # ---------------------------------------------------------------------------
 # Storage helpers
 # ---------------------------------------------------------------------------
@@ -564,6 +577,329 @@ def _apply_merge_fields(body: str, values: dict[str, str]) -> str:
     return text
 
 
+def _date_text(value: Any) -> str:
+    if isinstance(value, date):
+        return value.isoformat()
+    return str(value or "")
+
+
+def _serialize_case(case) -> dict[str, Any]:
+    return {
+        "uid": case.uid,
+        "module": case.module,
+        "module_label": MODULE_LABELS.get(case.module, case.module.upper()),
+        "native_id": case.native_id,
+        "client_pan": case.client_pan,
+        "client_name": case.client_name,
+        "title": case.title,
+        "assessment_year": case.assessment_year,
+        "status": case.status,
+        "urgency": case.urgency,
+        "case_type": case.case_type,
+        "matter_id": case.matter_id,
+        "closed": bool(case.closed),
+        "replied": bool(case.replied),
+        "ignored": bool(case.ignored),
+        "issued": case.issued,
+        "due": case.due,
+        "limitation": case.limitation,
+        "has_limitation": bool(case.has_limitation),
+        "is_open": bool(case.is_open),
+    }
+
+
+def _serialize_event(event) -> dict[str, Any]:
+    return {
+        "eid": event.eid,
+        "case_uid": event.case_uid,
+        "module": event.module,
+        "module_label": MODULE_LABELS.get(event.module, event.module.upper()),
+        "kind": event.kind,
+        "kind_label": EVENT_KIND_LABELS.get(event.kind, event.kind),
+        "title": event.title,
+        "date": _date_text(event.date),
+        "state": event.state,
+        "urgency": event.urgency,
+        "visible": bool(event.visible),
+    }
+
+
+def _matter_dict(matter) -> dict[str, Any]:
+    return {
+        "id": matter.id,
+        "client_pan": matter.client_pan,
+        "client_name": matter.client_name,
+        "title": matter.title,
+        "description": matter.description,
+        "created": matter.created,
+    }
+
+
+def _client_for_pan(ctx, pan: str) -> dict[str, Any] | None:
+    target = str(pan or "").strip().upper()
+    if not target:
+        return None
+    for client in ctx.vault.get_all_assessees() or []:
+        if str(client.get("pan") or "").strip().upper() == target:
+            return client
+    return None
+
+
+def _linked_context(ctx, case_uid: str, matter_id: str) -> dict[str, Any]:
+    """Case/matter details and the client's saved documents for drafting.
+
+    Paths returned here are relative to a client folder; absolute server paths
+    are never exposed.
+    """
+    case_uid = (case_uid or "").strip()
+    matter_id = (matter_id or "").strip()
+    store = LitigationStore(ctx.vault)
+    matter = store.matter(matter_id) if matter_id else None
+    case = None
+    events: list[dict[str, Any]] = []
+    if case_uid:
+        try:
+            cases, raw_events = collect_all(
+                download_root(ctx.vault),
+                ctx.vault.get_all_assessees() or [],
+                store,
+                today=date.today(),
+            )
+        except Exception:
+            cases, raw_events = [], []
+        case = next((item for item in cases if item.uid == case_uid), None)
+        events = [
+            _serialize_event(event)
+            for event in raw_events
+            if event.case_uid == case_uid and getattr(event, "visible", True)
+        ]
+        if case is not None and matter is None and getattr(case, "matter_id", ""):
+            matter = store.matter(case.matter_id)
+
+    history: list[dict[str, Any]] = []
+    if case_uid:
+        for key, entries in (store.all_history() or {}).items():
+            if key != case_uid and not key.startswith(f"{case_uid}#"):
+                continue
+            for entry in entries or []:
+                if isinstance(entry, dict):
+                    history.append({
+                        "ts": str(entry.get("ts") or ""),
+                        "action": str(entry.get("action") or ""),
+                        "label": str(entry.get("label") or ""),
+                    })
+        history = history[:100]
+    hearings = store.hearings(case_uid) if case_uid else []
+
+    pan = ""
+    if case is not None:
+        pan = getattr(case, "client_pan", "") or ""
+    if not pan and matter is not None:
+        pan = getattr(matter, "client_pan", "") or ""
+    client = _client_for_pan(ctx, pan)
+    documents: list[dict[str, Any]] = []
+    if client is not None:
+        root = download_root(ctx.vault)
+        try:
+            folders = list_folders(root, client) or []
+        except Exception:
+            folders = []
+        for folder in folders[:40]:
+            folder_id = str(folder.get("id") or "")
+            if not folder_id:
+                continue
+            try:
+                listing = list_files(root, client, folder_id) or {}
+            except Exception:
+                continue
+            files: list[dict[str, Any]] = []
+            for entry in (listing.get("files") or [])[:250]:
+                files.append({
+                    "name": str(entry.get("name") or ""),
+                    "path": str(entry.get("relative_path") or ""),
+                    "size_label": str(entry.get("size_label") or ""),
+                    "ext": str(entry.get("ext") or ""),
+                    "modified": str(entry.get("modified") or ""),
+                })
+            if files:
+                documents.append({
+                    "folder": folder_id,
+                    "label": str(folder.get("label") or folder.get("folder_name") or "Files"),
+                    "file_count": len(files),
+                    "files": files,
+                })
+
+    return {
+        "case": _serialize_case(case) if case is not None else None,
+        "matter": _matter_dict(matter) if matter is not None else None,
+        "events": events,
+        "history": history,
+        "hearings": [str(item) for item in hearings],
+        "documents": documents,
+        "document_count": sum(len(folder["files"]) for folder in documents),
+        "client_id": str(client.get("id") or "") if client is not None else "",
+        "client_name": str(client.get("name") or "") if client is not None else "",
+    }
+
+
+def _document_excerpts(
+    ctx,
+    linked: dict[str, Any],
+    *,
+    max_chars: int = 7000,
+) -> str:
+    """Read short plain-text excerpts from linked client documents for the AI."""
+    client = None
+    client_id = str(linked.get("client_id") or "")
+    if client_id:
+        for item in ctx.vault.get_all_assessees() or []:
+            if str(item.get("id") or "") == client_id:
+                client = item
+                break
+    if client is None:
+        return ""
+    root = download_root(ctx.vault)
+    text_exts = {"txt", "json", "csv", "md"}
+    parts: list[str] = []
+    total = 0
+    for folder in linked.get("documents") or []:
+        folder_id = str(folder.get("folder") or "")
+        if not folder_id:
+            continue
+        for entry in folder.get("files") or []:
+            ext = str(entry.get("ext") or "").lower()
+            if ext not in text_exts:
+                continue
+            if total >= max_chars:
+                return "\n\n".join(parts)
+            try:
+                target = download_file(root, client, folder_id, str(entry.get("path") or ""))
+                raw = target.read_bytes()[:3000]
+                text = raw.decode("utf-8-sig", errors="replace").strip()
+            except Exception:
+                continue
+            if not text:
+                continue
+            remaining = max_chars - total
+            snippet = text[: min(1500, remaining)].strip()
+            if not snippet:
+                continue
+            block = f"[{folder.get('label', 'Files')} / {entry.get('name', 'Document')}]\n{snippet}"
+            parts.append(block)
+            total += len(block)
+    return "\n\n".join(parts)
+
+
+def _build_assist_messages(
+    ctx,
+    *,
+    config: dict[str, Any],
+    title: str,
+    content: str,
+    question: str,
+    selection: str,
+    linked: dict[str, Any],
+) -> list[dict[str, str]]:
+    system = (
+        "You are the drafting helper inside AayDocCapio, a tax and litigation "
+        "practice workspace. Help the user draft, revise and check legal documents "
+        "using only the supplied draft, matter context and documents. Never invent "
+        "facts, dates, section numbers, citations or case law. If something is "
+        "missing, write [verify: ...] or ask a short question. Keep the user's "
+        "structure and wording unless asked to rewrite. When the user asks for "
+        "revised text, return only the text to insert unless they ask for an "
+        "explanation. Do not claim to give legal advice."
+    )
+    instructions = str(config.get("instructions") or "").strip()
+    if instructions:
+        system += "\n\nFirm standing instructions:\n" + instructions
+
+    context_lines: list[str] = []
+    case = linked.get("case")
+    matter = linked.get("matter")
+    if case:
+        context_lines.append(
+            "Linked case: "
+            + "; ".join(
+                f"{label}: {value}"
+                for label, value in (
+                    ("title", case.get("title")),
+                    ("module", case.get("module_label")),
+                    ("client", case.get("client_name")),
+                    ("PAN/ID", case.get("client_pan")),
+                    ("assessment year/period", case.get("assessment_year")),
+                    ("status", case.get("status")),
+                    ("urgency", case.get("urgency")),
+                    ("issued", case.get("issued")),
+                    ("due", case.get("due")),
+                    ("limitation", case.get("limitation")),
+                )
+                if value
+            )
+        )
+        if linked.get("events"):
+            event_lines = [
+                f"- {item.get('date') or 'Date not set'} - {item.get('kind_label') or item.get('kind')}: {item.get('title')}"
+                for item in linked["events"][:25]
+            ]
+            context_lines.append("Case events:\n" + "\n".join(event_lines))
+        if linked.get("hearings"):
+            context_lines.append("Hearings: " + ", ".join(linked["hearings"][:15]))
+        if linked.get("history"):
+            history_lines = [
+                f"- {item.get('ts') or 'Time not set'} - {item.get('action')}: {item.get('label')}"
+                for item in linked["history"][:25]
+            ]
+            context_lines.append("Case history:\n" + "\n".join(history_lines))
+    if matter:
+        context_lines.append(
+            "Linked matter: "
+            + "; ".join(
+                f"{label}: {value}"
+                for label, value in (
+                    ("title", matter.get("title")),
+                    ("client", matter.get("client_name")),
+                    ("description", matter.get("description")),
+                )
+                if value
+            )
+        )
+    document_names: list[str] = []
+    for folder in linked.get("documents") or []:
+        names = [
+            str(item.get("name") or "")
+            for item in folder.get("files") or []
+            if item.get("name")
+        ]
+        if names:
+            document_names.append(f"- {folder.get('label', 'Files')}: " + ", ".join(names[:60]))
+    if document_names:
+        context_lines.append("Linked documents:\n" + "\n".join(document_names))
+    excerpts = _document_excerpts(ctx, linked)
+    if excerpts:
+        context_lines.append(
+            "Excerpts from text documents (read-only, may be incomplete):\n" + excerpts
+        )
+
+    draft = str(content or "")
+    if len(draft) > 18000:
+        draft = draft[:18000] + "\n\n[Draft truncated for this request]"
+    parts = [f"Task:\n{question}"]
+    if context_lines:
+        parts.append("Matter context:\n" + "\n\n".join(context_lines))
+    parts.append(f"Draft title: {title or 'Untitled draft'}")
+    parts.append("Draft:\n" + (draft if draft.strip() else "(empty draft)"))
+    if selection.strip():
+        selection_text = selection.strip()
+        if len(selection_text) > 10000:
+            selection_text = selection_text[:10000] + "\n[Selection truncated]"
+        parts.append("Selected text:\n" + selection_text)
+    return [
+        {"role": "system", "content": system},
+        {"role": "user", "content": "\n\n".join(parts)},
+    ]
+
+
 def _find_draft(drafts: list[dict[str, Any]], draft_id: str) -> dict[str, Any]:
     for draft in drafts:
         if draft["id"] == draft_id:
@@ -596,10 +932,92 @@ def drafting_overview(
     drafts_sorted = sorted(
         drafts, key=lambda item: (item.get("updated") or "", item["id"]), reverse=True
     )
+    ai_config = ai_assistant.get_ai_config(ctx)
     return {
         "templates": [dict(template) for template in TEMPLATES],
         "standards": [dict(standard) for standard in STANDARDS],
         "drafts": [_summary(draft) for draft in drafts_sorted],
+        "ai": {
+            "enabled": bool(ai_config.get("enabled")),
+            "ready": ai_assistant.is_ready(ai_config),
+            "model": str(ai_config.get("model") or ""),
+        },
+    }
+
+
+@router.get("/context")
+def drafting_context(
+    request: Request,
+    case_uid: str = "",
+    matter_id: str = "",
+    session: Session = Depends(require_auth_dep),
+):
+    ctx = get_ctx(request)
+    return _linked_context(ctx, case_uid, matter_id)
+
+
+@router.post("/assist")
+def assist_drafting(
+    body: AssistInput,
+    request: Request,
+    session: Session = Depends(require_auth_dep),
+):
+    ctx = get_ctx(request)
+    config = ai_assistant.get_ai_config(ctx)
+    if not ai_assistant.is_ready(config):
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "The AI drafting helper is not configured. Open Settings, then "
+                "AI helper, to connect an agent."
+            ),
+        )
+    question = str(body.question or "").strip()
+    if not question:
+        raise HTTPException(status_code=400, detail="Ask the AI helper what you want it to do.")
+    if len(question) > 4000:
+        raise HTTPException(status_code=400, detail="Keep the request shorter than 4000 characters.")
+    draft_id = (body.draft_id or "").strip()
+    saved_draft = None
+    if draft_id:
+        try:
+            saved_draft = next(
+                (item for item in _load_drafts(ctx) if item["id"] == draft_id),
+                None,
+            )
+        except Exception:
+            saved_draft = None
+    title = (body.title or "").strip() or (saved_draft or {}).get("title", "")
+    if body.content is not None and body.content != "":
+        content = _clean_content(body.content)
+    else:
+        content = str((saved_draft or {}).get("content") or "")
+    case_uid = (body.case_uid or "").strip() or str((saved_draft or {}).get("case_uid") or "")
+    matter_id = (body.matter_id or "").strip() or str((saved_draft or {}).get("matter_id") or "")
+    selection = str(body.selection or "")[:10000]
+    linked = _linked_context(ctx, case_uid, matter_id)
+    messages = _build_assist_messages(
+        ctx,
+        config=config,
+        title=title,
+        content=content,
+        question=question,
+        selection=selection,
+        linked=linked,
+    )
+    try:
+        reply = ai_assistant.chat_completion(config, messages)
+    except ai_assistant.AIHelperError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    return {
+        "reply": reply,
+        "model": str(config.get("model") or ""),
+        "used_context": {
+            "draft": bool(content.strip()),
+            "case": bool(linked.get("case")),
+            "matter": bool(linked.get("matter")),
+            "documents": int(linked.get("document_count") or 0),
+        },
     }
 
 

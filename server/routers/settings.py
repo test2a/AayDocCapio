@@ -51,6 +51,7 @@ from server.auth import (
     get_access_token,
     normalize_access_mode,
 )
+from server import ai_assistant
 from server.net import normalize_bind_mode, validate_port
 from server.routers._deps import get_ctx, require_auth_dep
 
@@ -150,6 +151,16 @@ class EmailUpdate(BaseModel):
     bcc_addresses: str | None = None
     templates: list[EmailTemplateInput] | None = None
     active_template: str | None = None
+
+
+class AIUpdate(BaseModel):
+    enabled: bool | None = None
+    provider: str | None = None
+    base_url: str | None = None
+    model: str | None = None
+    instructions: str | None = None
+    api_key: str | None = None
+    clear_api_key: bool = False
 
 
 class EprocUpdate(BaseModel):
@@ -578,6 +589,7 @@ def _payload(ctx) -> dict[str, Any]:
         "assessment_years": _public_years(ctx),
         "groups": _public_groups(ctx),
         "web": _public_web(ctx),
+        "ai": ai_assistant.public_ai_config(ctx),
         "email": _public_email(ctx),
         "eproc_autofetch": _public_eproc(ctx),
         "calendar": _public_calendar(ctx),
@@ -1150,6 +1162,85 @@ def update_email_settings(
             detail="Could not save email settings.",
         ) from None
     return _payload(ctx)
+
+
+@router.put("/ai")
+def update_ai_settings(
+    body: AIUpdate,
+    request: Request,
+    session: Session = Depends(require_auth_dep),
+):
+    ctx = get_ctx(request)
+    current = ai_assistant.get_ai_config(ctx)
+    provider_raw = body.provider if body.provider is not None else current["provider"]
+    try:
+        provider = ai_assistant.normalise_provider(provider_raw)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    base_raw = body.base_url if body.base_url is not None else current["base_url"]
+    try:
+        base_url = ai_assistant.normalise_base_url(base_raw, provider)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    model = (
+        _clean_text(body.model, 200)
+        if body.model is not None
+        else str(current.get("model") or "")
+    )
+    enabled = bool(body.enabled) if body.enabled is not None else bool(current.get("enabled"))
+    if body.instructions is not None:
+        instructions = str(body.instructions or "").strip()
+        if "\x00" in instructions:
+            raise HTTPException(status_code=400, detail="Those instructions contain invalid characters.")
+        if len(instructions) > ai_assistant.MAX_INSTRUCTIONS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Keep the standing instructions under {ai_assistant.MAX_INSTRUCTIONS} characters.",
+            )
+    else:
+        instructions = str(current.get("instructions") or "")
+    if enabled and not model:
+        raise HTTPException(
+            status_code=400,
+            detail="Enter the model name before enabling the AI drafting helper.",
+        )
+    api_key = body.api_key.strip() if body.api_key else None
+    if api_key and len(api_key) > 2000:
+        raise HTTPException(status_code=400, detail="That API key is too long.")
+    try:
+        ai_assistant.save_ai_config(
+            ctx,
+            enabled=enabled,
+            provider=provider,
+            base_url=base_url,
+            model=model,
+            instructions=instructions,
+            api_key=api_key,
+            clear_api_key=bool(body.clear_api_key),
+        )
+    except Exception:
+        raise HTTPException(status_code=500, detail="Could not save AI helper settings.") from None
+    return _payload(ctx)
+
+
+@router.post("/ai/test")
+def test_ai_settings(
+    request: Request,
+    session: Session = Depends(require_auth_dep),
+):
+    ctx = get_ctx(request)
+    config = ai_assistant.get_ai_config(ctx)
+    if not str(config.get("model") or "").strip():
+        raise HTTPException(status_code=400, detail="Enter a model name before testing the AI helper.")
+    try:
+        ai_assistant.test_connection(config)
+    except ai_assistant.AIHelperError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    return {
+        "ok": True,
+        "message": "AI helper connected successfully.",
+        "model": config.get("model", ""),
+    }
 
 
 @router.put("/eproc-autofetch")

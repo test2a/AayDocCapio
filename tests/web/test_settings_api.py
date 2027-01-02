@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from server import ai_assistant
 from server.auth import ensure_access_token
 
 REQUEST_HEADERS = {"X-Requested-With": "AayDocCapioWeb"}
@@ -430,6 +431,183 @@ def test_email_settings_templates_and_secret_preservation(build_client, vault):
         headers=REQUEST_HEADERS,
     )
     assert bad_template.status_code == 400
+
+
+def test_ai_helper_settings_encrypt_key_and_validate(build_client, vault, monkeypatch):
+    client, _ = build_client()
+    initial = client.get("/api/settings").json()["ai"]
+    assert initial["enabled"] is False
+    assert initial["ready"] is False
+    assert initial["has_api_key"] is False
+    assert initial["base_url"] == "https://api.openai.com/v1"
+    assert {item["id"] for item in initial["providers"]} == {
+        "openai_compatible", "anthropic",
+    }
+
+    secret = "sample-ai-key-value"
+    res = client.put(
+        "/api/settings/ai",
+        json={
+            "enabled": True,
+            "provider": "openai_compatible",
+            "base_url": "https://ai.example.test/v1/",
+            "model": "sample-model",
+            "instructions": "Keep paragraphs short.",
+            "api_key": secret,
+        },
+        headers=REQUEST_HEADERS,
+    )
+    assert res.status_code == 200, res.text
+    assert secret not in res.text
+    assert "api_key" not in res.text.replace("has_api_key", "")
+    ai = res.json()["ai"]
+    assert ai["enabled"] is True
+    assert ai["ready"] is True
+    assert ai["has_api_key"] is True
+    assert ai["base_url"] == "https://ai.example.test/v1"
+    assert ai["model"] == "sample-model"
+    assert ai["instructions"] == "Keep paragraphs short."
+    raw = vault.get_setting("ai_helper")
+    assert raw["api_key_enc"] and secret not in raw["api_key_enc"]
+    assert vault.decrypt_password(raw["api_key_enc"]) == secret
+
+    kept = client.put(
+        "/api/settings/ai",
+        json={"model": "second-model", "api_key": ""},
+        headers=REQUEST_HEADERS,
+    )
+    assert kept.status_code == 200
+    assert kept.json()["ai"]["has_api_key"] is True
+    assert vault.decrypt_password(vault.get_setting("ai_helper")["api_key_enc"]) == secret
+
+    cleared = client.put(
+        "/api/settings/ai",
+        json={"clear_api_key": True, "enabled": False},
+        headers=REQUEST_HEADERS,
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["ai"]["has_api_key"] is False
+    assert cleared.json()["ai"]["enabled"] is False
+    assert vault.get_setting("ai_helper")["api_key_enc"] == ""
+
+    bad_provider = client.put(
+        "/api/settings/ai",
+        json={"provider": "unknown"},
+        headers=REQUEST_HEADERS,
+    )
+    assert bad_provider.status_code == 400
+    bad_url = client.put(
+        "/api/settings/ai",
+        json={"base_url": "file:///tmp/model"},
+        headers=REQUEST_HEADERS,
+    )
+    assert bad_url.status_code == 400
+    missing_model = client.put(
+        "/api/settings/ai",
+        json={"enabled": True, "model": ""},
+        headers=REQUEST_HEADERS,
+    )
+    assert missing_model.status_code == 400
+    assert "model name" in missing_model.json()["detail"]
+    long_notes = client.put(
+        "/api/settings/ai",
+        json={"instructions": "x" * 4001},
+        headers=REQUEST_HEADERS,
+    )
+    assert long_notes.status_code == 400
+
+    # Test connection uses the saved configuration and never returns the key.
+    client.put(
+        "/api/settings/ai",
+        json={
+            "enabled": True,
+            "provider": "openai_compatible",
+            "base_url": "https://ai.example.test/v1",
+            "model": "sample-model",
+            "api_key": secret,
+        },
+        headers=REQUEST_HEADERS,
+    )
+    captured = {}
+
+    def fake_completion(config, messages, **kwargs):
+        captured["config"] = config
+        captured["messages"] = messages
+        return "OK"
+
+    monkeypatch.setattr(ai_assistant, "chat_completion", fake_completion)
+    tested = client.post("/api/settings/ai/test", headers=REQUEST_HEADERS)
+    assert tested.status_code == 200, tested.text
+    assert tested.json() == {
+        "ok": True,
+        "message": "AI helper connected successfully.",
+        "model": "sample-model",
+    }
+    assert captured["config"]["api_key"] == secret
+    assert secret not in tested.text
+    missing_csrf = client.post("/api/settings/ai/test")
+    assert missing_csrf.status_code == 400
+
+
+def test_ai_provider_request_shape_and_errors(monkeypatch):
+    class FakeResponse:
+        def __init__(self, status, data):
+            self.status_code = status
+            self._data = data
+
+        def json(self):
+            return self._data
+
+    calls = []
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        calls.append({"url": url, "headers": headers, "json": json, "timeout": timeout})
+        if url.endswith("/messages"):
+            return FakeResponse(200, {"content": [{"type": "text", "text": "OK"}]})
+        return FakeResponse(200, {
+            "choices": [{"message": {"content": "Hello"}}],
+        })
+
+    monkeypatch.setattr(ai_assistant.requests, "post", fake_post)
+    openai_cfg = {
+        "enabled": True,
+        "provider": "openai_compatible",
+        "base_url": "https://ai.example.test/v1",
+        "model": "sample-model",
+        "api_key": "sample-ai-key",
+        "instructions": "",
+        "has_api_key": True,
+    }
+    assert ai_assistant.chat_completion(
+        openai_cfg, [{"role": "user", "content": "Hi"}]
+    ) == "Hello"
+    assert calls[0]["url"] == "https://ai.example.test/v1/chat/completions"
+    assert calls[0]["headers"]["Authorization"] == "Bearer sample-ai-key"
+    assert calls[0]["json"]["model"] == "sample-model"
+
+    anthropic_cfg = {**openai_cfg, "provider": "anthropic", "base_url": "https://ai.example.test/v1"}
+    assert ai_assistant.chat_completion(
+        anthropic_cfg,
+        [
+            {"role": "system", "content": "Be brief."},
+            {"role": "user", "content": "Hi"},
+        ],
+    ) == "OK"
+    assert calls[1]["url"] == "https://ai.example.test/v1/messages"
+    assert calls[1]["headers"]["x-api-key"] == "sample-ai-key"
+    assert calls[1]["json"]["system"] == "Be brief."
+
+    def fail_post(url, headers=None, json=None, timeout=None):
+        return FakeResponse(401, {"error": "secret details"})
+
+    monkeypatch.setattr(ai_assistant.requests, "post", fail_post)
+    try:
+        ai_assistant.chat_completion(openai_cfg, [{"role": "user", "content": "Hi"}])
+    except ai_assistant.AIHelperError as exc:
+        assert "rejected the credentials" in str(exc)
+        assert "secret details" not in str(exc)
+    else:
+        raise AssertionError("expected AIHelperError")
 
 
 def test_eproc_autofetch_settings_validation_and_clear_warnings(build_client, vault):

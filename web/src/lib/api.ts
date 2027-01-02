@@ -20,6 +20,8 @@ import type {
   CreateJobBody,
   DashboardLayout,
   DeleteClientResponse,
+  DraftingAssistResponse,
+  DraftingContextResponse,
   DraftingDraft,
   DraftingOverviewResponse,
   EprocProceedingsResponse,
@@ -564,6 +566,31 @@ export const api = {
   getDraftingOverview(): Promise<DraftingOverviewResponse> {
     return request<DraftingOverviewResponse>("/api/drafting/overview");
   },
+  getDraftingContext(params: {
+    caseUid?: string;
+    matterId?: string;
+  }): Promise<DraftingContextResponse> {
+    const query = new URLSearchParams();
+    if (params.caseUid) query.set("case_uid", params.caseUid);
+    if (params.matterId) query.set("matter_id", params.matterId);
+    return request<DraftingContextResponse>(
+      `/api/drafting/context${query.toString() ? `?${query.toString()}` : ""}`,
+    );
+  },
+  assistDrafting(body: {
+    draft_id?: string;
+    title?: string;
+    content?: string;
+    case_uid?: string;
+    matter_id?: string;
+    question: string;
+    selection?: string;
+  }): Promise<DraftingAssistResponse> {
+    return request<DraftingAssistResponse>("/api/drafting/assist", {
+      method: "POST",
+      body,
+    });
+  },
   getDraftingDraft(id: string): Promise<{ draft: DraftingDraft }> {
     return request<{ draft: DraftingDraft }>(
       `/api/drafting/drafts/${encodeURIComponent(id)}`,
@@ -786,6 +813,26 @@ export const api = {
       method: "PUT",
       body,
     });
+  },
+  updateSettingsAI(body: {
+    enabled?: boolean;
+    provider?: string;
+    base_url?: string;
+    model?: string;
+    instructions?: string;
+    api_key?: string;
+    clear_api_key?: boolean;
+  }): Promise<SettingsResponse> {
+    return request<SettingsResponse>("/api/settings/ai", {
+      method: "PUT",
+      body,
+    });
+  },
+  testAISettings(): Promise<{ ok: boolean; message: string; model: string }> {
+    return request<{ ok: boolean; message: string; model: string }>(
+      "/api/settings/ai/test",
+      { method: "POST", body: {} },
+    );
   },
   updateSettingsEmail(body: {
     smtp_host?: string;

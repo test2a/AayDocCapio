@@ -359,6 +359,50 @@ describe("settings page", () => {
     ).toBeInTheDocument();
   });
 
+  it("saves AI helper settings and tests the saved connection", async () => {
+    const user = userEvent.setup();
+    mockFetch(defaultAuthenticatedRoutes());
+    const { element } = wrapWithProviders(<App />, "/settings");
+    render(element);
+
+    await openSection(user, "AI helper");
+    expect(
+      await screen.findByRole("heading", { name: "AI helper" }),
+    ).toBeInTheDocument();
+    await user.click(
+      screen.getByLabelText(/Enable the AI drafting helper/i),
+    );
+    await user.type(screen.getByLabelText(/^Model$/i), "sample-model");
+    await user.type(screen.getByLabelText(/^API key$/i), "sample-ai-key");
+    await user.type(
+      screen.getByLabelText(/Standing instructions/i),
+      "Keep paragraphs short.",
+    );
+    await user.click(screen.getByRole("button", { name: /save AI settings/i }));
+
+    expect(await screen.findByText("AI helper settings saved.")).toBeInTheDocument();
+    const body = callsTo("PUT", "/api/settings/ai")[0].body as Record<string, unknown>;
+    expect(body).toMatchObject({
+      enabled: true,
+      provider: "openai_compatible",
+      base_url: "https://api.openai.com/v1",
+      model: "sample-model",
+      instructions: "Keep paragraphs short.",
+      api_key: "sample-ai-key",
+      clear_api_key: false,
+    });
+    expect(screen.queryByDisplayValue("sample-ai-key")).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/The saved key is encrypted in the vault/i),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /test connection/i }));
+    expect(
+      await screen.findByText("AI helper connected successfully."),
+    ).toBeInTheDocument();
+    expect(callsTo("POST", "/api/settings/ai/test")).toHaveLength(1);
+  });
+
   it("saves backup folder, schedule and inclusion settings", async () => {
     const user = userEvent.setup();
     mockFetch(defaultAuthenticatedRoutes());

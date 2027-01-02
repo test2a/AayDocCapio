@@ -264,14 +264,16 @@ litigation drafting tools, plus GitHub issues #129 (reviewed mockup) and #131
   calendar with ignore/restore and ICS export, matter fee cards and ledger,
   and a tribunal tab. Data comes from the existing Qt-free litigation adapters
   and store; no desktop widgets are imported.
-- **Drafting workspace** — a three-pane split editor with resizable dividers,
-  live React-rendered Markdown preview (no raw HTML injection), template
-  gallery with server-side merge fields, standard clauses, case sources,
-  autosave/snapshots/restore, local deterministic checklist and Markdown/HTML
-  export. Drafts live in vault setting `web_drafting` plain Markdown/JSON and
-  never include passwords or DOB. AI chat, redlining and citation checks from
-  later F-131 phases stay out of scope for this slice and the UI does not claim
-  legal advice.
+- **Drafting workspace** — a three-pane workspace with a compact drafts
+  library, focused Markdown editor with live React-rendered preview (no raw
+  HTML injection), autosave/snapshots/restore, local pre-filing checks,
+  linked-case context/documents and Markdown/HTML/print export. Templates are
+  used only when creating a draft (New draft dialog), not shown while writing;
+  the old Standards tab was removed. Drafts live in vault setting
+  `web_drafting` plain Markdown/JSON and never include passwords or DOB. The
+  optional AI helper (configured in Settings) is described in D16; advanced
+  precedent search, redlining and citation verification from later F-131
+  phases stay out of scope and the UI does not claim legal advice.
 - **Proceedings and Computation** — e-Proceedings and GST proceedings reuse
   the Qt-free model builders and strict file whitelists; Computation builds on
   the existing computation core. Case links from the hub pass `?case=` to the
@@ -290,19 +292,21 @@ through a session-gated `/api/settings` router (`server/routers/settings.py`):
   page), General (desktop toggles + server output folder), Years & groups
   (`assessment_years.json` and client groups), Web & plugins (enabled, port,
   bind mode, sign-in mode, plugin list, current addresses, loaded plugins),
-  Email (SMTP fields, write-only password, templates and active template),
-  Auto-fetch (schedule, scope, pacing, backoff and module toggles, clear
-  password warnings), Calendar (CalDAV, ntfy and Google Calendar fields), Backup
-  (destination, schedule, limits, inclusions and encryption flag) and About
-  (version, sign-in mode, shortcuts). The layout uses section navigation with
-  `?section=` deep links so the page stays scannable on desktop and mobile.
+  AI helper (optional provider, model, base URL, write-only API key, standing
+  instructions and connection test), Email (SMTP fields, write-only password,
+  templates and active template), Auto-fetch (schedule, scope, pacing, backoff
+  and module toggles, clear password warnings), Calendar (CalDAV, ntfy and
+  Google Calendar fields), Backup (destination, schedule, limits, inclusions
+  and encryption flag) and About (version, sign-in mode, shortcuts). The layout
+  uses section navigation with `?section=` deep links so the page stays
+  scannable on desktop and mobile.
 - **Secrets and privacy** — responses are whitelisted; SMTP/CalDAV/ntfy/Google
-  secrets and encrypted fields are never returned (only `has_*` booleans).
-  Blank/omitted secrets keep the stored value; explicit clear flags remove it.
-  Client passwords/DOB remain excluded. Absolute server paths (output folder,
-  backup destination) and backup error messages are never returned; the output
-  folder must be an existing absolute directory and backup extra include/exclude
-  paths must be safe relative paths.
+  secrets, the AI API key and encrypted fields are never returned (only
+  `has_*` booleans). Blank/omitted secrets keep the stored value; explicit
+  clear flags remove it. Client passwords/DOB remain excluded. Absolute server
+  paths (output folder, backup destination) and backup error messages are never
+  returned; the output folder must be an existing absolute directory and backup
+  extra include/exclude paths must be safe relative paths.
 - **Server controls** — port, bind mode, access mode, enabled state and plugin
   list are saved to the shared vault, but the running Uvicorn server only reads
   them at start, so the page tells the user to restart the desktop app. Enabling
@@ -430,6 +434,37 @@ drafting patterns without tying the UI to any third-party product:
 - **Privacy of research notes** — `Documentation/WEB_UX_RESEARCH.md` keeps only
   generic patterns and deliberately omits third-party product names and links.
 
+### D16 - Focused drafting workspace and configurable AI helper
+
+The Litigation Drafting page was simplified around writing instead of showing
+every tool at once:
+
+- **Editor-first layout** — left drafts library, centre document editor and a
+  single collapsible right panel with **AI helper** and **Matter** tabs.
+  Formatting is a compact toolbar; find/replace sits behind a toggle; snapshots,
+  duplicate, print and delete sit in a Draft actions menu with a versions
+  dialog. Templates are only in the **New draft** dialog, and the Standards tab
+  and clause picker were removed from the page. Local pre-filing checks moved
+  behind the header **Before you file** checks button.
+- **Linked context** — `GET /api/drafting/context` returns the linked case or
+  matter metadata, visible events, history, hearings and the client's saved
+  documents grouped by folder with relative paths. The Matter tab shows the
+  client's documents with safe download links, keeps long lists in collapsed
+  sections, and offers Insert case summary / Insert list of dates.
+- **AI helper** — `server/ai_assistant.py` stores settings under vault key
+  `ai_helper` (API key encrypted as `api_key_enc`, never returned) and supports
+  OpenAI-compatible chat completion endpoints and the Anthropic Messages API
+  without vendor SDKs. Settings exposes `PUT /api/settings/ai` and
+  `POST /api/settings/ai/test`. `POST /api/drafting/assist` is session + CSRF
+  gated, requires a ready helper, caps the prompt, sends the current editor
+  draft, selection, linked case/matter and linked document listing plus short
+  plain-text excerpts (never vault credentials or DOB), and returns a reply
+  with `used_context` counts. Provider errors are mapped to plain messages and
+  never include the key or raw response body. The drafting page shows quick
+  prompts, a conversation and Insert at cursor / Copy actions; when the helper
+  is off it links to Settings -> AI helper. The helper is off by default and
+  the UI warns that prompts leave the server for the configured endpoint.
+
 ### Backend and runtime model
 
 - **FastAPI + Uvicorn + Pydantic**, run in-process on a dedicated background
@@ -448,8 +483,9 @@ drafting patterns without tying the UI to any third-party product:
 - Settings live in the encrypted vault: `web_enabled` (default true),
   `web_port` (default 8765), `web_bind_mode` (`lan` default, `localhost`
   option), `web_access_mode` (`open` default, `token` option) and
-  `web_access_token_enc`; email, calendar, ntfy, Google, e-proc auto-fetch and
-  backup settings use their existing vault keys. Web server settings are read
+  `web_access_token_enc`; AI helper settings use the vault key `ai_helper`
+  (with `api_key_enc` encrypted by the vault key); email, calendar, ntfy,
+  Google, e-proc auto-fetch and backup settings use their existing vault keys. Web server settings are read
   at server start (save and restart/apply in the desktop app or restart from
   web Settings); other settings are read by the relevant desktop/web features
   from the shared vault.

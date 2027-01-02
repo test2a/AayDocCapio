@@ -202,20 +202,29 @@ search already applied.
   outstanding fees with linked cases and a fee ledger. Tribunals lists ITAT,
   GSTAT and CESTAT cases. **Open drafting** goes to
   `/litigation/drafting`.
-- **Litigation drafting** (`/litigation/drafting`) — a three-pane drafting
-  workspace: saved drafts and template gallery on the left; Markdown editor
-  with formatting toolbar, find/replace, autosave, snapshots, restore and
-  Split / Editor / Preview modes in the centre; and a right panel with Sources
-  (linked case/matter, events, history, hearings, add note/hearing), Standards
-  (prayer, grounds and verification clauses to insert) and Checklist
-  (pre-filing readiness summary, unresolved `{{merge}}` and `[bracket]` fields
-  with jump-to-field buttons, verification/date checks, linked-case deadline
-  warning, save-state check and local helpers). Templates include reply to show
-  cause notice, grounds for CIT(A) and ITAT, stay application, written
-  submissions, synopsis and list of dates, condonation of delay and
-  rectification. Drafts can be linked to a case and matter, duplicated, deleted
-  and exported as Markdown or HTML. Drafts and snapshots are stored in the
-  vault setting `web_drafting`.
+- **Litigation drafting** (`/litigation/drafting`) — a focused three-pane
+  workspace: a compact saved-drafts library on the left; a document editor in
+  the centre with a minimal formatting bar (find/replace is behind a toggle),
+  Editor / Split / Preview modes, autosave, word count and header actions
+  (Save, Export and a Draft actions menu for versions/snapshots, duplicate,
+  print and two-step delete); and one collapsible right panel with **AI
+  helper** and **Matter** tabs. Templates are no longer shown while drafting;
+  they appear only in the **New draft** dialog as optional starting formats
+  alongside **Blank draft**. The old Standards tab and clause picker were
+  removed from the page; local pre-filing checks (unresolved `{{merge}}` and
+  `[bracket]` fields with jump-to-field selection, verification/filing-date
+  checks, linked-case deadline warning, save state and one-click verification
+  clause insert) live behind the header **Before you file** checks button.
+  The **Matter** tab shows linked case/matter selectors, a compact case summary
+  with Open case, Insert case summary and Insert list of dates, the linked
+  client's saved documents grouped by folder with safe download links, and
+  collapsed Events, History, Hearings and Add note sections. The **AI helper**
+  tab shows the connected agent, quick prompts, a conversation and one-click
+  insert/copy for replies when an agent is configured under **Settings → AI
+  helper**; otherwise it links to that settings section. Requests send the
+  current editor draft, linked case/matter context and linked client documents
+  to the configured endpoint. Drafts and snapshots are stored in the vault
+  setting `web_drafting` and never include passwords or dates of birth.
 - **Mail Docs** — pick a year and **Scan clients** to find saved documents and
   client email addresses, select clients that have an email address, and send
   the documents using the active email template. The page shows the active
@@ -263,6 +272,12 @@ search already applied.
     or `--rotate-token`. **Apply and restart server** restarts the in-process
     web server so port, binding, enabled state and plugin changes take effect
     without opening the desktop app.
+  - **AI helper** — optional drafting agent connection: enable toggle, provider
+    (OpenAI-compatible API or Anthropic API), model, base URL, write-only API
+    key (encrypted in the vault), standing instructions and **Test connection**.
+    The helper is off until configured. The page explains that prompts include
+    the draft, linked case/matter details and linked client documents; secrets
+    are never returned to the browser.
   - **Email** — SMTP host, port, username, Send As address, encryption,
     password (write-only), firm name and BCC addresses plus template list,
     active template and per-template document attachments. Blank password fields
@@ -689,9 +704,11 @@ from event ids with all-day dates and omit client identity by default.
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
-| GET | `/api/drafting/overview` | session | Built-in templates, standard clauses and draft summaries |
+| GET | `/api/drafting/overview` | session | Built-in templates, standard clauses, draft summaries and AI helper readiness (`ai: {enabled, ready, model}`) |
+| GET | `/api/drafting/context?case_uid=&matter_id=` | session | Linked case/matter summary, events, history, hearings and the client's saved documents grouped by folder (relative paths only) |
+| POST | `/api/drafting/assist` | session + CSRF | Ask the configured AI helper about the draft; body `{draft_id, title, content, case_uid, matter_id, question, selection}` |
 | GET | `/api/drafting/drafts/{id}` | session | Full draft with snapshots summary |
-| POST | `/api/drafting/drafts` | session | Create a draft (optionally from a template); returns `201` |
+| POST | `/api/drafting/drafts` | session | Create a draft (optionally from a template, used only by the New draft dialog); returns `201` |
 | PUT | `/api/drafting/drafts/{id}` | session | Update title/content/case/matter/template |
 | DELETE | `/api/drafting/drafts/{id}` | session | Delete a draft |
 | POST | `/api/drafting/drafts/{id}/duplicate` | session | Duplicate a draft; returns `201` |
@@ -702,8 +719,21 @@ Drafts and up to 20 snapshots per draft are stored in the vault setting
 `web_drafting` (plain Markdown/JSON, no secrets). Content is limited to 500,000
 characters, titles to 200, and 200 drafts. Creating from a template fills merge
 fields from the linked case/matter server-side (`client_name`, `pan`, `ay`,
-`case_title`, `case_ref`, `authority`, `firm_name`, `date`). Validation failures
-return `400`; unknown drafts or snapshots return `404`.
+`case_title`, `case_ref`, `authority`, `firm_name`, `date`). The built-in
+templates and standard clauses remain available through the API for
+compatibility and verification-clause insert, but the drafting page no longer
+shows a template gallery or Standards tab. Validation failures return `400`;
+unknown drafts or snapshots return `404`.
+
+`POST /api/drafting/assist` returns `{reply, model, used_context: {draft, case,
+matter, documents}}`. It requires the AI helper to be enabled with a model and
+base URL in **Settings → AI helper**; otherwise it returns `400` with guidance.
+The server caps the prompt context, includes only case/matter metadata and
+linked client documents (never vault credentials or DOB), extracts short
+excerpts from plain-text documents, and calls the configured OpenAI-compatible
+or Anthropic endpoint over HTTP/HTTPS. Provider error messages are mapped to
+plain messages and never include the API key or raw response body. Draft text
+and document excerpts are sent only to the endpoint the user configures.
 
 ### Mail Docs (`/api/mail`)
 
@@ -751,13 +781,15 @@ is running, `jobs` is empty.
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
-| GET | `/api/settings` | session | Full settings payload: general, assessment years, groups, web interface, email, auto-fetch, calendar, backup |
+| GET | `/api/settings` | session | Full settings payload: general, assessment years, groups, web interface, AI helper, email, auto-fetch, calendar, backup |
 | PUT | `/api/settings/general` | session + CSRF | Update desktop toggles and/or server output folder (`output_folder` or `reset_output_folder`) |
 | PUT | `/api/settings/assessment-years` | session + CSRF | Replace the year list (`entries: [{label, enabled, year}]`); validates unique labels and AY/TY values |
 | POST | `/api/settings/groups` | session + CSRF | Add a group (`{name}`); returns `201` |
 | POST | `/api/settings/groups/rename` | session + CSRF | Rename a group across clients and roster (`{old_name, new_name}`) |
 | POST | `/api/settings/groups/delete` | session + CSRF | Remove a group label from clients and roster (`{name}`); never deletes clients |
 | PUT | `/api/settings/web` | session + CSRF | Update `enabled`, `port`, `bind_mode`, `access_mode` and/or `plugins` |
+| PUT | `/api/settings/ai` | session + CSRF | Update `enabled`, `provider`, `base_url`, `model`, `instructions`, write-only `api_key` and `clear_api_key` |
+| POST | `/api/settings/ai/test` | session + CSRF | Test the saved AI helper connection with a short prompt; returns `{ok, message, model}` or a friendly provider error |
 | PUT | `/api/settings/email` | session + CSRF | Update SMTP fields, write-only `smtp_password`, `clear_password`, template list and `active_template` |
 | PUT | `/api/settings/eproc-autofetch` | session + CSRF | Update auto-fetch schedule, scope, pacing, backoff and module toggles; recomputes next run |
 | POST | `/api/settings/eproc-autofetch/clear-warnings` | session + CSRF | Clear `credential_invalid` password warnings from clients |
@@ -787,15 +819,19 @@ is running, `jobs` is empty.
 
 Every mutation returns the full settings payload so the page can refresh all
 sections from one response. Responses are whitelisted: SMTP/CalDAV/ntfy/Google
-secrets and encrypted fields are absent, only `has_password`/`has_secret`/
-`has_client_secret`/`has_refresh_token` booleans are returned, the output folder
-and backup destination paths are reported only as configured booleans/labels,
-and the access token is never echoed. Validation errors return `400` with plain
-messages (for example invalid port, time format, SMTP host/user missing,
-duplicate group/year/template names, unknown active template, backup folder
-missing when enabling, invalid weekdays or unsafe backup include/exclude
-paths). The year list is written atomically to `assessment_years.json` beside
-the vault; all other settings use the existing vault settings methods.
+secrets, the AI API key and encrypted fields are absent, only `has_password`/
+`has_secret`/`has_client_secret`/`has_refresh_token`/`has_api_key` booleans are
+returned, the output folder and backup destination paths are reported only as
+configured booleans/labels, and the access token is never echoed. Validation
+errors return `400` with plain messages (for example invalid port, time format,
+SMTP host/user missing, duplicate group/year/template names, unknown active
+template, backup folder missing when enabling, invalid weekdays or unsafe
+backup include/exclude paths, an unsupported AI provider, a non-http(s) AI base
+URL or enabling the AI helper without a model). The AI helper settings live
+under vault setting `ai_helper` with `api_key_enc` encrypted by the vault key;
+blank keys keep the saved key and `clear_api_key` removes it. The year list is
+written atomically to `assessment_years.json` beside the vault; all other
+settings use the existing vault settings methods.
 
 ### Help and updates (`/api/help`, `/api/system`)
 
@@ -1018,9 +1054,12 @@ overview/preview/reconciliation work for a synthetic client with stored returns
 and traversal paths are refused; the Dashboard KPI cards open Clients, Activity
 Log and filtered Litigation views; e-Proceedings and GST Notices & Orders show
 the deadline-sorted action queue, KPI filters and case due badges; Litigation
-shows the next hearing focus card and opens its case; Drafting checklist flags
-placeholders/verification/date and jumps to a field; Litigation adds a
-matter, hearing and note; Mail Docs warns when SMTP is not configured, scans
+shows the next hearing focus card and opens its case; Drafting has no template
+gallery or Standards tab while writing, opens templates only from New draft,
+shows linked documents in Matter, flags pre-filing checks and jumps to a field;
+set up an AI helper in Settings and confirm the helper tab shows the model,
+sends a prompt and inserts a reply (or confirm the off state links to Settings);
+Litigation adds a matter, hearing and note; Mail Docs warns when SMTP is not configured, scans
 clients, and sends a test email only when SMTP is configured; Activity Log
 shows jobs and masked email log lines; Help shows version and sign-in mode.
 Edit the dashboard layout, reload and confirm it persists per profile. Set a
@@ -1065,6 +1104,8 @@ or a Python environment.
 | AIS JSON conversion says PAN and date of birth are needed | Save the client's PAN and date of birth in Clients first; conversion uses the vault values on the server. |
 | Dashboard changes did not save | Set a profile display name first; layouts are saved per profile in `web_preferences.json`. |
 | Mail Docs says email is not set up yet | Configure SMTP under Settings → Email (or in the desktop app); the web page can still scan clients without SMTP. |
+| Drafting AI helper is off or says it needs a model | Open Settings → AI helper, choose a provider, enter the model and base URL, save, then test the connection. Check the API key if the provider rejects the request. |
+| AI helper cannot reach the provider | Check the base URL and network from the server computer. Local model servers must be running and allow requests from the server. |
 | Mail Docs send fails for a client | Check the client has an email address and saved documents for the selected year, then scan again; per-client results show the failure reason. |
 | Income Tax return status is empty | Use **Live portal check** on the Income Tax Overview tab (or run a filed-returns download) to populate it. |
 | TDS page cannot generate a new challan | Generating TDS/TCS challans remains a desktop action; the web page lists and downloads saved challans, and its Downloads tab starts the TDS challan download preset. |

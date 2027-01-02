@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+from server import ai_assistant
 from server.auth import ensure_access_token
 
 REQUEST_HEADERS = {"X-Requested-With": "AayDocCapioWeb"}
@@ -216,6 +217,130 @@ def test_draft_validation_and_csrf(build_client):
         headers=REQUEST_HEADERS,
     )
     assert oversized.status_code == 400
+
+
+def _seed_client_document(vault, tmp_path):
+    _add_client(vault)
+    vault.update_setting("download_root_dir", str(tmp_path))
+    folder = tmp_path / "AABCP1234F-Sample Client" / "AY_2025_26"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "notice-notes.txt").write_text(
+        "Notice dated 01-Jan-2027. Reply deadline 31-Jan-2027. Sample facts only.",
+        encoding="utf-8",
+    )
+    (folder / "notice.pdf").write_bytes(b"%PDF-1.4 sample")
+    return folder
+
+
+def _configure_ai(vault):
+    vault.update_setting("ai_helper", {
+        "enabled": True,
+        "provider": "openai_compatible",
+        "base_url": "https://ai.example.test/v1",
+        "model": "sample-model",
+        "instructions": "Use plain English and short paragraphs.",
+        "api_key_enc": vault.encrypt_password("sample-ai-key"),
+    })
+
+
+def test_drafting_context_lists_linked_documents_without_server_paths(
+    build_client, vault, tmp_path
+):
+    _seed_client_document(vault, tmp_path)
+    client, _ = build_client()
+    matter = _create_matter(client)
+
+    res = client.get(
+        "/api/drafting/context",
+        params={"matter_id": matter["id"]},
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["matter"]["title"] == "Sample Drafting Matter"
+    assert body["document_count"] == 2
+    names = {
+        item["name"]
+        for folder in body["documents"]
+        for item in folder["files"]
+    }
+    assert names == {"notice-notes.txt", "notice.pdf"}
+    assert str(tmp_path) not in res.text
+    assert "Sample Client" in res.text
+    assert "testpass" not in res.text
+    assert "01-01-1990" not in res.text
+
+
+def test_drafting_assist_uses_draft_matter_and_linked_documents(
+    build_client, vault, tmp_path, monkeypatch
+):
+    _seed_client_document(vault, tmp_path)
+    _configure_ai(vault)
+    client, _ = build_client()
+    matter = _create_matter(client)
+    captured = {}
+
+    def fake_completion(config, messages, **kwargs):
+        captured["config"] = config
+        captured["messages"] = messages
+        return "Suggested paragraph [verify: date of hearing]."
+
+    monkeypatch.setattr(ai_assistant, "chat_completion", fake_completion)
+
+    res = client.post(
+        "/api/drafting/assist",
+        json={
+            "title": "Sample Reply",
+            "content": "Draft body for Sample Client.",
+            "matter_id": matter["id"],
+            "question": "Improve the first paragraph.",
+            "selection": "Draft body",
+        },
+        headers=REQUEST_HEADERS,
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["reply"].startswith("Suggested paragraph")
+    assert body["model"] == "sample-model"
+    assert body["used_context"] == {
+        "draft": True,
+        "case": False,
+        "matter": True,
+        "documents": 2,
+    }
+    assert "sample-ai-key" not in res.text
+    prompt = "\n".join(item["content"] for item in captured["messages"])
+    assert "Sample Drafting Matter" in prompt
+    assert "notice-notes.txt" in prompt
+    assert "Reply deadline 31-Jan-2027" in prompt
+    assert "Use plain English and short paragraphs." in prompt
+    assert "Improve the first paragraph." in prompt
+    assert "Selected text:\nDraft body" in prompt
+
+
+def test_drafting_assist_validation_and_disabled_helper(build_client, vault):
+    client, _ = build_client()
+    disabled = client.post(
+        "/api/drafting/assist",
+        json={"title": "Sample", "content": "Body", "question": "Summarise."},
+        headers=REQUEST_HEADERS,
+    )
+    assert disabled.status_code == 400
+    assert "not configured" in disabled.json()["detail"]
+    missing_csrf = client.post(
+        "/api/drafting/assist",
+        json={"question": "Summarise."},
+    )
+    assert missing_csrf.status_code == 400
+    assert missing_csrf.json()["detail"] == "Missing or invalid request header."
+
+    _configure_ai(vault)
+    empty_question = client.post(
+        "/api/drafting/assist",
+        json={"title": "Sample", "content": "Body", "question": "   "},
+        headers=REQUEST_HEADERS,
+    )
+    assert empty_question.status_code == 400
+    assert "Ask the AI helper" in empty_question.json()["detail"]
 
 
 def test_drafting_auth_and_no_secrets(build_client, vault):

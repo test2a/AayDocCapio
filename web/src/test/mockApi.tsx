@@ -386,6 +386,30 @@ export const sampleSettings = {
     },
     restart_required: true,
   },
+  ai: {
+    enabled: false,
+    provider: "openai_compatible",
+    base_url: "https://api.openai.com/v1",
+    model: "",
+    instructions: "",
+    has_api_key: false,
+    ready: false,
+    providers: [
+      {
+        id: "openai_compatible",
+        name: "OpenAI-compatible API",
+        default_base_url: "https://api.openai.com/v1",
+        description:
+          "Works with any OpenAI-compatible chat completions endpoint, including local model servers.",
+      },
+      {
+        id: "anthropic",
+        name: "Anthropic API",
+        default_base_url: "https://api.anthropic.com/v1",
+        description: "Uses the Anthropic Messages API.",
+      },
+    ],
+  },
   email: {
     smtp_host: "",
     smtp_port: 587,
@@ -1277,6 +1301,30 @@ export function defaultAuthenticatedRoutes(
       body: structuredClone(settingsState),
     }),
     "PUT /api/settings/web": () => ({ body: structuredClone(settingsState) }),
+    "PUT /api/settings/ai": (init) => {
+      const body = parseJsonBody(init);
+      const ai = settingsState.ai;
+      if (typeof body.enabled === "boolean") ai.enabled = body.enabled;
+      if (typeof body.provider === "string") ai.provider = body.provider;
+      if (typeof body.base_url === "string") ai.base_url = body.base_url;
+      if (typeof body.model === "string") ai.model = body.model;
+      if (typeof body.instructions === "string") {
+        ai.instructions = body.instructions;
+      }
+      if (body.clear_api_key === true) ai.has_api_key = false;
+      else if (typeof body.api_key === "string" && body.api_key) {
+        ai.has_api_key = true;
+      }
+      ai.ready = Boolean(ai.enabled && ai.model && ai.base_url);
+      return { body: structuredClone(settingsState) };
+    },
+    "POST /api/settings/ai/test": {
+      body: {
+        ok: true,
+        message: "AI helper connected successfully.",
+        model: "sample-model",
+      },
+    },
     "PUT /api/settings/email": () => ({ body: structuredClone(settingsState) }),
     "PUT /api/settings/eproc-autofetch": () => ({
       body: structuredClone(settingsState),

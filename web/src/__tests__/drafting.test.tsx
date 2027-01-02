@@ -11,6 +11,8 @@ import {
   type MockRoute,
 } from "@/test/mockApi";
 import type {
+  DraftingAssistResponse,
+  DraftingContextResponse,
   DraftingDraft,
   DraftingDraftSummary,
   DraftingOverviewResponse,
@@ -119,6 +121,40 @@ const sampleLitigation: LitigationOverviewResponse = {
   event_kind_labels: { notice: "Notice" },
 };
 
+const sampleContext: DraftingContextResponse = {
+  case: structuredClone(sampleLitigation.cases[0]),
+  matter: structuredClone(sampleLitigation.matters[0]),
+  events: structuredClone(sampleLitigation.events),
+  history: [],
+  hearings: [],
+  documents: [
+    {
+      folder: "AABCP1234F-Sample Client/AY_2025_26",
+      label: "AY 2025-26",
+      file_count: 2,
+      files: [
+        {
+          name: "notice-notes.txt",
+          path: "notice-notes.txt",
+          size_label: "1.0 KB",
+          ext: "txt",
+          modified: "2026-01-01T09:00:00",
+        },
+        {
+          name: "notice.pdf",
+          path: "notice.pdf",
+          size_label: "2.0 KB",
+          ext: "pdf",
+          modified: "2026-01-01T09:00:00",
+        },
+      ],
+    },
+  ],
+  document_count: 2,
+  client_id: "c1",
+  client_name: "Sample Client",
+};
+
 const sampleOverview: DraftingOverviewResponse = {
   templates: [
     {
@@ -157,6 +193,11 @@ const sampleOverview: DraftingOverviewResponse = {
       preview: "Sample Draft Hello {{client_name}}",
     },
   ],
+  ai: {
+    enabled: false,
+    ready: false,
+    model: "",
+  },
 };
 
 const sampleDraft: DraftingDraft = {
@@ -224,6 +265,7 @@ function makeHarness(overrides: Record<string, MockRoute | MockHandler> = {}) {
   const routes: Record<string, MockRoute | MockHandler> = {
     ...defaultAuthenticatedRoutes(),
     "GET /api/drafting/overview": () => ({ body: structuredClone(overviewState) }),
+    "GET /api/drafting/context": () => ({ body: structuredClone(sampleContext) }),
     "GET /api/drafting/drafts/{id}": (_init, ctx) => {
       const id = ctx?.params.id ?? "";
       const draft = draftsById[id];
@@ -332,6 +374,15 @@ function makeHarness(overrides: Record<string, MockRoute | MockHandler> = {}) {
       overviewState.drafts = overviewState.drafts.filter((item) => item.id !== id);
       return { body: { ok: true } };
     },
+    "POST /api/drafting/assist": (init) => {
+      const body = parseBody(init);
+      const reply: DraftingAssistResponse = {
+        reply: `Suggested reply for: ${String(body.question ?? "")}`,
+        model: "sample-model",
+        used_context: { draft: true, case: true, matter: true, documents: 2 },
+      };
+      return { body: reply };
+    },
     "GET /api/litigation": () => ({ body: structuredClone(litigationState) }),
     "POST /api/litigation/notes": (init) => {
       const body = parseBody(init);
@@ -376,11 +427,18 @@ async function waitForDraftLoaded(content = SAMPLE_CONTENT) {
 }
 
 function saveButton(): HTMLElement {
-  return screen.getAllByRole("button", { name: "Save" })[0];
+  return screen.getByRole("button", { name: "Save" });
+}
+
+async function openChecks(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(
+    screen.getByRole("button", { name: "Before you file checks" }),
+  );
+  await screen.findByRole("heading", { name: "Before you file" });
 }
 
 describe("drafting page", () => {
-  it("renders the header, draft list and loads the selected draft with preview", async () => {
+  it("renders a focused editor, draft list and preview without templates or standards on the page", async () => {
     const user = userEvent.setup();
     await renderDrafting();
     await waitForDraftLoaded();
@@ -396,52 +454,36 @@ describe("drafting page", () => {
     );
     expect(screen.getByLabelText("Draft title")).toHaveValue("Sample Draft");
     expect(screen.getAllByText(/7 words/).length).toBeGreaterThan(0);
+    expect(screen.queryByText("Reply to Show Cause Notice")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Standards" }),
+    ).not.toBeInTheDocument();
 
+    await user.click(screen.getByRole("button", { name: "Preview" }));
     const preview = screen.getByLabelText("Draft preview");
     expect(within(preview).getByText("Hello {{client_name}}")).toBeInTheDocument();
     expect(within(preview).getByRole("heading", { level: 1 })).toHaveTextContent(
       "Sample Draft",
     );
 
+    await user.click(screen.getByRole("button", { name: "Editor" }));
     await user.click(screen.getByRole("button", { name: /Sample Draft/ }));
     expect(screen.getByLabelText("Draft content")).toHaveValue(SAMPLE_CONTENT);
   });
 
-  it("creates a draft from a template and selects the created draft", async () => {
+  it("opens the new draft dialog and creates a blank draft", async () => {
     const user = userEvent.setup();
     await renderDrafting();
     await waitForDraftLoaded();
 
-    await user.click(screen.getByRole("button", { name: "Use template" }));
-
-    await waitFor(() => {
-      expect(callsTo("POST", "/api/drafting/drafts")).toHaveLength(1);
-    });
-    const call = callsTo("POST", "/api/drafting/drafts")[0];
-    expect(call.headers["X-Requested-With"]).toBe("AayDocCapioWeb");
-    expect(call.body).toMatchObject({
-      template_code: "reply_scn",
-      case_uid: CASE_UID,
-      matter_id: "m1",
-    });
-
-    await waitFor(() => {
-      expect(screen.getByLabelText("Draft title")).toHaveValue(
-        "Reply to Show Cause Notice",
-      );
-    });
-    expect(screen.getByLabelText("Draft content")).toHaveValue(
-      "# Reply to Show Cause Notice\n\n{{client_name}}\n",
-    );
-    expect(await screen.findByText("Draft created from template.")).toBeInTheDocument();
-  });
-
-  it("creates a blank draft with the expected payload", async () => {
-    const user = userEvent.setup();
-    await renderDrafting();
-    await waitForDraftLoaded();
-
-    await user.click(screen.getByRole("button", { name: "New blank draft" }));
+    await user.click(screen.getByRole("button", { name: "New draft" }));
+    expect(
+      await screen.findByRole("heading", { name: "New draft" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Use template Reply to Show Cause Notice" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Blank draft/ }));
 
     await waitFor(() => {
       expect(callsTo("POST", "/api/drafting/drafts")).toHaveLength(1);
@@ -452,6 +494,36 @@ describe("drafting page", () => {
     await waitFor(() => {
       expect(screen.getByLabelText("Draft content")).toHaveValue("");
     });
+  });
+
+  it("creates a draft from a template only through the new draft dialog", async () => {
+    const user = userEvent.setup();
+    await renderDrafting();
+    await waitForDraftLoaded();
+
+    await user.click(screen.getByRole("button", { name: "New draft" }));
+    await user.click(
+      screen.getByRole("button", {
+        name: "Use template Reply to Show Cause Notice",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(callsTo("POST", "/api/drafting/drafts")).toHaveLength(1);
+    });
+    const call = callsTo("POST", "/api/drafting/drafts")[0];
+    expect(call.headers["X-Requested-With"]).toBe("AayDocCapioWeb");
+    expect(call.body).toMatchObject({ template_code: "reply_scn" });
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("Draft title")).toHaveValue(
+        "Reply to Show Cause Notice",
+      );
+    });
+    expect(screen.getByLabelText("Draft content")).toHaveValue(
+      "# Reply to Show Cause Notice\n\n{{client_name}}\n",
+    );
+    expect(await screen.findByText("Draft created from template.")).toBeInTheDocument();
   });
 
   it("edits the draft and saves it with the explicit Save button", async () => {
@@ -486,7 +558,7 @@ describe("drafting page", () => {
     expect(saveButton()).toBeDisabled();
   });
 
-  it("inserts a standard clause and formatting markup", async () => {
+  it("applies formatting markup and supports find and replace behind a toggle", async () => {
     const user = userEvent.setup();
     await renderDrafting();
     await waitForDraftLoaded();
@@ -497,37 +569,30 @@ describe("drafting page", () => {
       expect((contentBox as HTMLTextAreaElement).value).toContain("**text**");
     });
 
-    await user.click(screen.getByRole("button", { name: "Standards" }));
-    expect(
-      screen.getByText("Before the Assessing Officer: the assessee submits as under."),
-    ).toBeInTheDocument();
-    const insertButtons = screen.getAllByRole("button", { name: "Insert" });
-    await user.click(insertButtons[0]);
+    expect(screen.queryByLabelText("Find text")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Find/ }));
+    await user.type(screen.getByLabelText("Find text"), "text");
+    await user.type(screen.getByLabelText("Replace with"), "words");
+    await user.click(screen.getByRole("button", { name: "Replace all" }));
     await waitFor(() => {
-      expect((contentBox as HTMLTextAreaElement).value).toContain(
-        "Before the Assessing Officer: the assessee submits as under.",
-      );
+      expect((contentBox as HTMLTextAreaElement).value).toContain("**words**");
     });
-    expect((contentBox as HTMLTextAreaElement).value).toContain("**text**");
 
     await user.click(saveButton());
     await waitFor(() => {
       expect(callsTo("PUT", "/api/drafting/drafts/d1")).toHaveLength(1);
     });
-    const savedBody = callsTo("PUT", "/api/drafting/drafts/d1")[0].body as Record<
-      string,
-      unknown
-    >;
-    expect(String(savedBody.content)).toContain(
-      "Before the Assessing Officer: the assessee submits as under.",
-    );
   });
 
-  it("saves a snapshot and restores it through the snapshot endpoint", async () => {
+  it("saves a snapshot and restores it from the versions dialog", async () => {
     const user = userEvent.setup();
     await renderDrafting();
     await waitForDraftLoaded();
 
+    await user.click(screen.getByRole("button", { name: "Draft actions" }));
+    await user.click(
+      screen.getByRole("button", { name: /Versions & snapshots/ }),
+    );
     await user.type(screen.getByLabelText("Snapshot label"), "Before edits");
     await user.click(screen.getByRole("button", { name: "Save snapshot" }));
 
@@ -552,22 +617,29 @@ describe("drafting page", () => {
     await waitForDraftLoaded("# Earlier version\n\nRestored body");
   });
 
-  it("shows the linked case summary and events in Sources and adds a note", async () => {
+  it("shows linked case details, linked documents and adds a note in Matter", async () => {
     const user = userEvent.setup();
     await renderDrafting();
     await waitForDraftLoaded();
 
     expect(
-      await screen.findByText(/Client: Sample Client \(AABCP1234F\)/),
+      await screen.findByText(/Sample Client \(AABCP1234F\)/),
     ).toBeInTheDocument();
     expect(screen.getByText("Sample Notice issued")).toBeInTheDocument();
-    expect(screen.getByText(/Notice · open/)).toBeInTheDocument();
     expect(screen.getByText("Computed guidance, not legal advice.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open case" })).toHaveAttribute(
       "href",
       "/income-tax/proceedings?case=AABCP1234F%3A01%3AAY_2025_26",
     );
+    expect(screen.getByText("notice-notes.txt")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "notice-notes.txt" })).toHaveAttribute(
+      "href",
+      expect.stringContaining("/api/files/download?"),
+    );
 
+    await user.click(
+      screen.getByText("Add note", { selector: "summary" }),
+    );
     await user.type(screen.getByLabelText("Case note"), "Sample note text");
     await user.click(screen.getByRole("button", { name: "Add note" }));
 
@@ -583,17 +655,16 @@ describe("drafting page", () => {
     expect(await screen.findByText("Note added.")).toBeInTheDocument();
   });
 
-  it("warns about unresolved placeholders in the checklist and inserts local helper text", async () => {
+  it("warns about unresolved placeholders in checks and inserts case summary locally", async () => {
     const user = userEvent.setup();
     await renderDrafting();
     await waitForDraftLoaded();
 
-    await user.click(screen.getByRole("button", { name: "Checklist" }));
+    await openChecks(user);
     expect(
       screen.getByText(/Unresolved placeholders \(1\): \{\{client_name\}\}/),
     ).toBeInTheDocument();
-    expect(screen.getByText("Draft helper")).toBeInTheDocument();
-    expect(screen.getByText(/No AI service is used/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Done" }));
 
     await user.click(screen.getByRole("button", { name: "Insert case summary" }));
     await waitFor(() => {
@@ -604,6 +675,7 @@ describe("drafting page", () => {
     expect((screen.getByLabelText("Draft content") as HTMLTextAreaElement).value).toContain(
       "Sample Client",
     );
+    expect(await screen.findByText("Inserted case summary from linked case.")).toBeInTheDocument();
 
     await user.click(saveButton());
     await waitFor(() => {
@@ -616,7 +688,7 @@ describe("drafting page", () => {
     await renderDrafting();
     await waitForDraftLoaded();
 
-    await user.click(screen.getByRole("button", { name: "Checklist" }));
+    await openChecks(user);
     expect(
       screen.getByText(/items need attention before filing|item needs attention before filing/),
     ).toBeInTheDocument();
@@ -634,6 +706,7 @@ describe("drafting page", () => {
     expect(contentBox.selectionStart).toBe(placeholderStart);
     expect(contentBox.selectionEnd).toBe(placeholderStart + "{{client_name}}".length);
 
+    await openChecks(user);
     await user.click(
       screen.getByRole("button", { name: "Insert verification clause" }),
     );
@@ -666,7 +739,7 @@ describe("drafting page", () => {
       ).toContain("[Client name]");
     });
 
-    await user.click(screen.getByRole("button", { name: "Checklist" }));
+    await openChecks(user);
     expect(
       screen.getByText(/Unresolved bracket fields \(1\): \[Client name\]/),
     ).toBeInTheDocument();
@@ -681,17 +754,20 @@ describe("drafting page", () => {
     await waitFor(() => expect(screen.getByLabelText("Draft content")).toHaveFocus());
   });
 
-  it("switches between Split, Editor and Preview modes and renders markdown safely", async () => {
+  it("switches between Editor, Split and Preview modes and renders markdown safely", async () => {
     const user = userEvent.setup();
     await renderDrafting();
     await waitForDraftLoaded();
 
     expect(screen.getByLabelText("Draft content")).toBeInTheDocument();
-    expect(screen.getByLabelText("Draft preview")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Split" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "Editor" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
+
+    await user.click(screen.getByRole("button", { name: "Split" }));
+    expect(screen.getByLabelText("Draft content")).toBeInTheDocument();
+    expect(screen.getByLabelText("Draft preview")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Preview" }));
     expect(screen.getByRole("button", { name: "Preview" })).toHaveAttribute(
@@ -710,6 +786,77 @@ describe("drafting page", () => {
     );
     expect(screen.getByLabelText("Draft content")).toBeInTheDocument();
     expect(screen.queryByLabelText("Draft preview")).not.toBeInTheDocument();
+  });
+
+  it("shows AI helper off state with a link to settings", async () => {
+    const user = userEvent.setup();
+    await renderDrafting();
+    await waitForDraftLoaded();
+
+    await user.click(screen.getByRole("button", { name: "AI helper" }));
+    expect(await screen.findByText("AI helper is off")).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Open AI helper settings" }),
+    ).toHaveAttribute("href", "/settings?section=ai");
+  });
+
+  it("sends draft and linked context to the AI helper and inserts its reply", async () => {
+    const user = userEvent.setup();
+    const overviewWithAI = structuredClone(sampleOverview);
+    overviewWithAI.ai = { enabled: true, ready: true, model: "sample-model" };
+    await renderDrafting({
+      "GET /api/drafting/overview": () => ({ body: structuredClone(overviewWithAI) }),
+    });
+    await waitForDraftLoaded();
+
+    const input = await screen.findByLabelText("Ask the AI helper");
+    await user.type(input, "Tighten the first paragraph");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+
+    await waitFor(() => {
+      expect(callsTo("POST", "/api/drafting/assist")).toHaveLength(1);
+    });
+    const call = callsTo("POST", "/api/drafting/assist")[0];
+    expect(call.headers["X-Requested-With"]).toBe("AayDocCapioWeb");
+    expect(call.body).toMatchObject({
+      draft_id: "d1",
+      title: "Sample Draft",
+      content: SAMPLE_CONTENT,
+      case_uid: CASE_UID,
+      matter_id: "m1",
+      question: "Tighten the first paragraph",
+    });
+
+    expect(
+      await screen.findByText("Suggested reply for: Tighten the first paragraph"),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Insert at cursor" }));
+    await waitFor(() => {
+      expect(
+        (screen.getByLabelText("Draft content") as HTMLTextAreaElement).value,
+      ).toContain("Suggested reply for: Tighten the first paragraph");
+    });
+    expect(await screen.findByText("Inserted suggestion into the draft.")).toBeInTheDocument();
+  });
+
+  it("shows a save error alert when saving fails", async () => {
+    const user = userEvent.setup();
+    await renderDrafting({
+      "PUT /api/drafting/drafts/{id}": {
+        status: 500,
+        body: { detail: "Disk full" },
+      },
+    });
+    await waitForDraftLoaded();
+
+    const contentBox = screen.getByLabelText("Draft content");
+    await user.clear(contentBox);
+    await user.type(contentBox, "Updated content");
+    await user.click(saveButton());
+
+    expect(await screen.findByText("Could not save draft")).toBeInTheDocument();
+    expect(screen.getAllByText("Disk full").length).toBeGreaterThan(0);
+    expect(screen.getByText("Save failed: Disk full")).toBeInTheDocument();
   });
 
   it("shows an overview error alert and refetches with Try again", async () => {
@@ -735,25 +882,5 @@ describe("drafting page", () => {
     });
     expect(await screen.findByRole("button", { name: /Sample Draft/ })).toBeInTheDocument();
     await waitForDraftLoaded();
-  });
-
-  it("shows a save error alert when saving fails", async () => {
-    const user = userEvent.setup();
-    await renderDrafting({
-      "PUT /api/drafting/drafts/{id}": {
-        status: 500,
-        body: { detail: "Disk full" },
-      },
-    });
-    await waitForDraftLoaded();
-
-    const contentBox = screen.getByLabelText("Draft content");
-    await user.clear(contentBox);
-    await user.type(contentBox, "Updated content");
-    await user.click(saveButton());
-
-    expect(await screen.findByText("Could not save draft")).toBeInTheDocument();
-    expect(screen.getAllByText("Disk full").length).toBeGreaterThan(0);
-    expect(screen.getByText("Save failed: Disk full")).toBeInTheDocument();
   });
 });

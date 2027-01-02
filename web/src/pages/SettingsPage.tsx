@@ -11,6 +11,7 @@ import {
   RefreshCw,
   Save,
   SlidersHorizontal,
+  Sparkles,
   User,
   type LucideIcon,
 } from "lucide-react";
@@ -45,6 +46,7 @@ import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import type { Profile, ThemePreference } from "@/types";
 import { AboutSection } from "./settings/AboutSection";
+import { AISection } from "./settings/AISection";
 import { BackupSection } from "./settings/BackupSection";
 import { CalendarSection } from "./settings/CalendarSection";
 import { EmailSection } from "./settings/EmailSection";
@@ -63,6 +65,7 @@ type SectionId =
   | "general"
   | "years"
   | "web"
+  | "ai"
   | "email"
   | "autofetch"
   | "calendar"
@@ -78,6 +81,7 @@ const SECTIONS: Array<{
   { id: "general", label: "General", icon: SlidersHorizontal },
   { id: "years", label: "Years & groups", icon: Calendar },
   { id: "web", label: "Web & plugins", icon: Globe2 },
+  { id: "ai", label: "AI helper", icon: Sparkles },
   { id: "email", label: "Email", icon: Mail },
   { id: "autofetch", label: "Auto-fetch", icon: RefreshCw },
   { id: "calendar", label: "Calendar", icon: CalendarDays },
@@ -444,6 +448,8 @@ export function SettingsPage({ profile, authMode }: SettingsPageProps) {
                   );
                 case "web":
                   return <WebPluginsSection web={data.web} />;
+                case "ai":
+                  return <AISection ai={data.ai} />;
                 case "email":
                   return <EmailSection email={data.email} />;
                 case "autofetch":

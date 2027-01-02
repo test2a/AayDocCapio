@@ -687,6 +687,49 @@ export interface DraftingOverviewResponse {
   templates: DraftingTemplate[];
   standards: DraftingStandard[];
   drafts: DraftingDraftSummary[];
+  ai: {
+    enabled: boolean;
+    ready: boolean;
+    model: string;
+  };
+}
+
+export interface DraftingContextFile {
+  name: string;
+  path: string;
+  size_label: string;
+  ext: string;
+  modified: string;
+}
+
+export interface DraftingContextFolder {
+  folder: string;
+  label: string;
+  file_count: number;
+  files: DraftingContextFile[];
+}
+
+export interface DraftingContextResponse {
+  case: LitigationCase | null;
+  matter: LitigationMatter | null;
+  events: LitigationEvent[];
+  history: LitigationHistoryEntry[];
+  hearings: string[];
+  documents: DraftingContextFolder[];
+  document_count: number;
+  client_id: string;
+  client_name: string;
+}
+
+export interface DraftingAssistResponse {
+  reply: string;
+  model: string;
+  used_context: {
+    draft: boolean;
+    case: boolean;
+    matter: boolean;
+    documents: number;
+  };
 }
 
 export interface MailTemplateOption {
@@ -1190,6 +1233,24 @@ export interface SettingsWeb {
   restart_required: boolean;
 }
 
+export interface SettingsAIProvider {
+  id: string;
+  name: string;
+  default_base_url: string;
+  description: string;
+}
+
+export interface SettingsAI {
+  enabled: boolean;
+  provider: string;
+  base_url: string;
+  model: string;
+  instructions: string;
+  has_api_key: boolean;
+  ready: boolean;
+  providers: SettingsAIProvider[];
+}
+
 export interface SettingsEmailTemplate {
   name: string;
   subject: string;
@@ -1343,6 +1404,7 @@ export interface SettingsResponse {
   assessment_years: SettingsYearEntry[];
   groups: SettingsGroup[];
   web: SettingsWeb;
+  ai: SettingsAI;
   email: SettingsEmail;
   eproc_autofetch: SettingsEproc;
   calendar: SettingsCalendar;
