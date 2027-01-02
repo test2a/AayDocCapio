@@ -568,11 +568,9 @@ export const api = {
   },
   getDraftingContext(params: {
     caseUid?: string;
-    matterId?: string;
   }): Promise<DraftingContextResponse> {
     const query = new URLSearchParams();
     if (params.caseUid) query.set("case_uid", params.caseUid);
-    if (params.matterId) query.set("matter_id", params.matterId);
     return request<DraftingContextResponse>(
       `/api/drafting/context${query.toString() ? `?${query.toString()}` : ""}`,
     );
@@ -582,7 +580,6 @@ export const api = {
     title?: string;
     content?: string;
     case_uid?: string;
-    matter_id?: string;
     question: string;
     selection?: string;
   }): Promise<DraftingAssistResponse> {

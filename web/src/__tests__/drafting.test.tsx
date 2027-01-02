@@ -445,7 +445,7 @@ describe("drafting page", () => {
 
     expect(
       screen.getByText(
-        "Draft, review and export litigation documents linked to your cases and matters.",
+        "Draft, review and export litigation documents linked to your cases.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back to Litigation" })).toHaveAttribute(
@@ -458,6 +458,10 @@ describe("drafting page", () => {
     expect(
       screen.queryByRole("button", { name: "Standards" }),
     ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Case" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Matter" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Linked matter")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Linked case")).toHaveValue(CASE_UID);
 
     await user.click(screen.getByRole("button", { name: "Preview" }));
     const preview = screen.getByLabelText("Draft preview");
@@ -617,7 +621,7 @@ describe("drafting page", () => {
     await waitForDraftLoaded("# Earlier version\n\nRestored body");
   });
 
-  it("shows linked case details, linked documents and adds a note in Matter", async () => {
+  it("shows linked case details, linked documents and adds a note in Case", async () => {
     const user = userEvent.setup();
     await renderDrafting();
     await waitForDraftLoaded();
@@ -653,6 +657,22 @@ describe("drafting page", () => {
       note: "Sample note text",
     });
     expect(await screen.findByText("Note added.")).toBeInTheDocument();
+  });
+
+  it("updates only the case link and clears any legacy matter link", async () => {
+    const user = userEvent.setup();
+    await renderDrafting();
+    await waitForDraftLoaded();
+
+    await user.selectOptions(screen.getByLabelText("Linked case"), "");
+    await waitFor(() => {
+      expect(callsTo("PUT", "/api/drafting/drafts/d1")).toHaveLength(1);
+    });
+    const call = callsTo("PUT", "/api/drafting/drafts/d1")[0];
+    expect(call.headers["X-Requested-With"]).toBe("AayDocCapioWeb");
+    expect(call.body).toMatchObject({ case_uid: "", matter_id: "" });
+    expect(screen.queryByLabelText("Linked matter")).not.toBeInTheDocument();
+    expect(await screen.findByText("No case linked", { selector: "p" })).toBeInTheDocument();
   });
 
   it("warns about unresolved placeholders in checks and inserts case summary locally", async () => {
@@ -823,9 +843,9 @@ describe("drafting page", () => {
       title: "Sample Draft",
       content: SAMPLE_CONTENT,
       case_uid: CASE_UID,
-      matter_id: "m1",
       question: "Tighten the first paragraph",
     });
+    expect(call.body).not.toHaveProperty("matter_id");
 
     expect(
       await screen.findByText("Suggested reply for: Tighten the first paragraph"),

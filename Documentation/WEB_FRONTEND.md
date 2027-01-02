@@ -209,22 +209,23 @@ search already applied.
   (Save, Export and a Draft actions menu for versions/snapshots, duplicate,
   print and two-step delete); Print uses a print-only stylesheet so only the
   draft document is printed, not the application shell; and one collapsible
-  right panel with **AI helper** and **Matter** tabs. Templates are no longer shown while drafting;
+  right panel with **AI helper** and **Case** tabs. Templates are no longer shown while drafting;
   they appear only in the **New draft** dialog as optional starting formats
   alongside **Blank draft**. The old Standards tab and clause picker were
   removed from the page; local pre-filing checks (unresolved `{{merge}}` and
   `[bracket]` fields with jump-to-field selection, verification/filing-date
   checks, linked-case deadline warning, save state and one-click verification
   clause insert) live behind the header **Before you file** checks button.
-  The **Matter** tab shows linked case/matter selectors, a compact case summary
-  with Open case, Insert case summary and Insert list of dates, the linked
-  client's saved documents grouped by folder with safe download links, and
-  collapsed Events, History, Hearings and Add note sections. The **AI helper**
-  tab shows the connected agent, quick prompts, a conversation and one-click
-  insert/copy for replies when an agent is configured under **Settings → AI
-  helper**; otherwise it links to that settings section. Requests send the
-  current editor draft, linked case/matter context and linked client documents
-  to the configured endpoint. Drafts and snapshots are stored in the vault
+  Drafting uses one link only: each draft links to a **case** (the legacy
+  `matter_id` field is cleared when the case link changes). The **Case** tab
+  shows a single Linked case selector, a compact case summary with Open case,
+  Insert case summary and Insert list of dates, the linked client's saved
+  documents grouped by folder with safe download links, and collapsed Events,
+  History, Hearings and Add note sections. The **AI helper** tab shows the
+  connected agent, quick prompts, a conversation and one-click insert/copy for
+  replies when an agent is configured under **Settings → AI helper**; otherwise
+  it links to that settings section. Requests send the current editor draft,
+  linked case context and linked client documents to the configured endpoint. Drafts and snapshots are stored in the vault
   setting `web_drafting` and never include passwords or dates of birth.
 - **Mail Docs** — pick a year and **Scan clients** to find saved documents and
   client email addresses, select clients that have an email address, and send
@@ -277,7 +278,7 @@ search already applied.
     (OpenAI-compatible API or Anthropic API), model, base URL, write-only API
     key (encrypted in the vault), standing instructions and **Test connection**.
     The helper is off until configured. The page explains that prompts include
-    the draft, linked case/matter details and linked client documents; secrets
+    the draft, linked case details and linked client documents; secrets
     are never returned to the browser.
   - **Email** — SMTP host, port, username, Send As address, encryption,
     password (write-only), firm name and BCC addresses plus template list,
@@ -706,8 +707,8 @@ from event ids with all-day dates and omit client identity by default.
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
 | GET | `/api/drafting/overview` | session | Built-in templates, standard clauses, draft summaries and AI helper readiness (`ai: {enabled, ready, model}`) |
-| GET | `/api/drafting/context?case_uid=&matter_id=` | session | Linked case/matter summary, events, history, hearings and the client's saved documents grouped by folder (relative paths only) |
-| POST | `/api/drafting/assist` | session + CSRF | Ask the configured AI helper about the draft; body `{draft_id, title, content, case_uid, matter_id, question, selection}` |
+| GET | `/api/drafting/context?case_uid=&matter_id=` | session | Linked case summary, events, history, hearings and the client's saved documents grouped by folder (relative paths only); `matter_id` remains as a legacy fallback |
+| POST | `/api/drafting/assist` | session + CSRF | Ask the configured AI helper about the draft; body `{draft_id, title, content, case_uid, question, selection}` (`matter_id` remains an optional legacy field) |
 | GET | `/api/drafting/drafts/{id}` | session | Full draft with snapshots summary |
 | POST | `/api/drafting/drafts` | session | Create a draft (optionally from a template, used only by the New draft dialog); returns `201` |
 | PUT | `/api/drafting/drafts/{id}` | session | Update title/content/case/matter/template |
@@ -719,7 +720,7 @@ from event ids with all-day dates and omit client identity by default.
 Drafts and up to 20 snapshots per draft are stored in the vault setting
 `web_drafting` (plain Markdown/JSON, no secrets). Content is limited to 500,000
 characters, titles to 200, and 200 drafts. Creating from a template fills merge
-fields from the linked case/matter server-side (`client_name`, `pan`, `ay`,
+fields from the linked case server-side (`client_name`, `pan`, `ay`,
 `case_title`, `case_ref`, `authority`, `firm_name`, `date`). The built-in
 templates and standard clauses remain available through the API for
 compatibility and verification-clause insert, but the drafting page no longer
@@ -727,10 +728,11 @@ shows a template gallery or Standards tab. Validation failures return `400`;
 unknown drafts or snapshots return `404`.
 
 `POST /api/drafting/assist` returns `{reply, model, used_context: {draft, case,
-matter, documents}}`. It requires the AI helper to be enabled with a model and
-base URL in **Settings → AI helper**; otherwise it returns `400` with guidance.
-The server caps the prompt context, includes only case/matter metadata and
-linked client documents (never vault credentials or DOB), extracts short
+matter, documents}}` (the `matter` flag remains for response compatibility).
+It requires the AI helper to be enabled with a model and base URL in
+**Settings → AI helper**; otherwise it returns `400` with guidance.
+The server caps the prompt context, includes only case metadata and linked
+client documents (never vault credentials or DOB), extracts short
 excerpts from plain-text documents, and calls the configured OpenAI-compatible
 or Anthropic endpoint over HTTP/HTTPS. Provider error messages are mapped to
 plain messages and never include the API key or raw response body. Draft text
@@ -1057,7 +1059,7 @@ Log and filtered Litigation views; e-Proceedings and GST Notices & Orders show
 the deadline-sorted action queue, KPI filters and case due badges; Litigation
 shows the next hearing focus card and opens its case; Drafting has no template
 gallery or Standards tab while writing, opens templates only from New draft,
-shows linked documents in Matter, flags pre-filing checks and jumps to a field;
+shows linked documents in Case, flags pre-filing checks and jumps to a field;
 set up an AI helper in Settings and confirm the helper tab shows the model,
 sends a prompt and inserts a reply (or confirm the off state links to Settings);
 Litigation adds a matter, hearing and note; Mail Docs warns when SMTP is not configured, scans

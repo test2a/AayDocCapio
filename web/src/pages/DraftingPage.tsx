@@ -71,7 +71,7 @@ import type {
 } from "@/types";
 
 type ViewMode = "editor" | "split" | "preview";
-type RightTab = "ai" | "matter";
+type RightTab = "ai" | "case";
 type SaveState = "idle" | "saving" | "saved" | "error";
 
 interface AssistMessage {
@@ -87,8 +87,8 @@ const HISTORY_LABELS: Record<string, string> = {
   unignored: "Case un-ignored",
   replied: "Marked replied",
   unreplied: "Reply mark removed",
-  linked: "Linked to matter",
-  unlinked: "Matter link removed",
+  linked: "Linked to case",
+  unlinked: "Case link removed",
   hearing_added: "Hearing date added",
   hearing_removed: "Hearing date removed",
   note: "Note",
@@ -420,19 +420,13 @@ function openCaseHref(litigationCase: LitigationCase): string {
 function linkedLabel(
   litigation: LitigationOverviewResponse | undefined,
   caseUid: string,
-  matterId: string,
 ): string {
   const linkedCase = linkedCaseFor(litigation, caseUid);
   if (linkedCase) {
     return `${linkedCase.module_label} - ${linkedCase.client_name} - ${linkedCase.title}`;
   }
   if (caseUid) return caseUid;
-  if (matterId && litigation) {
-    const matter = litigation.matters.find((item) => item.id === matterId);
-    if (matter) return `Matter - ${matter.client_name} - ${matter.title}`;
-  }
-  if (matterId) return `Matter ${matterId}`;
-  return "No case or matter linked";
+  return "No case linked";
 }
 
 export function DraftingPage() {
@@ -452,11 +446,10 @@ export function DraftingPage() {
   const [actionMessage, setActionMessage] = useState<string | null>(null);
 
   const [linkCaseUid, setLinkCaseUid] = useState("");
-  const [linkMatterId, setLinkMatterId] = useState("");
 
   const [viewMode, setViewMode] = useState<ViewMode>("editor");
   const [rightCollapsed, setRightCollapsed] = useState(false);
-  const [rightTab, setRightTab] = useState<RightTab>("matter");
+  const [rightTab, setRightTab] = useState<RightTab>("case");
   const [rightTabTouched, setRightTabTouched] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
@@ -491,7 +484,7 @@ export function DraftingPage() {
   const rawDraft = draftQuery.data?.draft;
   const draft: DraftingDraft | null =
     rawDraft && rawDraft.id === selectedDraftId ? rawDraft : null;
-  const contextQuery = useDraftingContext(linkCaseUid, linkMatterId);
+  const contextQuery = useDraftingContext(linkCaseUid);
   const context = contextQuery.data;
 
   // Auto-select the first draft when nothing is selected.
@@ -501,10 +494,10 @@ export function DraftingPage() {
     if (first) setSelectedDraftId(first.id);
   }, [overview, selectedDraftId]);
 
-  // Default to the AI helper when it is ready; otherwise show matter context.
+  // Default to the AI helper when it is ready; otherwise show case context.
   useEffect(() => {
     if (rightTabTouched) return;
-    setRightTab(overview?.ai?.ready ? "ai" : "matter");
+    setRightTab(overview?.ai?.ready ? "ai" : "case");
   }, [overview?.ai?.ready, rightTabTouched]);
 
   // Sync local editor state only when a different draft is loaded.
@@ -519,7 +512,6 @@ export function DraftingPage() {
     setSaveState("idle");
     setSaveError(null);
     setLinkCaseUid(rawDraft.case_uid || "");
-    setLinkMatterId(rawDraft.matter_id || "");
     setSnapshotLabel("");
     setConfirmDelete(false);
     setAssistError(null);
@@ -611,7 +603,6 @@ export function DraftingPage() {
     mutationFn: (body: {
       title?: string;
       case_uid?: string;
-      matter_id?: string;
       template_code?: string;
       content?: string;
     }) => api.createDraftingDraft(body),
@@ -633,10 +624,10 @@ export function DraftingPage() {
   });
 
   const linkMutation = useMutation({
-    mutationFn: (payload: { id: string; case_uid: string; matter_id: string }) =>
+    mutationFn: (payload: { id: string; case_uid: string }) =>
       api.updateDraftingDraft(payload.id, {
         case_uid: payload.case_uid,
-        matter_id: payload.matter_id,
+        matter_id: "",
       }),
     onSuccess: (result) => {
       queryClient.setQueryData(queryKeys.draftingDraft(result.draft.id), result);
@@ -762,7 +753,6 @@ export function DraftingPage() {
       title?: string;
       content?: string;
       case_uid?: string;
-      matter_id?: string;
       question: string;
       selection?: string;
     }) => api.assistDrafting(payload),
@@ -773,10 +763,6 @@ export function DraftingPage() {
     [litigation, linkCaseUid],
   );
   const displayCase = selectedCase ?? context?.case ?? null;
-  const linkedMatter =
-    litigation?.matters.find((item) => item.id === linkMatterId) ??
-    context?.matter ??
-    null;
   const documentCount = context?.document_count ?? 0;
   const caseEvents = useMemo(() => {
     if (context) return context.events;
@@ -825,7 +811,7 @@ export function DraftingPage() {
     (bracketFields.length > 0 ? 1 : 0) +
     (!content.trim() ? 1 : 0) +
     (!title.trim() ? 1 : 0) +
-    (!linkCaseUid && !linkMatterId ? 1 : 0) +
+    (!linkCaseUid ? 1 : 0) +
     (!verificationOk ? 1 : 0) +
     (!filingDateOk ? 1 : 0) +
     (linkedCaseAtRisk ? 1 : 0) +
@@ -972,17 +958,6 @@ export function DraftingPage() {
     linkMutation.mutate({
       id: selectedDraftId,
       case_uid: nextCaseUid,
-      matter_id: linkMatterId,
-    });
-  };
-
-  const handleMatterLinkChange = (nextMatterId: string) => {
-    setLinkMatterId(nextMatterId);
-    if (!selectedDraftId) return;
-    linkMutation.mutate({
-      id: selectedDraftId,
-      case_uid: linkCaseUid,
-      matter_id: nextMatterId,
     });
   };
 
@@ -1105,7 +1080,6 @@ export function DraftingPage() {
         title,
         content,
         case_uid: linkCaseUid,
-        matter_id: linkMatterId,
         question,
         selection,
       });
@@ -1158,9 +1132,7 @@ export function DraftingPage() {
 
   const contextChipLabel = displayCase
     ? `${displayCase.module_label} - ${displayCase.client_name}`
-    : linkedMatter
-      ? `Matter - ${linkedMatter.title}`
-      : "";
+    : "";
 
   const firstContentLine =
     content
@@ -1176,7 +1148,7 @@ export function DraftingPage() {
         <div className="space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight">Litigation Drafting</h1>
           <p className="text-sm text-muted-foreground">
-            Draft, review and export litigation documents linked to your cases and matters.
+            Draft, review and export litigation documents linked to your cases.
           </p>
           <Link
             to="/litigation"
@@ -1440,7 +1412,7 @@ export function DraftingPage() {
                       >
                         <span className="block truncate font-medium">{item.title}</span>
                         <span className="block truncate text-xs text-muted-foreground">
-                          {linkedLabel(litigation, item.case_uid, item.matter_id)}
+                          {linkedLabel(litigation, item.case_uid)}
                         </span>
                         <span className="block text-xs text-muted-foreground">
                           {item.updated} - {item.word_count} words
@@ -1465,7 +1437,7 @@ export function DraftingPage() {
                   <h2 className="text-base font-semibold">Start a draft</h2>
                   <p className="max-w-sm text-sm text-muted-foreground">
                     Create a blank draft or pick a starting format. You can link a
-                    case, matter and documents once you are writing.
+                    case and its documents once you are writing.
                   </p>
                 </div>
                 <Button type="button" onClick={openNewDraftDialog}>
@@ -1533,9 +1505,6 @@ export function DraftingPage() {
                               : ""}
                           </Badge>
                         ) : null}
-                        {linkedMatter && displayCase ? (
-                          <Badge variant="secondary">Matter - {linkedMatter.title}</Badge>
-                        ) : null}
                       </>
                     ) : null}
                     <Button
@@ -1544,12 +1513,12 @@ export function DraftingPage() {
                       variant="ghost"
                       className="h-7 px-2 text-xs"
                       onClick={() => {
-                        selectRightTab("matter");
+                        selectRightTab("case");
                         setRightCollapsed(false);
                       }}
                     >
                       <Link2 aria-hidden="true" className="size-3.5" />
-                      {contextChipLabel ? "Case & documents" : "Link case or matter"}
+                      {contextChipLabel ? "Case & documents" : "Link case"}
                     </Button>
                     {documentCount > 0 ? (
                       <Badge variant="outline">
@@ -1808,7 +1777,7 @@ export function DraftingPage() {
             )}
           </section>
 
-          {/* RIGHT: AI helper / matter context */}
+          {/* RIGHT: AI helper / case context */}
           <div className="flex w-full shrink-0 flex-col gap-2 lg:w-[360px] xl:w-[380px]">
             <div className="flex items-center justify-end">
               <Button
@@ -1854,16 +1823,16 @@ export function DraftingPage() {
                   <button
                     type="button"
                     className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                      rightTab === "matter"
+                      rightTab === "case"
                         ? "bg-primary/10 text-primary"
                         : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
                     }`}
-                    aria-label="Matter"
-                    aria-pressed={rightTab === "matter"}
-                    onClick={() => selectRightTab("matter")}
+                    aria-label="Case"
+                    aria-pressed={rightTab === "case"}
+                    onClick={() => selectRightTab("case")}
                   >
                     <Link2 aria-hidden="true" className="size-3.5" />
-                    Matter
+                    Case
                     {documentCount > 0 ? (
                       <span className="rounded-full bg-muted px-1.5 text-[10px] tabular-nums">
                         {documentCount}
@@ -1999,7 +1968,7 @@ export function DraftingPage() {
                                   {item.label}
                                 </Button>
                               ))}
-                              {displayCase || linkedMatter ? (
+                              {displayCase ? (
                                 <Button
                                   type="button"
                                   size="sm"
@@ -2008,7 +1977,7 @@ export function DraftingPage() {
                                   disabled={assistBusy}
                                   onClick={() =>
                                     void handleSendAssist(
-                                      "Summarise the linked case or matter and flag deadlines for this draft.",
+                                      "Summarise the linked case and flag deadlines for this draft.",
                                     )
                                   }
                                 >
@@ -2102,42 +2071,23 @@ export function DraftingPage() {
                             ))}
                           </select>
                         </div>
-                        <div className="space-y-1">
-                          <Label htmlFor="draft-matter">Linked matter</Label>
-                          <select
-                            id="draft-matter"
-                            aria-label="Linked matter"
-                            className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            value={linkMatterId}
-                            onChange={(event) => handleMatterLinkChange(event.target.value)}
-                            disabled={!selectedDraftId || linkMutation.isPending}
-                          >
-                            <option value="">No matter linked</option>
-                            {(litigation?.matters ?? []).map((item) => (
-                              <option key={item.id} value={item.id}>
-                                {item.client_name} - {item.title}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
                         {!selectedDraftId ? (
                           <p className="text-xs text-muted-foreground">
-                            Create or select a draft to link a case or matter.
+                            Create or select a draft to link a case.
                           </p>
                         ) : null}
                       </div>
 
                       {contextQuery.isError ? (
                         <p className="rounded-md border border-amber-600/40 bg-amber-50 px-2.5 py-2 text-xs text-amber-950 dark:bg-amber-950/40 dark:text-amber-100">
-                          Case or matter context could not be loaded. Links remain
-                          saved on the draft.
+                          Case context could not be loaded. The link remains saved
+                          on the draft.
                         </p>
                       ) : null}
 
-                      {displayCase || linkedMatter ? (
+                      {displayCase ? (
                         <div className="space-y-3">
-                          {displayCase ? (
-                            <div className="space-y-2 rounded-lg bg-muted/40 p-3">
+                          <div className="space-y-2 rounded-lg bg-muted/40 p-3">
                               <div className="flex items-start justify-between gap-2">
                                 <p className="text-sm font-medium">{displayCase.title}</p>
                                 <Badge variant="outline">{displayCase.module_label}</Badge>
@@ -2193,31 +2143,7 @@ export function DraftingPage() {
                                   Insert list of dates
                                 </Button>
                               </div>
-                            </div>
-                          ) : null}
-
-                          {linkedMatter ? (
-                            <div className="space-y-1 rounded-lg border border-border/70 p-3">
-                              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                                Matter
-                              </p>
-                              <p className="text-sm font-medium">{linkedMatter.title}</p>
-                              {!displayCase ||
-                              displayCase.client_pan !== linkedMatter.client_pan ? (
-                                <p className="text-sm text-muted-foreground">
-                                  {linkedMatter.client_name}
-                                  {linkedMatter.client_pan
-                                    ? ` (${linkedMatter.client_pan})`
-                                    : ""}
-                                </p>
-                              ) : null}
-                              {linkedMatter.description ? (
-                                <p className="text-sm text-muted-foreground">
-                                  {linkedMatter.description}
-                                </p>
-                              ) : null}
-                            </div>
-                          ) : null}
+                          </div>
 
                           <section className="space-y-2" aria-label="Linked documents">
                             <div className="flex items-center justify-between gap-2">
@@ -2281,8 +2207,7 @@ export function DraftingPage() {
                             )}
                           </section>
 
-                          {displayCase ? (
-                            <div className="space-y-2">
+                          <div className="space-y-2">
                               <details className="rounded-lg border border-border/70 px-3 py-2">
                                 <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
                                   Events ({caseEvents.length})
@@ -2444,18 +2369,17 @@ export function DraftingPage() {
                                   ) : null}
                                 </div>
                               </details>
-                            </div>
-                          ) : null}
+                          </div>
                         </div>
                       ) : (
                         <div className="space-y-2 rounded-lg bg-muted/40 p-3 text-sm text-muted-foreground">
                           <p className="font-medium text-foreground">
-                            No case or matter linked
+                            No case linked
                           </p>
                           <p>
-                            Link a case or matter above to see its summary, events,
-                            hearings and saved client documents here. The AI helper
-                            can use the same context when you ask it to draft.
+                            Link a case above to see its summary, events, hearings
+                            and saved client documents here. The AI helper can use
+                            the same context when you ask it to draft.
                           </p>
                         </div>
                       )}
@@ -2475,7 +2399,7 @@ export function DraftingPage() {
             <DialogTitle>New draft</DialogTitle>
             <DialogDescription>
               Start blank or pick a format as a starting point. You can edit
-              everything afterwards and link a case or matter once it is created.
+              everything afterwards and link a case once it is created.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
@@ -2752,7 +2676,7 @@ export function DraftingPage() {
                 </span>
               </li>
               <li className="flex items-start gap-2">
-                {linkCaseUid || linkMatterId ? (
+                {linkCaseUid ? (
                   <CheckCircle2
                     aria-hidden="true"
                     className="mt-0.5 size-4 shrink-0 text-emerald-600"
@@ -2764,9 +2688,9 @@ export function DraftingPage() {
                   />
                 )}
                 <span>
-                  {linkCaseUid || linkMatterId
-                    ? "Linked to a case or matter."
-                    : "Link this draft to a case or matter."}
+                  {linkCaseUid
+                    ? "Linked to a case."
+                    : "Link this draft to a case."}
                 </span>
               </li>
               <li className="flex items-start gap-2">

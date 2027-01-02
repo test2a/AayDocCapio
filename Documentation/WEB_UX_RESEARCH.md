@@ -44,7 +44,7 @@ Common patterns observed:
    centre with a live preview beside it, and a context panel on the right.
 2. **Resizable dividers and view toggles** (split, editor only, preview only)
    so staff can choose how much of each pane to see.
-3. **Case context beside the draft**: linked matter, client, PAN, assessment
+3. **Case context beside the draft**: linked case, client, PAN, assessment
    year, notices, deadlines, hearings and history, with one-click insertion.
 4. **Template gallery and standard clause library** (prayers, grounds,
    verifications) with merge fields such as `{{client_name}}` and `{{pan}}`.
@@ -113,7 +113,7 @@ Common patterns observed:
 
 - Focused three-pane workspace: a compact drafts library on the left, a
   document editor with optional preview in the centre, and one collapsible
-  right panel with **AI helper** and **Matter** tabs. The writing surface comes
+  right panel with **AI helper** and **Case** tabs. The writing surface comes
   first; tools that are only occasionally needed are behind menus or toggles.
 - Editor: title, linked-context chips, compact formatting bar with find/replace
   behind a toggle, Editor / Split / Preview modes, word/character count, Save
@@ -124,17 +124,16 @@ Common patterns observed:
   **Blank draft** and compact starting formats (reply to show cause notice,
   grounds for CIT(A) and ITAT, stay application, written submissions, synopsis
   and list of dates, condonation of delay, rectification) that fill merge fields
-  server-side from the linked case/matter. There is no permanent template
-  gallery or Standards tab while drafting.
-- Matter panel: linked case/matter selectors, compact summary with Open case,
-  Insert case summary and Insert list of dates, linked client documents grouped
-  by folder with download links, and collapsed Events, History, Hearings and
-  Add note sections.
+  server-side from the linked case. There is no permanent template gallery or
+  Standards tab while drafting.
+- Case panel: one Linked case selector (no separate matter selector), compact
+  summary with Open case, Insert case summary and Insert list of dates, linked
+  client documents grouped by folder with download links, and collapsed Events,
+  History, Hearings and Add note sections.
 - AI helper panel: when an agent is configured in Settings it shows the model,
   quick prompts, conversation and Insert at cursor / Copy for replies; when
-  off it links to Settings. Prompts include the current draft, linked case or
-  matter and linked client documents; replies are suggestions to review, not
-  legal advice.
+  off it links to Settings. Prompts include the current draft, linked case and
+  linked client documents; replies are suggestions to review, not legal advice.
 - Pre-filing checks live behind the header **Before you file** button: local
   readiness summary, unresolved `{{merge}}` and `[bracket]` fields with
   jump-to-field selection, verification and filing-date checks with one-click

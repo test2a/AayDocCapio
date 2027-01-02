@@ -803,7 +803,7 @@ def _build_assist_messages(
     system = (
         "You are the drafting helper inside AayDocCapio, a tax and litigation "
         "practice workspace. Help the user draft, revise and check legal documents "
-        "using only the supplied draft, matter context and documents. Never invent "
+        "using only the supplied draft, case context and documents. Never invent "
         "facts, dates, section numbers, citations or case law. If something is "
         "missing, write [verify: ...] or ask a short question. Keep the user's "
         "structure and wording unless asked to rewrite. When the user asks for "
@@ -851,7 +851,7 @@ def _build_assist_messages(
                 for item in linked["history"][:25]
             ]
             context_lines.append("Case history:\n" + "\n".join(history_lines))
-    if matter:
+    if matter and not case:
         context_lines.append(
             "Linked matter: "
             + "; ".join(
@@ -886,7 +886,7 @@ def _build_assist_messages(
         draft = draft[:18000] + "\n\n[Draft truncated for this request]"
     parts = [f"Task:\n{question}"]
     if context_lines:
-        parts.append("Matter context:\n" + "\n\n".join(context_lines))
+        parts.append("Case context:\n" + "\n\n".join(context_lines))
     parts.append(f"Draft title: {title or 'Untitled draft'}")
     parts.append("Draft:\n" + (draft if draft.strip() else "(empty draft)"))
     if selection.strip():

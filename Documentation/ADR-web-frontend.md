@@ -440,24 +440,28 @@ The Litigation Drafting page was simplified around writing instead of showing
 every tool at once:
 
 - **Editor-first layout** — left drafts library, centre document editor and a
-  single collapsible right panel with **AI helper** and **Matter** tabs.
+  single collapsible right panel with **AI helper** and **Case** tabs.
   Formatting is a compact toolbar; find/replace sits behind a toggle; snapshots,
   duplicate, print and delete sit in a Draft actions menu with a versions
   dialog. Templates are only in the **New draft** dialog, and the Standards tab
   and clause picker were removed from the page. Local pre-filing checks moved
   behind the header **Before you file** checks button.
-- **Linked context** — `GET /api/drafting/context` returns the linked case or
-  matter metadata, visible events, history, hearings and the client's saved
-  documents grouped by folder with relative paths. The Matter tab shows the
-  client's documents with safe download links, keeps long lists in collapsed
-  sections, and offers Insert case summary / Insert list of dates.
+- **One case link** — the drafting page uses one link only: **Linked case**.
+  The separate matter selector, matter card and duplicate matter badge were
+  removed, and changing the case link clears the legacy `matter_id` field.
+  `GET /api/drafting/context` returns the linked case metadata, visible events,
+  history, hearings and the client's saved documents grouped by folder with
+  relative paths (`matter_id` remains a backend fallback for old drafts). The
+  Case tab shows the client's documents with safe download links, keeps long
+  lists in collapsed sections, and offers Insert case summary / Insert list of
+  dates.
 - **AI helper** — `server/ai_assistant.py` stores settings under vault key
   `ai_helper` (API key encrypted as `api_key_enc`, never returned) and supports
   OpenAI-compatible chat completion endpoints and the Anthropic Messages API
   without vendor SDKs. Settings exposes `PUT /api/settings/ai` and
   `POST /api/settings/ai/test`. `POST /api/drafting/assist` is session + CSRF
   gated, requires a ready helper, caps the prompt, sends the current editor
-  draft, selection, linked case/matter and linked document listing plus short
+  draft, selection, linked case and linked document listing plus short
   plain-text excerpts (never vault credentials or DOB), and returns a reply
   with `used_context` counts. Provider errors are mapped to plain messages and
   never include the key or raw response body. The drafting page shows quick
