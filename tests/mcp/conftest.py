@@ -32,6 +32,8 @@ from tests.mcp.helpers import (  # noqa: E402
     PAN,
     PASSWORD,
     TDS_PASSWORD,
+    TRACES_PASSWORD,
+    TRACES_USERNAME,
     StubJobQueue,
     free_port,
 )
@@ -61,6 +63,8 @@ def _seed_vault(vault, tmp_path: Path) -> SimpleNamespace:
         gst_password=GST_PASSWORD,
         tds_username="tdsuser01",
         tds_password=TDS_PASSWORD,
+        traces_username=TRACES_USERNAME,
+        traces_password=TRACES_PASSWORD,
         enable_income_tax=True,
         enable_gst=True,
         enable_tds=True,

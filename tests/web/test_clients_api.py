@@ -20,6 +20,7 @@ PUBLIC_CLIENT_FIELDS = {
     "group",
     "gst_username",
     "tds_username",
+    "traces_username",
     "enable_income_tax",
     "enable_gst",
     "enable_tds",
@@ -28,6 +29,7 @@ PUBLIC_CLIENT_FIELDS = {
     "has_birth_date",
     "has_gst_credential",
     "has_tds_credential",
+    "has_traces_credential",
 }
 
 XLSX_MEDIA_TYPE = (
@@ -47,6 +49,8 @@ def _add_sample_client(vault):
         gst_password="gstsecretpass",
         tds_username="tdsuser01",
         tds_password="tdssecretpass",
+        traces_username="tracesuser01",
+        traces_password="tracessecretpass",
         enable_income_tax=True,
         enable_gst=True,
         enable_tds=True,
@@ -59,6 +63,7 @@ def _assert_no_secret_strings(text: str) -> None:
         "01-01-1990",
         "gstsecretpass",
         "tdssecretpass",
+        "tracessecretpass",
     ):
         assert secret not in text
     lowered = text.lower()
@@ -94,10 +99,12 @@ def test_list_clients_returns_only_public_fields_and_flags(build_client, vault):
     assert item["has_birth_date"] is True
     assert item["has_gst_credential"] is True
     assert item["has_tds_credential"] is True
+    assert item["traces_username"] == "tracesuser01"
+    assert item["has_traces_credential"] is True
     assert all(isinstance(item[k], bool) for k in (
         "enable_income_tax", "enable_gst", "enable_tds",
         "credential_invalid", "has_it_credential", "has_birth_date",
-        "has_gst_credential", "has_tds_credential",
+        "has_gst_credential", "has_tds_credential", "has_traces_credential",
     ))
     _assert_no_secret_strings(res.text)
 
@@ -207,6 +214,7 @@ def test_update_client_updates_non_secret_fields_and_keeps_secrets(build_client,
         "group": "Sample Group Two",
         "gst_username": "gstuser01",
         "tds_username": "tdsuser01",
+        "traces_username": "tracesuser01",
         "enable_income_tax": True,
         "enable_gst": True,
         "enable_tds": True,
@@ -226,6 +234,7 @@ def test_update_client_updates_non_secret_fields_and_keeps_secrets(build_client,
     assert updated["has_birth_date"] is True
     assert updated["has_gst_credential"] is True
     assert updated["has_tds_credential"] is True
+    assert updated["has_traces_credential"] is True
     _assert_no_secret_strings(res.text)
 
     record = next(
@@ -235,6 +244,7 @@ def test_update_client_updates_non_secret_fields_and_keeps_secrets(build_client,
     assert record["password"] == "testpass"
     assert record["gst_password"] == "gstsecretpass"
     assert record["tds_password"] == "tdssecretpass"
+    assert record["traces_password"] == "tracessecretpass"
 
     # Blank secret fields also keep the existing stored secrets.
     blank_payload = {
@@ -244,6 +254,7 @@ def test_update_client_updates_non_secret_fields_and_keeps_secrets(build_client,
         "password": "",
         "gst_password": "",
         "tds_password": "",
+        "traces_password": "",
     }
     res2 = client.put(
         f"/api/clients/{client_id}",
@@ -259,6 +270,45 @@ def test_update_client_updates_non_secret_fields_and_keeps_secrets(build_client,
     assert record2["password"] == "testpass"
     assert record2["gst_password"] == "gstsecretpass"
     assert record2["tds_password"] == "tdssecretpass"
+    assert record2["traces_password"] == "tracessecretpass"
+
+
+def test_update_can_clear_traces_login_and_omitted_traces_keeps_it(
+    build_client, vault
+):
+    client_id = _add_sample_client(vault)
+    client, _ = build_client()
+    payload = {
+        "name": "Sample Client",
+        "pan": "AABCP1234F",
+        "email": "client@example.com",
+        "gst_username": "gstuser01",
+        "tds_username": "tdsuser01",
+        "enable_income_tax": True,
+        "enable_gst": True,
+        "enable_tds": True,
+    }
+    # Older callers that do not send TRACES fields keep the saved login.
+    res = client.put(f"/api/clients/{client_id}", json=payload,
+                     headers=REQUEST_HEADERS)
+    assert res.status_code == 200, res.text
+    record = next(
+        c for c in vault.get_all_assessees() if str(c.get("id")) == client_id)
+    assert (record["traces_username"], record["traces_password"]) == (
+        "tracesuser01", "tracessecretpass")
+
+    # An explicit blank TRACES username clears both fields.
+    cleared = client.put(
+        f"/api/clients/{client_id}",
+        json={**payload, "traces_username": ""},
+        headers=REQUEST_HEADERS,
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["client"]["traces_username"] == ""
+    assert cleared.json()["client"]["has_traces_credential"] is False
+    record = next(
+        c for c in vault.get_all_assessees() if str(c.get("id")) == client_id)
+    assert (record["traces_username"], record["traces_password"]) == ("", "")
 
 
 def test_update_unknown_client_returns_404(build_client):

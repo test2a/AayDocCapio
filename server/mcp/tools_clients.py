@@ -80,7 +80,10 @@ def _public_client(record: dict[str, Any], *, full: bool = False) -> dict[str, A
     data["pan_masked"] = mask_pan(data.get("pan"))
     if full:
         # Trusted-agent full-data mode: expose raw credentials/DOB as stored.
-        for key in ("dob", "password", "gst_password", "tds_password"):
+        for key in (
+            "dob", "password", "gst_password", "tds_password",
+            "traces_password",
+        ):
             data[key] = str(record.get(key) or "")
     return data
 
@@ -101,13 +104,15 @@ def _client_summary(record: dict[str, Any], *, full: bool = False) -> dict[str, 
         "has_it_credential": data["has_it_credential"],
         "has_gst_credential": data["has_gst_credential"],
         "has_tds_credential": data["has_tds_credential"],
+        "has_traces_credential": data["has_traces_credential"],
         "has_birth_date": data["has_birth_date"],
         "credential_invalid": data["credential_invalid"],
     }
     if full:
         for key in (
             "dob", "password", "cc", "gst_username", "gst_password",
-            "tds_username", "tds_password",
+            "tds_username", "tds_password", "traces_username",
+            "traces_password",
         ):
             summary[key] = data[key]
     return summary
@@ -233,6 +238,7 @@ def tool_clients_get(ctx, args: dict[str, Any]) -> dict[str, Any]:
     summary = _client_summary(found, full=bool(ctx.full_data_enabled))
     summary["has_gst_username"] = bool(str(found.get("gst_username") or ""))
     summary["has_tds_username"] = bool(str(found.get("tds_username") or ""))
+    summary["has_traces_username"] = bool(str(found.get("traces_username") or ""))
     return {"client": summary}
 
 
@@ -613,6 +619,7 @@ def tool_clients_upsert(ctx, args: dict[str, Any]) -> dict[str, Any]:
     field_names = [
         "name", "pan", "dob", "password", "email", "cc", "group",
         "gst_username", "gst_password", "tds_username", "tds_password",
+        "traces_username", "traces_password",
         "enable_income_tax", "enable_gst", "enable_tds",
     ]
     values: dict[str, Any] = {}
@@ -1011,6 +1018,8 @@ def _register_client_tools(registry: ToolRegistry) -> None:
             "gst_password": {"type": "string", "maxLength": 200},
             "tds_username": {"type": "string", "maxLength": 100},
             "tds_password": {"type": "string", "maxLength": 200},
+            "traces_username": {"type": "string", "maxLength": 100},
+            "traces_password": {"type": "string", "maxLength": 200},
             "enable_income_tax": {"type": "boolean"},
             "enable_gst": {"type": "boolean"},
             "enable_tds": {"type": "boolean"},

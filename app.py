@@ -5818,22 +5818,34 @@ class AayDocCapioApp(QMainWindow):
         right.addWidget(it_box)
         right.addSpacing(12)
 
-        # ── TDS / TRACES ─────────────────────────────────────────────────────
-        enable_tds = _enable_row("Enable TDS (TDS / TRACES login)")
+        # ── TDS (ITD e-Filing + TRACES) ──────────────────────────────────────
+        enable_tds = _enable_row("Enable TDS (ITD + TRACES logins)")
         right.addWidget(enable_tds)
         right.addSpacing(8)
         tds_box, tds_lay = _inset_box()
-        tds_lay.addWidget(_field_label("TDS / TRACES Username"))
-        fields["tds_user"] = _line_edit("TDS / TRACES user id")
+        tds_lay.addWidget(_field_label("TDS ITD Username"))
+        fields["tds_user"] = _line_edit("TDS ITD user id")
         tds_lay.addWidget(fields["tds_user"])
         tds_lay.addSpacing(8)
-        tds_lay.addWidget(_field_label("TDS / TRACES Password"))
-        fields["tds_pwd"] = _line_edit("TDS password")
+        tds_lay.addWidget(_field_label("TDS ITD Password"))
+        fields["tds_pwd"] = _line_edit("TDS ITD password")
         fields["tds_pwd"].setEchoMode(QLineEdit.EchoMode.Password)
         tds_lay.addWidget(fields["tds_pwd"])
-        tds_show = _pw_cb("Show TDS password")
+        tds_show = _pw_cb("Show TDS ITD password")
         tds_lay.addWidget(tds_show)
+        tds_lay.addSpacing(10)
+        tds_lay.addWidget(_field_label("TRACES Username"))
+        fields["traces_user"] = _line_edit("TRACES user id")
+        tds_lay.addWidget(fields["traces_user"])
+        tds_lay.addSpacing(8)
+        tds_lay.addWidget(_field_label("TRACES Password"))
+        fields["traces_pwd"] = _line_edit("TRACES password")
+        fields["traces_pwd"].setEchoMode(QLineEdit.EchoMode.Password)
+        tds_lay.addWidget(fields["traces_pwd"])
+        traces_show = _pw_cb("Show TRACES password")
+        tds_lay.addWidget(traces_show)
         hosts["tds_show"] = tds_show
+        hosts["traces_show"] = traces_show
         right.addWidget(tds_box)
         right.addSpacing(12)
 
@@ -5873,12 +5885,16 @@ class AayDocCapioApp(QMainWindow):
             fields["tds_pwd"].setEchoMode(
                 QLineEdit.EchoMode.Normal if hosts["tds_show"].isChecked()
                 else QLineEdit.EchoMode.Password)
+            fields["traces_pwd"].setEchoMode(
+                QLineEdit.EchoMode.Normal if hosts["traces_show"].isChecked()
+                else QLineEdit.EchoMode.Password)
             fields["gst_pwd"].setEchoMode(
                 QLineEdit.EchoMode.Normal if hosts["gst_show"].isChecked()
                 else QLineEdit.EchoMode.Password)
 
         show_cb.toggled.connect(_toggle_echo)
         hosts["tds_show"].toggled.connect(_toggle_echo)
+        hosts["traces_show"].toggled.connect(_toggle_echo)
         hosts["gst_show"].toggled.connect(_toggle_echo)
 
         def _smart_normalise(text: str) -> str:
@@ -6132,6 +6148,8 @@ class AayDocCapioApp(QMainWindow):
             fields["cc"].setText(a.get("cc", ""))
             fields["tds_user"].setText(a.get("tds_username", ""))
             fields["tds_pwd"].setText(a.get("tds_password", ""))
+            fields["traces_user"].setText(a.get("traces_username", ""))
+            fields["traces_pwd"].setText(a.get("traces_password", ""))
             fields["gst_user"].setText(a.get("gst_username", ""))
             fields["gst_pwd"].setText(a.get("gst_password", ""))
             from vault import credential_sources as _sources
@@ -6169,7 +6187,11 @@ class AayDocCapioApp(QMainWindow):
                 if tds_on and not (fields["tds_user"].text().strip()
                                    and fields["tds_pwd"].text()):
                     raise ValueError(
-                        "TDS is enabled — enter the TDS / TRACES username and password.")
+                        "TDS is enabled — enter the TDS ITD username and password.")
+                if tds_on and bool(fields["traces_user"].text().strip()) != bool(
+                        fields["traces_pwd"].text()):
+                    raise ValueError(
+                        "Enter both the TRACES username and password, or leave both blank.")
                 self.vault.add_update_assessee(
                     fields["name"].text(), fields["pan"].text(),
                     fields["dob"].text(),
@@ -6181,6 +6203,8 @@ class AayDocCapioApp(QMainWindow):
                     gst_password=fields["gst_pwd"].text() if gst_on else "",
                     tds_username=fields["tds_user"].text() if tds_on else "",
                     tds_password=fields["tds_pwd"].text() if tds_on else "",
+                    traces_username=fields["traces_user"].text() if tds_on else "",
+                    traces_password=fields["traces_pwd"].text() if tds_on else "",
                     enable_income_tax=it_on,
                     enable_gst=gst_on,
                     enable_tds=tds_on)
@@ -7326,6 +7350,10 @@ class AayDocCapioApp(QMainWindow):
                 page = None
                 try:
                     _tds_user, _tds_pwd = portal_login(target, "tds")
+                    if not (_tds_user and _tds_pwd):
+                        raise RuntimeError(
+                            "No TDS ITD login is saved for this client. Edit the "
+                            "client and enter the TDS ITD username and password.")
                     page = await login_itd(_tds_user, _tds_pwd, self.log, context,
                                            is_running=lambda: self._tds_challan_running)
                     set_status(i, "⏳ Navigating to e-Pay Tax...")

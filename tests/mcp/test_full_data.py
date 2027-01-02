@@ -32,6 +32,8 @@ from tests.mcp.helpers import (
     PAN,
     PASSWORD,
     TDS_PASSWORD,
+    TRACES_PASSWORD,
+    TRACES_USERNAME,
     assert_no_secrets,
     call_tool,
     open_stdio_session,
@@ -92,6 +94,8 @@ def test_full_data_setting_is_live_and_returns_raw_fields(ctx, seeded):
     assert client["gst_username"] == GST_USERNAME
     assert client["gst_password"] == GST_PASSWORD
     assert client["tds_password"] == TDS_PASSWORD
+    assert client["traces_username"] == TRACES_USERNAME
+    assert client["traces_password"] == TRACES_PASSWORD
 
     detail = registry.call("clients_get", {"client_id": seeded.client_id})
     assert detail.is_error is False
@@ -154,6 +158,7 @@ def test_full_data_override_selects_full_mode_without_changing_setting(seeded):
         seeded.vault.get_all_assessees()[0], full=True)
     assert summary["dob"] == DOB
     assert summary["gst_password"] == GST_PASSWORD
+    assert summary["traces_password"] == TRACES_PASSWORD
 
 
 def test_full_data_exposes_gst_and_challan_workspace_fields(ctx, seeded):

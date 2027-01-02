@@ -46,6 +46,13 @@ All notable changes to AayDocCapio are documented here.
 
 ### New Features
 
+#### Separate TDS ITD and TRACES logins (F-77, #77)
+- **TDS now has two clear login blocks** in Add / Edit Client (desktop and web): the existing TDS login is now labelled the **TDS ITD login** for the income-tax e-Filing portal, and a new **TRACES login** (username + password) is stored beside it
+- **TDS no longer reuses the Income Tax login** — if the TDS ITD login is missing, TDS flows now say so clearly instead of borrowing the client's PAN/password
+- **Existing clients keep their saved TDS login as the ITD login**, with TRACES left blank until entered
+- **Import / export and template** include `TRACES Username` and `TRACES Password` columns; old files without those columns still import normally
+- **Web client API** adds `traces_username` and `has_traces_credential` and accepts `traces_password` on create/update while keeping saved secrets on blank updates
+
 #### Run the scheduled notice download from the Litigation dashboard (F-139, #139)
 - **A "Download Notices Now" button** on the Litigation Dashboard runs the same job as the schedule — e-Proceedings notices, GST notices and tribunal next-hearing dates — without leaving the dashboard
 - **It uses your saved Auto-Fetch settings** and shows the next scheduled run in its tooltip

@@ -88,6 +88,7 @@ export interface Client {
   group: string;
   gst_username: string;
   tds_username: string;
+  traces_username: string;
   enable_income_tax: boolean;
   enable_gst: boolean;
   enable_tds: boolean;
@@ -96,6 +97,7 @@ export interface Client {
   has_birth_date: boolean;
   has_gst_credential: boolean;
   has_tds_credential: boolean;
+  has_traces_credential: boolean;
 }
 
 export interface ClientInput {
@@ -110,6 +112,8 @@ export interface ClientInput {
   gst_password?: string;
   tds_username?: string;
   tds_password?: string;
+  traces_username?: string;
+  traces_password?: string;
   enable_income_tax?: boolean;
   enable_gst?: boolean;
   enable_tds?: boolean;

@@ -16,7 +16,7 @@ from vault import portal_login
 
 def _client(**kw):
     base = {"pan": "ABCD12345E", "password": "", "tds_username": "",
-            "tds_password": ""}
+            "tds_password": "", "traces_username": "", "traces_password": ""}
     base.update(kw)
     return base
 
@@ -31,10 +31,11 @@ def test_tds_flow_prefers_the_tds_login_over_an_income_tax_password():
     assert portal_login(c, "tds") == ("TDSUSER01", "tdspass")
 
 
-def test_tds_flow_falls_back_to_tan_and_income_tax_password():
-    """A record that saved only one login (TAN + ITD password) still works."""
+def test_tds_flow_never_falls_back_to_the_income_tax_login():
+    """TDS must not reuse the Income Tax login (F-77)."""
     c = _client(password="itpass")
-    assert portal_login(c, "tds") == ("ABCD12345E", "itpass")
+    assert portal_login(c, "tds") == ("", "")
+    assert portal_login(c, "tds") != ("ABCD12345E", "itpass")
 
 
 def test_tds_flow_with_no_password_at_all_stays_empty():
@@ -42,9 +43,22 @@ def test_tds_flow_with_no_password_at_all_stays_empty():
     assert portal_login(_client(), "tds")[1] == ""
 
 
+def test_traces_flow_uses_only_the_traces_login():
+    c = _client(
+        password="itpass",
+        tds_username="TDSUSER01", tds_password="tdspass",
+        traces_username="TRACESUSER01", traces_password="tracespass",
+    )
+    assert portal_login(c, "traces") == ("TRACESUSER01", "tracespass")
+    # Missing TRACES login never borrows the TDS or Income Tax login.
+    assert portal_login(_client(password="itpass", tds_username="TDSUSER01",
+                                tds_password="tdspass"), "traces") == ("", "")
+
+
 def test_income_tax_flow_is_unchanged():
     c = _client(pan="AABCP1234F", password="itpass",
-                tds_username="TDSUSER01", tds_password="tdspass")
+                tds_username="TDSUSER01", tds_password="tdspass",
+                traces_username="TRACESUSER01", traces_password="tracespass")
     assert portal_login(c) == ("AABCP1234F", "itpass")
     assert portal_login(c, "income_tax") == ("AABCP1234F", "itpass")
 

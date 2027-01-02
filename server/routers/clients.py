@@ -46,6 +46,8 @@ class ClientInput(BaseModel):
     gst_password: str | None = None
     tds_username: str = ""
     tds_password: str | None = None
+    traces_username: str = ""
+    traces_password: str | None = None
     enable_income_tax: bool = True
     enable_gst: bool = False
     enable_tds: bool = False
@@ -96,6 +98,7 @@ def _public_client(record: dict[str, Any]) -> dict[str, Any]:
         "group": str(record.get("group") or ""),
         "gst_username": str(record.get("gst_username") or ""),
         "tds_username": str(record.get("tds_username") or ""),
+        "traces_username": str(record.get("traces_username") or ""),
         "enable_income_tax": bool(record.get("enable_income_tax", True)),
         "enable_gst": bool(record.get("enable_gst", False)),
         "enable_tds": bool(record.get("enable_tds", False)),
@@ -104,6 +107,7 @@ def _public_client(record: dict[str, Any]) -> dict[str, Any]:
         "has_birth_date": bool(str(record.get("dob") or "").strip()),
         "has_gst_credential": bool(record.get("gst_password")),
         "has_tds_credential": bool(record.get("tds_password")),
+        "has_traces_credential": bool(record.get("traces_password")),
     }
 
 
@@ -150,11 +154,13 @@ def _build_save_payload(body: ClientInput, existing: dict[str, Any] | None = Non
     group = _clean_text(body.group, 100)
     gst_username = _clean_text(body.gst_username, 100)
     tds_username = _clean_text(body.tds_username, 100)
+    traces_username = _clean_text(body.traces_username, 100)
 
     dob = _clean_text(body.dob, 20) if body.dob is not None else ""
     password = str(body.password) if body.password is not None else ""
     gst_password = str(body.gst_password) if body.gst_password is not None else ""
     tds_password = str(body.tds_password) if body.tds_password is not None else ""
+    traces_password = str(body.traces_password) if body.traces_password is not None else ""
 
     if existing is not None:
         if not dob:
@@ -165,6 +171,20 @@ def _build_save_payload(body: ClientInput, existing: dict[str, Any] | None = Non
             gst_password = str(existing.get("gst_password") or "")
         if not tds_password:
             tds_password = str(existing.get("tds_password") or "")
+        existing_traces_user = str(existing.get("traces_username") or "")
+        existing_traces_password = str(existing.get("traces_password") or "")
+        provided = set(getattr(body, "model_fields_set", set()) or set())
+        traces_touched = bool(
+            provided & {"traces_username", "traces_password"})
+        if not traces_touched:
+            traces_username = existing_traces_user
+            traces_password = existing_traces_password
+        elif not traces_username and not traces_password:
+            # Clearing the TRACES username removes the whole TRACES login.
+            traces_username = ""
+            traces_password = ""
+        elif not traces_password:
+            traces_password = existing_traces_password
 
     return {
         "name": name,
@@ -178,6 +198,8 @@ def _build_save_payload(body: ClientInput, existing: dict[str, Any] | None = Non
         "gst_password": gst_password,
         "tds_username": tds_username,
         "tds_password": tds_password,
+        "traces_username": traces_username,
+        "traces_password": traces_password,
         "enable_income_tax": bool(body.enable_income_tax),
         "enable_gst": bool(body.enable_gst),
         "enable_tds": bool(body.enable_tds),

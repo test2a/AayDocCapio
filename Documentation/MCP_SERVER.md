@@ -228,8 +228,11 @@ By default every result is sanitized as described under **Security model**.
 When **Trusted agent full data access** is enabled (or `--full-data` is
 passed), tools and resources return raw fields such as `pan`, `email`, `dob`,
 vault credentials (`password`, `gst_username`, `gst_password`,
-`tds_username`, `tds_password`, `cc`), raw portal responses, absolute paths and
-full logs. The audit log remains redacted in both modes.
+`tds_username`, `tds_password`, `traces_username`, `traces_password`, `cc`),
+raw portal responses, absolute paths and full logs. `tds_username` /
+`tds_password` are the TDS ITD e-Filing login; `traces_username` /
+`traces_password` are the separate TRACES login. The audit log remains
+redacted in both modes.
 
 ### Read tools (always available)
 

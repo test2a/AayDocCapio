@@ -143,11 +143,12 @@ describe("clients page", () => {
   });
 
   it("adds a client and posts the filled-in body", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     await renderClients();
     await screen.findByText("Sample Client");
 
     await user.click(screen.getByRole("button", { name: /^add client$/i }));
+    await screen.findByRole("dialog");
 
     await user.type(screen.getByLabelText(/^name$/i), "New Sample Client");
     await user.type(screen.getByLabelText(/^pan\/tan$/i), "AAACP3456F");
@@ -179,6 +180,38 @@ describe("clients page", () => {
       gst_username: "newsamplegst",
       gst_password: "testpass2",
       enable_tds: false,
+    });
+  });
+
+  it("adds a TDS client with separate ITD and TRACES logins", async () => {
+    const user = userEvent.setup({ delay: null });
+    await renderClients();
+    await screen.findByText("Sample Client");
+
+    await user.click(screen.getByRole("button", { name: /^add client$/i }));
+    await screen.findByRole("dialog");
+    await user.type(screen.getByLabelText(/^name$/i), "Sample Deductor");
+    await user.type(screen.getByLabelText(/^pan\/tan$/i), "ABCD12345E");
+    await user.click(screen.getByLabelText(/enable tds downloads/i));
+    await user.type(screen.getByLabelText(/tds itd username/i), "sampletds");
+    await user.type(screen.getByLabelText(/tds itd password/i), "testpass");
+    await user.type(screen.getByLabelText(/traces username/i), "sampletraces");
+    await user.type(screen.getByLabelText(/traces password/i), "testpass2");
+
+    await user.click(screen.getByRole("button", { name: /save client/i }));
+
+    expect(await screen.findByText("Sample Deductor")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(callsTo("POST", "/api/clients")).toHaveLength(1);
+    });
+    expect(bodyOf(callsTo("POST", "/api/clients")[0])).toMatchObject({
+      name: "Sample Deductor",
+      pan: "ABCD12345E",
+      enable_tds: true,
+      tds_username: "sampletds",
+      tds_password: "testpass",
+      traces_username: "sampletraces",
+      traces_password: "testpass2",
     });
   });
 
@@ -227,6 +260,7 @@ describe("clients page", () => {
     expect(body).not.toHaveProperty("dob");
     expect(body).not.toHaveProperty("gst_password");
     expect(body).not.toHaveProperty("tds_password");
+    expect(body).not.toHaveProperty("traces_password");
   });
 
   it("deletes a client after confirmation and shows the server message", async () => {

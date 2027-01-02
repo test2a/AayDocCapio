@@ -44,19 +44,20 @@ def identify_type(value: str) -> str:
 def portal_login(client: dict, flow: str = "income_tax") -> tuple:
     """Return ``(user_id, password)`` to log in to a portal for ``flow``.
 
-    The ITD e-Filing login a client uses differs per flow. Income Tax flows
-    always use the client's PAN and Income Tax password. A deductor's TDS/TCS
-    challan work uses the dedicated TDS login (``tds_username`` /
-    ``tds_password``, B-140) — a TDS-only client has no Income Tax password at
-    all, so reading ``password`` there typed an empty password and the portal
-    never submitted. Falls back to TAN + Income Tax password when a record
-    holds only that one login (a taxpayer that files its TDS from the same
-    account).
+    Each flow uses its own saved login — TDS never reuses the Income Tax
+    credentials (F-77). Income Tax flows use the client's PAN and Income Tax
+    password. TDS/TCS work on the ITD e-Filing portal uses the dedicated TDS
+    ITD login (``tds_username`` / ``tds_password``, B-140). TRACES services use
+    the separate TRACES login (``traces_username`` / ``traces_password``).
+    Missing credentials return empty strings rather than borrowing another
+    portal's login.
     """
     if flow == "tds":
-        user_id = (client.get("tds_username") or client.get("pan") or "").strip()
-        password = client.get("tds_password") or client.get("password") or ""
-        return user_id, password
+        return ((client.get("tds_username") or "").strip(),
+                client.get("tds_password") or "")
+    if flow == "traces":
+        return ((client.get("traces_username") or "").strip(),
+                client.get("traces_password") or "")
     return (client.get("pan") or "").strip(), client.get("password") or ""
 
 def credential_sources(client: dict) -> list:
@@ -320,6 +321,9 @@ class VaultManager:
             decrypted["tds_username"] = a.get("tds_username", "")
             decrypted["tds_password"] = self.decrypt_password(
                 a.get("tds_password_enc", ""))
+            decrypted["traces_username"] = a.get("traces_username", "")
+            decrypted["traces_password"] = self.decrypt_password(
+                a.get("traces_password_enc", ""))
             assessees.append(decrypted)
         return assessees
 
@@ -332,10 +336,11 @@ class VaultManager:
     def _login_owner(self, raw_data: dict, field: str, value: str,
                      exclude_id: str = None) -> dict:
         """Return the *other* client already using ``value`` in ``field``
-        (``gst_username`` / ``tds_username``), or ``None``.
+        (``gst_username`` / ``tds_username`` / ``traces_username``), or
+        ``None``.
 
-        A blank value never matches, so clients without a GST/TDS login are
-        unaffected. ``exclude_id`` lets an edit keep its own username."""
+        A blank value never matches, so clients without a GST/TDS/TRACES login
+        are unaffected. ``exclude_id`` lets an edit keep its own username."""
         key = self._login_key(value)
         if not key:
             return None
@@ -350,21 +355,22 @@ class VaultManager:
                             assessee_id: str = None, email: str = "", cc: str = "",
                             group: str = "", gst_username: str = "",
                             gst_password: str = "", tds_username: str = "",
-                            tds_password: str = "", enable_income_tax=None,
+                            tds_password: str = "", traces_username: str = "",
+                            traces_password: str = "", enable_income_tax=None,
                             enable_gst=None, enable_tds=None) -> str:
         """Adds or updates a single assessee.
 
         ``gst_username`` / ``gst_password`` are the optional GST portal login
-        (F-20) and ``tds_username`` / ``tds_password`` the optional TDS/TRACES
-        login (a second e-Filing login some clients use instead of their PAN).
-        An empty value clears the stored one — callers such as the
-        Add/Edit Client dialog always pass the current field contents, so this
-        stays predictable.
+        (F-20). ``tds_username`` / ``tds_password`` are the TDS ITD e-Filing
+        login (B-140) and ``traces_username`` / ``traces_password`` the separate
+        TRACES login (F-77). An empty value clears the stored one — callers such
+        as the Add/Edit Client dialog always pass the current field contents, so
+        this stays predictable.
 
         A GST-only (or TDS-only) client has no PAN, so a blank PAN is never
         used to match an existing client — otherwise every new GST-only client
-        would overwrite the previous one (B-52). A GST / TDS username that is
-        already used by *another* client is rejected as "already exists".
+        would overwrite the previous one (B-52). A GST / TDS / TRACES username
+        that is already used by *another* client is rejected as "already exists".
 
         ``enable_income_tax`` / ``enable_gst`` / ``enable_tds`` record which
         portal flows the client belongs to. ``None`` means "infer from the
@@ -384,6 +390,12 @@ class VaultManager:
         tds_username = (tds_username or "").strip()
         tds_password_enc = (self.encrypt_password(tds_password)
                             if tds_password else "")
+        traces_username = (traces_username or "").strip()
+        if bool(traces_username) != bool(traces_password):
+            raise ValueError(
+                "Enter both the TRACES username and password (or leave both blank).")
+        traces_password_enc = (self.encrypt_password(traces_password)
+                               if traces_password else "")
 
         gst_on = (bool(gst_username and gst_password) if enable_gst is None
                   else bool(enable_gst))
@@ -417,7 +429,8 @@ class VaultManager:
         # portal is ticked: a stored login still belongs to exactly one client
         # (an import can carry a username with its flag set to No).
         for field, value, label in (("gst_username", gst_username, "GST"),
-                                    ("tds_username", tds_username, "TDS")):
+                                    ("tds_username", tds_username, "TDS"),
+                                    ("traces_username", traces_username, "TRACES")):
             other = self._login_owner(
                 raw_data, field, value,
                 exclude_id=(target or {}).get("id") or assessee_id)
@@ -434,7 +447,8 @@ class VaultManager:
         # GST-only clients). A blank incoming login leaves the stored one alone.
         if target is not None and not assessee_id:
             for field, incoming, label in (("gst_username", gst_username, "GST"),
-                                           ("tds_username", tds_username, "TDS")):
+                                           ("tds_username", tds_username, "TDS"),
+                                           ("traces_username", traces_username, "TRACES")):
                 stored = self._login_key(target.get(field, ""))
                 wanted = self._login_key(incoming)
                 if stored and wanted and stored != wanted:
@@ -469,6 +483,8 @@ class VaultManager:
                         "gst_password_enc": gst_password_enc,
                         "tds_username": tds_username,
                         "tds_password_enc": tds_password_enc,
+                        "traces_username": traces_username,
+                        "traces_password_enc": traces_password_enc,
                         **flags,
                     }
                     found = True
@@ -493,6 +509,9 @@ class VaultManager:
                     if not tds_username:
                         tds_username = a.get("tds_username", "")
                         tds_password_enc = a.get("tds_password_enc", "")
+                    if not traces_username:
+                        traces_username = a.get("traces_username", "")
+                        traces_password_enc = a.get("traces_password_enc", "")
                     raw_data["assessees"][i] = {
                         "id": assessee_id,
                         "name": name.strip(),
@@ -508,6 +527,8 @@ class VaultManager:
                         "gst_password_enc": gst_password_enc,
                         "tds_username": tds_username,
                         "tds_password_enc": tds_password_enc,
+                        "traces_username": traces_username,
+                        "traces_password_enc": traces_password_enc,
                         **flags,
                     }
                     found = True
@@ -530,6 +551,8 @@ class VaultManager:
                 "gst_password_enc": gst_password_enc,
                 "tds_username": tds_username,
                 "tds_password_enc": tds_password_enc,
+                "traces_username": traces_username,
+                "traces_password_enc": traces_password_enc,
                 **flags,
             })
             assessee_id = new_id
@@ -798,7 +821,8 @@ class VaultManager:
         Imports assessees from an Excel (.xlsx) or CSV (.csv) file.
         Expects columns: Name, PAN, DOB, Password.
         Optional columns: Group, Email, CC, GST Username, GST Password,
-        TDS Username, TDS Password.
+        TDS Username, TDS Password (the TDS ITD login), TRACES Username,
+        TRACES Password.
         Returns: (added_count, updated_count, errors)
         """
         if not os.path.exists(file_path):
@@ -879,6 +903,8 @@ class VaultManager:
                 gst_password = _cell('gst password') if 'gst password' in col else ""
                 tds_username = _cell('tds username') if 'tds username' in col else ""
                 tds_password = _cell('tds password') if 'tds password' in col else ""
+                traces_username = _cell('traces username') if 'traces username' in col else ""
+                traces_password = _cell('traces password') if 'traces password' in col else ""
 
                 def _flag(*names):
                     """Optional yes/no columns; None when the file omits them."""
@@ -920,6 +946,8 @@ class VaultManager:
                                          gst_password=gst_password,
                                          tds_username=tds_username,
                                          tds_password=tds_password,
+                                         traces_username=traces_username,
+                                         traces_password=traces_password,
                                          enable_income_tax=en_it,
                                          enable_gst=en_gst,
                                          enable_tds=en_tds)
@@ -937,12 +965,13 @@ class VaultManager:
     def generate_template(self, file_path: str):
         """Generates an Excel import template with sample columns."""
         headers = ["Name", "Group", "PAN", "DOB", "Password", "Email", "CC",
-                   "TDS Username", "TDS Password", "GST Username", "GST Password",
+                   "TDS Username", "TDS Password", "TRACES Username", "TRACES Password",
+                   "GST Username", "GST Password",
                    "Enable Income Tax", "Enable GST", "Enable TDS"]
         sample = ["Sample Client", "", "AABCP1234F", "01-01-1980", "testpass",
                   "client@example.com", "spouse@example.com;accountant@firm.com",
-                  "tdsuser01", "YourTdsPassword", "gstuser01", "YourGstPassword",
-                  "Yes", "No", "No"]
+                  "tdsuser01", "YourTdsPassword", "tracesuser01", "YourTracesPassword",
+                  "gstuser01", "YourGstPassword", "Yes", "No", "No"]
         target = file_path if (file_path.endswith('.csv') or file_path.endswith('.xlsx')) else file_path + ".xlsx"
         self._write_client_table_file(target, headers, [sample])
 
@@ -950,7 +979,8 @@ class VaultManager:
         """Exports all saved assessees (with decrypted passwords) to Excel or CSV."""
         assessees = self.get_all_assessees()
         headers = ["Name", "Group", "PAN", "DOB", "Password", "Email", "CC",
-                   "TDS Username", "TDS Password", "GST Username", "GST Password",
+                   "TDS Username", "TDS Password", "TRACES Username", "TRACES Password",
+                   "GST Username", "GST Password",
                    "Enable Income Tax", "Enable GST", "Enable TDS"]
 
         def _yn(enabled):
@@ -969,7 +999,8 @@ class VaultManager:
                 a.get("name", ""), a.get("group", ""), a.get("pan", ""),
                 a.get("dob", ""), a.get("password", ""), a.get("email", ""),
                 a.get("cc", ""), a.get("tds_username", ""),
-                a.get("tds_password", ""), a.get("gst_username", ""),
+                a.get("tds_password", ""), a.get("traces_username", ""),
+                a.get("traces_password", ""), a.get("gst_username", ""),
                 a.get("gst_password", ""),
                 _flag(a, "enable_income_tax", "Income Tax", src),
                 _flag(a, "enable_gst", "GST", src),
@@ -1014,9 +1045,13 @@ class VaultManager:
             "  The client's ITD e-Filing portal password.",
             "",
             "TDS Username / TDS Password",
-            "  Optional. The client's TDS / TRACES login on the income-tax "
-            "e-Filing portal. Some clients log in there with a different user "
-            "than their PAN, so it is stored separately.",
+            "  Optional. The client's TDS ITD login on the income-tax e-Filing "
+            "portal, used for TDS/TCS challans and returns. TDS never reuses the "
+            "Income Tax password, so it is stored separately.",
+            "",
+            "TRACES Username / TRACES Password",
+            "  Optional. The client's separate TRACES (tdscpc.gov.in) login, used "
+            "for TRACES services. Leave both blank if it has not been entered yet.",
             "",
             "Enable Income Tax / Enable GST / Enable TDS",
             "  Yes or No. Which portal flows the client belongs to. A GST-only "
@@ -1035,8 +1070,8 @@ class VaultManager:
             "",
             "Note: Name, PAN, DOB, and Password are all required — a row missing "
             "any of these is skipped and listed as an error when you import it. "
-            "Group, Email, CC, TDS Username, TDS Password, GST Username and "
-            "GST Password are optional.",
+            "Group, Email, CC, TDS Username, TDS Password, TRACES Username, "
+            "TRACES Password, GST Username and GST Password are optional.",
             "",
             "Note: this file has real portal passwords in plain text once you fill "
             "it in (or once you export your saved clients) — keep it somewhere safe "
@@ -1085,6 +1120,7 @@ class VaultManager:
         col_widths = {"Name": 22, "Group": 20, "PAN": 14, "DOB": 12, "Password": 20,
                       "Email": 26, "CC": 30, "GST Username": 18, "GST Password": 20,
                       "TDS Username": 18, "TDS Password": 20,
+                      "TRACES Username": 18, "TRACES Password": 20,
                       "Enable Income Tax": 17, "Enable GST": 12, "Enable TDS": 12}
         for i, label in enumerate(headers, start=1):
             ws.column_dimensions[get_column_letter(i)].width = col_widths.get(label, 16)
@@ -1212,9 +1248,12 @@ class VaultManager:
              "formats are also accepted."),
             ("Password", "The client's ITD e-Filing portal password."),
             ("TDS Username / TDS Password",
-             "Optional. The client's TDS / TRACES login on the income-tax e-Filing "
-             "portal. Some clients log in there with a different user than their PAN, "
-             "so it is stored separately."),
+             "Optional. The client's TDS ITD login on the income-tax e-Filing portal, "
+             "used for TDS/TCS challans and returns. TDS never reuses the Income Tax "
+             "password, so it is stored separately."),
+            ("TRACES Username / TRACES Password",
+             "Optional. The client's separate TRACES (tdscpc.gov.in) login, used for "
+             "TRACES services. Leave both blank if it has not been entered yet."),
             ("Enable Income Tax / Enable GST / Enable TDS",
              "Yes or No — which portal flows this client belongs to. A GST-only "
              "client does not appear in the income-tax lists, and a TDS client "
@@ -1247,8 +1286,8 @@ class VaultManager:
             row=r, column=1,
             value="Note: Name, PAN, DOB, and Password are all required — a row missing "
                   "any of these is skipped and listed as an error when you import it. "
-                  "Group, Email, CC, TDS Username, TDS Password, GST Username and "
-                  "GST Password are optional.",
+                  "Group, Email, CC, TDS Username, TDS Password, TRACES Username, "
+                  "TRACES Password, GST Username and GST Password are optional.",
         )
         note_cell.font = Font(bold=True, color="7F6000")
         note_cell.fill = NOTE_FILL

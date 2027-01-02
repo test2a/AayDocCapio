@@ -139,6 +139,8 @@ interface ClientFormState {
   enableGst: boolean;
   tdsUsername: string;
   tdsPassword: string;
+  tracesUsername: string;
+  tracesPassword: string;
   enableTds: boolean;
 }
 
@@ -157,6 +159,8 @@ function initialForm(client: Client | null): ClientFormState {
     enableGst: client?.enable_gst ?? false,
     tdsUsername: client?.tds_username ?? "",
     tdsPassword: "",
+    tracesUsername: client?.traces_username ?? "",
+    tracesPassword: "",
     enableTds: client?.enable_tds ?? false,
   };
 }
@@ -170,6 +174,7 @@ function buildBody(form: ClientFormState): ClientInput {
     group: form.group.trim(),
     gst_username: form.gstUsername.trim(),
     tds_username: form.tdsUsername.trim(),
+    traces_username: form.tracesUsername.trim(),
     enable_income_tax: form.enableIncomeTax,
     enable_gst: form.enableGst,
     enable_tds: form.enableTds,
@@ -179,6 +184,7 @@ function buildBody(form: ClientFormState): ClientInput {
   if (form.password) body.password = form.password;
   if (form.gstPassword) body.gst_password = form.gstPassword;
   if (form.tdsPassword) body.tds_password = form.tdsPassword;
+  if (form.tracesPassword) body.traces_password = form.tracesPassword;
   return body;
 }
 
@@ -233,8 +239,12 @@ function ClientFormDialog({ open, client, groups, onOpenChange }: ClientFormDial
       : "Leave blank if there is no GST password.";
   const tdsPasswordHint =
     isEdit && client.has_tds_credential
-      ? "A TDS password is saved. Leave blank to keep it."
-      : "Leave blank if there is no TDS password.";
+      ? "A TDS ITD password is saved. Leave blank to keep it."
+      : "TDS ITD login for the income-tax e-Filing portal.";
+  const tracesPasswordHint =
+    isEdit && client.has_traces_credential
+      ? "A TRACES password is saved. Leave blank to keep it."
+      : "TRACES login for TRACES services. Leave both blank if not entered yet.";
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -409,28 +419,62 @@ function ClientFormDialog({ open, client, groups, onOpenChange }: ClientFormDial
               />
               <Label htmlFor="client-enable-tds">Enable TDS downloads</Label>
             </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="client-tds-username">TDS username</Label>
-                <Input
-                  id="client-tds-username"
-                  value={form.tdsUsername}
-                  onChange={(e) => update({ tdsUsername: e.target.value })}
-                  placeholder="sampletds"
-                  autoComplete="off"
-                />
+            <p className="text-xs text-muted-foreground">
+              TDS uses its own ITD e-Filing login and a separate TRACES login.
+              The Income Tax login is not reused for TDS.
+            </p>
+            <div className="space-y-3 rounded-md bg-muted/30 p-3">
+              <p className="text-xs font-medium">ITD e-Filing login (TDS / TCS)</p>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="client-tds-username">TDS ITD username</Label>
+                  <Input
+                    id="client-tds-username"
+                    value={form.tdsUsername}
+                    onChange={(e) => update({ tdsUsername: e.target.value })}
+                    placeholder="sampletds"
+                    autoComplete="off"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="client-tds-password">TDS ITD password</Label>
+                  <Input
+                    id="client-tds-password"
+                    type="password"
+                    value={form.tdsPassword}
+                    onChange={(e) => update({ tdsPassword: e.target.value })}
+                    placeholder={isEdit ? "Leave blank to keep saved password" : "testpass"}
+                    autoComplete="new-password"
+                  />
+                  <p className="text-xs text-muted-foreground">{tdsPasswordHint}</p>
+                </div>
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="client-tds-password">TDS password</Label>
-                <Input
-                  id="client-tds-password"
-                  type="password"
-                  value={form.tdsPassword}
-                  onChange={(e) => update({ tdsPassword: e.target.value })}
-                  placeholder={isEdit ? "Leave blank to keep saved password" : "testpass"}
-                  autoComplete="new-password"
-                />
-                <p className="text-xs text-muted-foreground">{tdsPasswordHint}</p>
+            </div>
+            <div className="space-y-3 rounded-md bg-muted/30 p-3">
+              <p className="text-xs font-medium">TRACES login</p>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="client-traces-username">TRACES username</Label>
+                  <Input
+                    id="client-traces-username"
+                    value={form.tracesUsername}
+                    onChange={(e) => update({ tracesUsername: e.target.value })}
+                    placeholder="sampletraces"
+                    autoComplete="off"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="client-traces-password">TRACES password</Label>
+                  <Input
+                    id="client-traces-password"
+                    type="password"
+                    value={form.tracesPassword}
+                    onChange={(e) => update({ tracesPassword: e.target.value })}
+                    placeholder={isEdit ? "Leave blank to keep saved password" : "testpass"}
+                    autoComplete="new-password"
+                  />
+                  <p className="text-xs text-muted-foreground">{tracesPasswordHint}</p>
+                </div>
               </div>
             </div>
           </fieldset>

@@ -27,6 +27,7 @@ const clientsBody = {
       group: "Sample Group",
       gst_username: "",
       tds_username: "",
+      traces_username: "",
       enable_income_tax: true,
       enable_gst: false,
       enable_tds: false,
@@ -35,6 +36,7 @@ const clientsBody = {
       has_birth_date: true,
       has_gst_credential: false,
       has_tds_credential: false,
+      has_traces_credential: false,
     },
   ],
 };

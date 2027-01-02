@@ -439,13 +439,17 @@ JSON 404 rather than the single-page app.
 | POST | `/api/clients/import` | session | Upload multipart field `file` (`.xlsx` or `.csv`); returns `{"added":n,"updated":n,"errors":[...]}` |
 
 Client response fields: `id`, `name`, `pan`, `id_type`, `email`, `cc`, `group`,
-`gst_username`, `tds_username`, `enable_income_tax`, `enable_gst`,
-`enable_tds`, `credential_invalid`, and the booleans `has_it_credential`,
-`has_birth_date`, `has_gst_credential`, `has_tds_credential`. The write body
-accepts the same visible fields plus optional `dob`, `password`,
-`gst_password`, `tds_password`; omitting or sending an empty secret on update
-keeps the stored value. Responses never include password, DOB or encrypted
-fields. Unknown client ids return `404`; validation failures return `400`.
+`gst_username`, `tds_username`, `traces_username`, `enable_income_tax`,
+`enable_gst`, `enable_tds`, `credential_invalid`, and the booleans
+`has_it_credential`, `has_birth_date`, `has_gst_credential`,
+`has_tds_credential`, `has_traces_credential`. `tds_username` / `tds_password`
+are the TDS ITD e-Filing login; `traces_username` / `traces_password` are the
+separate TRACES login. The write body accepts the same visible fields plus
+optional `dob`, `password`, `gst_password`, `tds_password`,
+`traces_password`; omitting or sending an empty secret on update keeps the
+stored value (sending a blank `traces_username` clears the TRACES login).
+Responses never include password, DOB or encrypted fields. Unknown client ids
+return `404`; validation failures return `400`.
 
 `/api/clients/meta` returns `{"groups":[...], "doc_types":[{"id","label"}],
 "years":[...]}`.

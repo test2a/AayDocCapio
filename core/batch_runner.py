@@ -176,13 +176,25 @@ async def run_batch(
                 set_status(
                     pan, spec["ay_label"],
                     "\u23f3 Logging in to ITD (retry)...")
+            if tds_only_run:
+                login_user, login_pwd = hooks.portal_login(target, "tds")
+                if not (login_user and login_pwd):
+                    raise RuntimeError(
+                        "No TDS ITD login is saved for this client. Edit the "
+                        "client and enter the TDS ITD username and password.")
+            else:
+                login_user, login_pwd = pan, target.get("password")
             return await hooks.login_itd(
-                pan, target.get("password"), hooks.log, context,
+                login_user, login_pwd, hooks.log, context,
                 is_running=lambda: hooks.is_running())
         for spec in year_specs:
             set_status(pan, spec["ay_label"], "\u23f3 Logging in to ITD...")
         if tds_only_run:
             login_user, login_pwd = hooks.portal_login(target, "tds")
+            if not (login_user and login_pwd):
+                raise RuntimeError(
+                    "No TDS ITD login is saved for this client. Edit the "
+                    "client and enter the TDS ITD username and password.")
         else:
             login_user, login_pwd = hooks.portal_login(target)
         page = await hooks.login_itd(

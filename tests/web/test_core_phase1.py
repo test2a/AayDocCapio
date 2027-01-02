@@ -1286,6 +1286,40 @@ def test_phase1_run_batch_tds_only_login_and_target_aware_callbacks(tmp_path):
     assert logs[-1] == "[System] Batch finished."
 
 
+def test_phase1_tds_run_without_itd_login_reports_clear_error(tmp_path):
+    root = tmp_path / "downloads"
+    target = {
+        "id": "tds-1",
+        "pan": "ABCD12345E",
+        "name": "Sample Deductor",
+        "password": CLIENT_PASSWORD,
+        "tds_username": "",
+        "tds_password": "",
+    }
+    handler_called = []
+
+    async def tds_handler(*args, **kwargs):
+        handler_called.append(True)
+        return {}
+
+    hooks, logs, calls, page, vault, log_store, browser = _phase1_batch_hooks(
+        handlers={"tds_challans": tds_handler},
+        portal_login=lambda target, *rest: ("", ""),
+    )
+    result = asyncio.run(run_batch(
+        [target], [SPEC_AY], str(root), {"tds_challans"}, hooks))
+
+    assert calls["login_itd"] == []
+    assert handler_called == []
+    joined = "\n".join(logs)
+    assert "No TDS ITD login is saved for this client" in joined
+    assert CLIENT_PASSWORD not in joined
+    assert any(
+        "No TDS ITD login is saved for this client" in err
+        for err in result.last_errors.values()
+    )
+
+
 def test_phase1_run_batch_gst_only_uses_gst_login_and_client_folder(tmp_path):
     root = tmp_path / "downloads"
     target = {

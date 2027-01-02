@@ -180,6 +180,7 @@ export const sampleClients: Client[] = [
     group: "Sample Group",
     gst_username: "",
     tds_username: "",
+    traces_username: "",
     enable_income_tax: true,
     enable_gst: false,
     enable_tds: false,
@@ -188,6 +189,7 @@ export const sampleClients: Client[] = [
     has_birth_date: true,
     has_gst_credential: false,
     has_tds_credential: false,
+    has_traces_credential: false,
   },
   {
     id: "c2",
@@ -199,6 +201,7 @@ export const sampleClients: Client[] = [
     group: "Family Group",
     gst_username: "samplegst",
     tds_username: "",
+    traces_username: "",
     enable_income_tax: false,
     enable_gst: true,
     enable_tds: true,
@@ -207,6 +210,7 @@ export const sampleClients: Client[] = [
     has_birth_date: false,
     has_gst_credential: true,
     has_tds_credential: true,
+    has_traces_credential: false,
   },
   {
     id: "c3",
@@ -218,6 +222,7 @@ export const sampleClients: Client[] = [
     group: "Sample Group",
     gst_username: "",
     tds_username: "sampletds",
+    traces_username: "",
     enable_income_tax: true,
     enable_gst: true,
     enable_tds: false,
@@ -226,6 +231,7 @@ export const sampleClients: Client[] = [
     has_birth_date: true,
     has_gst_credential: true,
     has_tds_credential: false,
+    has_traces_credential: false,
   },
 ];
 
@@ -832,6 +838,7 @@ export function defaultAuthenticatedRoutes(
         group: body.group ?? "",
         gst_username: body.gst_username ?? "",
         tds_username: body.tds_username ?? "",
+        traces_username: body.traces_username ?? "",
         enable_income_tax: Boolean(body.enable_income_tax),
         enable_gst: Boolean(body.enable_gst),
         enable_tds: Boolean(body.enable_tds),
@@ -840,6 +847,7 @@ export function defaultAuthenticatedRoutes(
         has_birth_date: Boolean(body.dob),
         has_gst_credential: Boolean(body.gst_password),
         has_tds_credential: Boolean(body.tds_password),
+        has_traces_credential: Boolean(body.traces_password),
       };
       clientsState.push(client);
       return { status: 201, body: { client: structuredClone(client) } };
@@ -858,6 +866,7 @@ export function defaultAuthenticatedRoutes(
       if (body.group !== undefined) existing.group = body.group;
       if (body.gst_username !== undefined) existing.gst_username = body.gst_username;
       if (body.tds_username !== undefined) existing.tds_username = body.tds_username;
+      if (body.traces_username !== undefined) existing.traces_username = body.traces_username;
       if (body.enable_income_tax !== undefined) existing.enable_income_tax = body.enable_income_tax;
       if (body.enable_gst !== undefined) existing.enable_gst = body.enable_gst;
       if (body.enable_tds !== undefined) existing.enable_tds = body.enable_tds;
@@ -865,6 +874,7 @@ export function defaultAuthenticatedRoutes(
       if (body.dob) existing.has_birth_date = true;
       if (body.gst_password) existing.has_gst_credential = true;
       if (body.tds_password) existing.has_tds_credential = true;
+      if (body.traces_password) existing.has_traces_credential = true;
       return { body: { client: structuredClone(existing) } };
     });
 
