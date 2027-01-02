@@ -641,6 +641,14 @@ describe("gst proceedings page", () => {
       "href",
       "/gst/proceedings?case=case-open-1",
     );
+    expect(screen.getByRole("link", { name: "Updates (1)" })).toHaveAttribute(
+      "href",
+      "/gst/proceedings",
+    );
+    expect(screen.getByRole("link", { name: "Errors (0)" })).toHaveAttribute(
+      "href",
+      "/gst/proceedings?sync=errors",
+    );
 
     await user.click(
       screen.getByRole("button", { name: /start GST notices sync/i }),

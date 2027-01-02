@@ -1,12 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   CircleAlert,
   CircleCheck,
-  FileDiff,
   History,
-  ListChecks,
   RefreshCw,
   Users,
 } from "lucide-react";
@@ -46,6 +44,18 @@ import {
 } from "@/types";
 
 type SyncView = "updates" | "changelog" | "errors" | "failures" | "success";
+
+const SYNC_VIEWS: SyncView[] = [
+  "updates",
+  "changelog",
+  "errors",
+  "failures",
+  "success",
+];
+
+function isSyncView(value: string | null): value is SyncView {
+  return Boolean(value) && SYNC_VIEWS.includes(value as SyncView);
+}
 
 function errorText(error: unknown, fallback: string): string {
   if (error instanceof ApiError) return error.message;
@@ -106,6 +116,8 @@ export function ProceedingsSyncPanel({
   caseHref: (caseId: string) => string;
 }) {
   const queryClient = useQueryClient();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
   const isIt = module === "it";
   const label = isIt ? "e-Proceedings" : "GST notices";
   const clientsQuery = useClients();
@@ -116,6 +128,19 @@ export function ProceedingsSyncPanel({
   const history = historyQuery.data;
   const runs = useMemo(() => history?.runs ?? [], [history?.runs]);
   const latestRun = runs[0] ?? null;
+  const syncParam = searchParams.get("sync");
+  const view: SyncView = isSyncView(syncParam) ? syncParam : "updates";
+
+  function syncHref(next: SyncView): string {
+    const params = new URLSearchParams(searchParams);
+    if (next === "updates") {
+      params.delete("sync");
+    } else {
+      params.set("sync", next);
+    }
+    const query = params.toString();
+    return query ? `${location.pathname}?${query}` : location.pathname;
+  }
 
   const eligibleClients = useMemo(
     () => (clientsQuery.data?.clients ?? []).filter((c) => eligibleForModule(c, module)),
@@ -126,7 +151,6 @@ export function ProceedingsSyncPanel({
   const [selectionTouched, setSelectionTouched] = useState(false);
   const [yearLabel, setYearLabel] = useState("");
   const [jobId, setJobId] = useState<string | null>(null);
-  const [view, setView] = useState<SyncView>("updates");
   const finishedJobRef = useRef<string | null>(null);
 
   const yearOptions = optionsQuery.data?.years ?? [];
@@ -156,7 +180,6 @@ export function ProceedingsSyncPanel({
   useEffect(() => {
     setJobId(null);
     setSelectionTouched(false);
-    setView("updates");
   }, [module]);
 
   const jobQuery = useJob(jobId);
@@ -536,14 +559,35 @@ export function ProceedingsSyncPanel({
           </div>
         ) : null}
 
-        {latestRun && latestTotals ? (
-          <div className="space-y-3">
+        <div className="space-y-3">
+          <nav
+            aria-label={`${label} sync views`}
+            className="flex flex-wrap gap-2"
+          >
+            {tabs.map((tab) => (
+              <Button
+                key={tab.id}
+                asChild
+                size="sm"
+                variant={view === tab.id ? "default" : "outline"}
+              >
+                <Link
+                  to={syncHref(tab.id)}
+                  aria-current={view === tab.id ? "page" : undefined}
+                >
+                  {tab.label} ({tab.count})
+                </Link>
+              </Button>
+            ))}
+          </nav>
+
+          {latestRun && latestTotals ? (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-semibold">Last sync</h3>
                 <p className="text-xs text-muted-foreground">
                   {formatTime(latestRun.finished_at)} | {latestRun.year_label} |{" "}
-                  {latestRun.status === "stopped" ? "Stopped" : "Completed"}
+                  {formatStatus(latestRun.status)}
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -558,224 +602,207 @@ export function ProceedingsSyncPanel({
                 </Badge>
               </div>
             </div>
+          ) : null}
 
-            <div
-              role="group"
-              aria-label={`${label} sync details`}
-              className="flex flex-wrap gap-2"
-            >
-              {tabs.map((tab) => (
-                <Button
-                  key={tab.id}
-                  type="button"
-                  size="sm"
-                  variant={view === tab.id ? "default" : "outline"}
-                  aria-pressed={view === tab.id}
-                  onClick={() => setView(tab.id)}
-                >
-                  {tab.label} ({tab.count})
-                </Button>
-              ))}
-            </div>
-
-            {view === "updates" ? (
-              latestRun.updates.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  No new or updated notices were found in the last sync.
-                </p>
-              ) : (
-                <ul className="space-y-2">
-                  {latestRun.updates.map((item) => (
-                    <li
-                      key={item.id}
-                      className="rounded-md border bg-background p-3 text-sm"
-                    >
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <Link
-                          to={caseHref(item.id)}
-                          className="font-medium text-primary underline underline-offset-4 hover:no-underline"
-                        >
-                          {item.label || item.id}
-                        </Link>
-                        <Badge variant={item.change === "new" ? "success" : "warning"}>
-                          {item.change === "new" ? "New" : "Updated"}
-                        </Badge>
-                      </div>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        {item.changes.join("; ") || "Details updated"}
-                      </p>
-                    </li>
-                  ))}
-                </ul>
-              )
-            ) : null}
-
-            {view === "changelog" ? (
-              runs.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  No sync history recorded yet.
-                </p>
-              ) : (
-                <ol className="space-y-2">
-                  {runs.map((run) => {
-                    const totals = runTotals(run);
-                    return (
-                      <li
-                        key={run.id}
-                        className="rounded-md border bg-background p-3 text-sm"
+          {view === "updates" ? (
+            !latestRun ? (
+              <p className="flex items-center gap-2 rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+                <History className="size-4" aria-hidden="true" />
+                {currentJob
+                  ? "Updates will appear here when this sync finishes."
+                  : `No ${label} sync has run from the browser yet. Start one above to see updates, changelog and any failures here.`}
+              </p>
+            ) : latestRun.updates.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                No new or updated notices were found in the last sync.
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {latestRun.updates.map((item) => (
+                  <li
+                    key={item.id}
+                    className="rounded-md border bg-background p-3 text-sm"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <Link
+                        to={caseHref(item.id)}
+                        className="font-medium text-primary underline underline-offset-4 hover:no-underline"
                       >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <p className="font-medium">
-                            {formatTime(run.finished_at)}
-                          </p>
-                          <Badge
-                            variant={
-                              run.status === "completed" ? "success" : "warning"
-                            }
-                          >
-                            {run.status === "completed" ? "Completed" : "Stopped"}
-                          </Badge>
-                        </div>
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          {run.year_label} | {totals.success} synced |{" "}
-                          {totals.failed} failed | {totals.updates} updated
-                        </p>
-                        {run.updates.length > 0 ? (
-                          <ul className="mt-2 space-y-1">
-                            {run.updates.slice(0, 6).map((item) => (
-                              <li key={item.id} className="text-xs">
-                                <Link
-                                  to={caseHref(item.id)}
-                                  className="font-medium text-primary underline underline-offset-4 hover:no-underline"
-                                >
-                                  {item.label || item.id}
-                                </Link>{" "}
-                                <span className="text-muted-foreground">
-                                  ({item.changes.join("; ")})
-                                </span>
-                              </li>
-                            ))}
-                          </ul>
-                        ) : null}
-                        {run.updates.length > 6 ? (
-                          <p className="mt-1 text-xs text-muted-foreground">
-                            And {run.updates.length - 6} more update(s).
-                          </p>
-                        ) : null}
-                      </li>
-                    );
-                  })}
-                </ol>
-              )
-            ) : null}
+                        {item.label || item.id}
+                      </Link>
+                      <Badge variant={item.change === "new" ? "success" : "warning"}>
+                        {item.change === "new" ? "New" : "Updated"}
+                      </Badge>
+                    </div>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {item.changes.join("; ") || "Details updated"}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )
+          ) : null}
 
-            {view === "errors" ? (
-              latestRun.errors.length === 0 ? (
-                <p className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <CircleCheck className="size-4 text-success" aria-hidden="true" />
-                  No errors in the last sync.
-                </p>
-              ) : (
-                <ul className="space-y-2">
-                  {latestRun.errors.map((item) => (
-                    <li
-                      key={`${item.client_id}-${item.message}`}
-                      className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm"
-                    >
-                      <CircleAlert
-                        className="mt-0.5 size-4 shrink-0 text-destructive"
-                        aria-hidden="true"
-                      />
-                      <div>
-                        <p className="font-medium">{item.name || "Client"}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {item.message || "The sync failed for this client."}
-                        </p>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )
-            ) : null}
-
-            {view === "failures" ? (
-              failedRuns.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  No failed or stopped sync runs recorded.
-                </p>
-              ) : (
-                <ul className="space-y-2">
-                  {failedRuns.map((run) => (
+          {view === "changelog" ? (
+            runs.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                No sync history recorded yet.
+              </p>
+            ) : (
+              <ol className="space-y-2">
+                {runs.map((run) => {
+                  const totals = runTotals(run);
+                  return (
                     <li
                       key={run.id}
                       className="rounded-md border bg-background p-3 text-sm"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="font-medium">{formatTime(run.finished_at)}</p>
-                        <Badge variant="destructive">
-                          {run.counts.failed ?? 0} failed
+                        <p className="font-medium">
+                          {formatTime(run.finished_at)}
+                        </p>
+                        <Badge variant={statusVariant(run.status)}>
+                          {formatStatus(run.status)}
                         </Badge>
                       </div>
                       <p className="mt-1 text-xs text-muted-foreground">
-                        {run.year_label} | status: {formatStatus(run.status)}
+                        {run.year_label} | {totals.success} synced |{" "}
+                        {totals.failed} failed | {totals.updates} updated
                       </p>
-                      {run.errors.length > 0 ? (
-                        <ul className="mt-2 space-y-1 text-xs">
-                          {run.errors.map((item) => (
-                            <li key={`${run.id}-${item.client_id}`}>
-                              <span className="font-medium">{item.name}:</span>{" "}
+                      {run.updates.length > 0 ? (
+                        <ul className="mt-2 space-y-1">
+                          {run.updates.map((item) => (
+                            <li key={item.id} className="text-xs">
+                              <Link
+                                to={caseHref(item.id)}
+                                className="font-medium text-primary underline underline-offset-4 hover:no-underline"
+                              >
+                                {item.label || item.id}
+                              </Link>{" "}
                               <span className="text-muted-foreground">
-                                {item.message}
+                                ({item.changes.join("; ")})
                               </span>
                             </li>
                           ))}
                         </ul>
                       ) : null}
-                    </li>
-                  ))}
-                </ul>
-              )
-            ) : null}
-
-            {view === "success" ? (
-              latestRun.successes.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  No clients synced in the last run.
-                </p>
-              ) : (
-                <ul className="space-y-2">
-                  {latestRun.successes.map((item) => (
-                    <li
-                      key={item.client_id}
-                      className="flex items-start gap-2 rounded-md border bg-background p-3 text-sm"
-                    >
-                      <CircleCheck
-                        className="mt-0.5 size-4 shrink-0 text-success"
-                        aria-hidden="true"
-                      />
-                      <div>
-                        <p className="font-medium">{item.name || "Client"}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {item.message || "Synced"}
+                      {run.errors.length > 0 || run.successes.length > 0 ? (
+                        <p className="mt-2 text-xs text-muted-foreground">
+                          {run.errors.length} error(s) |{" "}
+                          {run.successes.length} success(es)
                         </p>
-                      </div>
+                      ) : null}
                     </li>
-                  ))}
-                </ul>
-              )
-            ) : null}
-          </div>
-        ) : !currentJob ? (
-          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-            <History className="size-4" aria-hidden="true" />
-            <span>
-              No {label} sync has run from the browser yet. Start one above to
-              see updates, changelog and any failures here.
-            </span>
-            <FileDiff className="size-4" aria-hidden="true" />
-            <ListChecks className="size-4" aria-hidden="true" />
-          </div>
-        ) : null}
+                  );
+                })}
+              </ol>
+            )
+          ) : null}
+
+          {view === "errors" ? (
+            !latestRun ? (
+              <p className="text-sm text-muted-foreground">
+                No sync errors recorded yet.
+              </p>
+            ) : latestRun.errors.length === 0 ? (
+              <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                <CircleCheck className="size-4 text-success" aria-hidden="true" />
+                No errors in the last sync.
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {latestRun.errors.map((item) => (
+                  <li
+                    key={`${item.client_id}-${item.message}`}
+                    className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm"
+                  >
+                    <CircleAlert
+                      className="mt-0.5 size-4 shrink-0 text-destructive"
+                      aria-hidden="true"
+                    />
+                    <div>
+                      <p className="font-medium">{item.name || "Client"}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {item.message || "The sync failed for this client."}
+                      </p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )
+          ) : null}
+
+          {view === "failures" ? (
+            failedRuns.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                No failed or stopped sync runs recorded.
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {failedRuns.map((run) => (
+                  <li
+                    key={run.id}
+                    className="rounded-md border bg-background p-3 text-sm"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="font-medium">{formatTime(run.finished_at)}</p>
+                      <Badge variant={run.counts.failed > 0 ? "destructive" : "warning"}>
+                        {run.counts.failed ?? 0} failed
+                      </Badge>
+                    </div>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {run.year_label} | status: {formatStatus(run.status)}
+                    </p>
+                    {run.errors.length > 0 ? (
+                      <ul className="mt-2 space-y-1 text-xs">
+                        {run.errors.map((item) => (
+                          <li key={`${run.id}-${item.client_id}`}>
+                            <span className="font-medium">{item.name}:</span>{" "}
+                            <span className="text-muted-foreground">
+                              {item.message}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            )
+          ) : null}
+
+          {view === "success" ? (
+            !latestRun ? (
+              <p className="text-sm text-muted-foreground">
+                No successful syncs recorded yet.
+              </p>
+            ) : latestRun.successes.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                No clients synced in the last run.
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {latestRun.successes.map((item) => (
+                  <li
+                    key={item.client_id}
+                    className="flex items-start gap-2 rounded-md border bg-background p-3 text-sm"
+                  >
+                    <CircleCheck
+                      className="mt-0.5 size-4 shrink-0 text-success"
+                      aria-hidden="true"
+                    />
+                    <div>
+                      <p className="font-medium">{item.name || "Client"}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {item.message || "Synced"}
+                      </p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )
+          ) : null}
+        </div>
       </CardContent>
     </Card>
   );

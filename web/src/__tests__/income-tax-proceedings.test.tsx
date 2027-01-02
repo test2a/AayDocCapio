@@ -191,7 +191,10 @@ async function renderPage(extra: ExtraRoutes = {}) {
     },
     ...extra,
   });
-  const { element } = wrapWithProviders(<IncomeTaxProceedingsPage />);
+  const { element } = wrapWithProviders(
+    <IncomeTaxProceedingsPage />,
+    "/income-tax/proceedings",
+  );
   return render(element);
 }
 
@@ -493,22 +496,30 @@ describe("income tax e-Proceedings page", () => {
     expect(screen.getByText("New")).toBeInTheDocument();
     expect(screen.getByText("Updated")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Changelog (2)" }));
+    const changelogLink = screen.getByRole("link", { name: "Changelog (2)" });
+    expect(changelogLink).toHaveAttribute(
+      "href",
+      "/income-tax/proceedings?sync=changelog",
+    );
+    await user.click(changelogLink);
     expect(
       screen.getByText(/2024-25 \| 0 synced \| 0 failed \| 0 updated/i),
     ).toBeInTheDocument();
     expect(screen.getByText("Stopped")).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Changelog (2)" }),
+    ).toHaveAttribute("aria-current", "page");
 
-    await user.click(screen.getByRole("button", { name: "Errors (1)" }));
+    await user.click(screen.getByRole("link", { name: "Errors (1)" }));
     expect(
       screen.getByText("Sign-in details could not be verified."),
     ).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Failures (2)" }));
+    await user.click(screen.getByRole("link", { name: "Failures (2)" }));
     expect(screen.getByText(/status: Stopped/i)).toBeInTheDocument();
     expect(screen.getByText(/status: Completed/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Success (1)" }));
+    await user.click(screen.getByRole("link", { name: "Success (1)" }));
     expect(
       screen.getByText("2 cases checked, 2 updates found."),
     ).toBeInTheDocument();
