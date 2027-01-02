@@ -557,22 +557,28 @@ class JobQueue:
                             row["terminal"] = True
                 elif record.error:
                     record.status = "failed"
-                    record.message = (
-                        "The return status check failed."
-                        if record.kind == "return_status"
-                        else "The download job failed."
-                    )
+                    if record.kind == "return_status":
+                        record.message = "The return status check failed."
+                    elif record.kind == "gst_fetch":
+                        record.message = "The GST fetch job failed."
+                    elif record.kind == "proceedings_sync":
+                        record.message = "The notice sync failed."
+                    else:
+                        record.message = "The download job failed."
                     for row in record.rows:
                         if not row.get("terminal"):
                             row["status"] = "Failed"
                             row["terminal"] = True
                 else:
                     record.status = "completed"
-                    record.message = (
-                        "Return status check finished."
-                        if record.kind == "return_status"
-                        else "Download job finished."
-                    )
+                    if record.kind == "return_status":
+                        record.message = "Return status check finished."
+                    elif record.kind == "gst_fetch":
+                        record.message = "GST fetch finished."
+                    elif record.kind == "proceedings_sync":
+                        record.message = "Notice sync finished."
+                    else:
+                        record.message = "Download job finished."
                     for row in record.rows:
                         if not row.get("terminal"):
                             row["terminal"] = True
@@ -612,6 +618,10 @@ class JobQueue:
                     record.message = (
                         "Starting return status check..."
                         if record.kind == "return_status"
+                        else "Starting GST fetch..."
+                        if record.kind == "gst_fetch"
+                        else "Starting notice sync..."
+                        if record.kind == "proceedings_sync"
                         else "Starting download..."
                     )
                     self._emit_job(record)

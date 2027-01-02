@@ -167,6 +167,134 @@ async def _run_return_status_job(vault, queue, job_id: str) -> None:
         qlog("Return status check finished.")
 
 
+async def _run_gst_fetch_job(vault, queue, job_id: str) -> None:
+    """Fetch GST returns and ledgers into the client folder (F-74)."""
+    from core.gst_returns.query import client_folder
+    from server.gst_fetch import run_gst_fetch
+
+    params = queue.params(job_id)
+    client_id = str(params.get("client_id") or "")
+    fy = str(params.get("fy") or "")
+    report_codes = [str(x) for x in (params.get("report_codes") or []) if str(x)]
+    period_keys = [str(x) for x in (params.get("period_keys") or []) if str(x)]
+    full_year = bool(params.get("full_year"))
+
+    all_clients = {str(c.get("id") or ""): c for c in vault.get_all_assessees()}
+    client = all_clients.get(client_id)
+    if not client:
+        raise ValueError("The selected client could not be found.")
+    client_name = str(client.get("name") or "")
+    client_dir = client_folder(_output_dir(vault), client)
+    os.makedirs(client_dir, exist_ok=True)
+
+    def qlog(message: str) -> None:
+        queue.add_log(job_id, _safe_log_line(message))
+
+    def is_running() -> bool:
+        return not queue.is_cancelled(job_id)
+
+    def row_label(display: str, label: str) -> str:
+        return f"{display} - {label}"
+
+    def row_key(task: dict) -> str:
+        definition = task.get("definition")
+        display = getattr(definition, "display", "") or str(task.get("code") or "")
+        return row_label(display, str(task.get("label") or ""))
+
+    def result_text(result: dict) -> str:
+        status = str(result.get("status") or "failed")
+        if status == "ok":
+            files = int(result.get("files") or 0)
+            return f"Saved ({files} file(s))" if files else "Saved"
+        labels = {
+            "pending": "Generating on portal",
+            "not_filed": "Not filed",
+            "not_applicable": "No records",
+            "no_records": "No records",
+            "partial": "Partial",
+            "timeout": "Timed out",
+            "failed": "Failed",
+        }
+        text = labels.get(status, status.replace("_", " ").title())
+        message = str(result.get("message") or "").strip()
+        if message:
+            text = f"{text} - {message[:160]}"
+        return _safe_log_line(text)[:200]
+
+    def on_progress(task: dict, index: int, total: int) -> None:
+        definition = task.get("definition")
+        display = getattr(definition, "display", "") or str(task.get("code") or "")
+        queue.update_message(
+            job_id,
+            f"Fetching {display} for {task.get('label') or ''} ({index}/{total})...",
+        )
+        queue.set_row_status(
+            job_id, client_id, row_key(task), "Fetching...", terminal=False)
+
+    def on_result(task: dict, result: dict) -> None:
+        queue.update_message(
+            job_id,
+            f"{result.get('report') or ''} {result.get('period') or ''} finished.".strip(),
+        )
+        queue.set_row_status(
+            job_id, client_id, row_key(task), result_text(result), terminal=True)
+
+    qlog(
+        f"Starting GST fetch for {client_name} | FY {fy} | "
+        f"{len(report_codes)} report(s)."
+    )
+    manager = BrowserManager()
+    try:
+        context = await manager.get_context(log_callback=qlog, interactive=False)
+        page = await context.new_page()
+        result = await run_gst_fetch(
+            client=client,
+            client_dir=client_dir,
+            codes=report_codes,
+            period_keys=period_keys,
+            full_year=full_year,
+            fy=fy,
+            page=page,
+            log=qlog,
+            stop=lambda: not is_running(),
+            vault=vault,
+            on_progress=on_progress,
+            on_result=on_result,
+        )
+        if result.get("login_failed"):
+            message = str(result.get("message") or "GST login failed.")
+            public = queue.get(job_id, include_logs=False) or {}
+            for row in public.get("rows") or []:
+                queue.set_row_status(
+                    job_id, client_id, str(row.get("year_label") or ""),
+                    _safe_log_line(f"Could not sign in - {message}")[:200],
+                    terminal=True,
+                )
+            qlog(message)
+            raise RuntimeError(message)
+
+        results = result.get("results") or []
+        saved = sum(1 for item in results if item.get("status") == "ok")
+        qlog(f"GST fetch saved {saved} of {len(results)} report(s).")
+        for item in results:
+            if item.get("status") != "ok":
+                text = (
+                    f"{item.get('report') or ''} {item.get('period') or ''}: "
+                    f"{item.get('status') or 'failed'} "
+                    f"{item.get('message') or ''}"
+                ).strip()
+                qlog(text)
+        if result.get("cancelled") or queue.is_cancelled(job_id):
+            qlog("GST fetch stopped.")
+        else:
+            qlog("GST fetch finished.")
+    finally:
+        try:
+            await manager.close()
+        except Exception:
+            pass
+
+
 def create_job_runner(vault, log: Callable[[str], None] | None = None):
     async def runner(queue, job_id: str):
         record = queue.get(job_id)
@@ -174,6 +302,14 @@ def create_job_runner(vault, log: Callable[[str], None] | None = None):
             return
         if record.get("kind") == "return_status":
             await _run_return_status_job(vault, queue, job_id)
+            return
+        if record.get("kind") == "gst_fetch":
+            await _run_gst_fetch_job(vault, queue, job_id)
+            return
+        if record.get("kind") == "proceedings_sync":
+            from server.proceedings_sync import run_proceedings_sync_job
+
+            await run_proceedings_sync_job(vault, queue, job_id)
             return
         params = queue.params(job_id)
         client_ids = [str(x) for x in (params.get("client_ids") or []) if str(x)]

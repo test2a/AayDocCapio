@@ -482,3 +482,200 @@ def test_activity_limit_clamping(build_client, monkeypatch, tmp_path):
     huge = client.get("/api/activity?limit=5000").json()
     assert huge["email_log"] == [f"line {i}" for i in range(1, 6)]
     assert seen_limits == [2, 1, 50]
+
+
+def test_mail_options_include_active_template_preview(
+        build_client, vault, monkeypatch, tmp_path):
+    _isolate_app_dir(monkeypatch, tmp_path)
+    client, _ctx = build_client()
+
+    res = client.get("/api/mail/options")
+    assert res.status_code == 200, res.text
+    data = res.json()
+    template = vault.get_active_template() or {}
+    assert data["active_template_subject"] == template["subject"]
+    assert data["active_template_body"] == template["body"]
+    assert "testpass" not in res.text
+    assert "smtp_password" not in res.text.lower()
+
+
+def test_mail_scan_and_send_use_active_template_docs_filter(
+        build_client, vault, monkeypatch, tmp_path):
+    _isolate_app_dir(monkeypatch, tmp_path)
+    client_id = _add_sample_client(vault)
+    excluded = _make_attachment(tmp_path, "AABCP1234F-26AS-Sample.pdf", 256)
+    kept = _make_attachment(tmp_path, "AABCP1234F-AIS-Sample.pdf", 256)
+    templates = vault.get_email_templates()
+    docs = dict(templates[0].get("docs") or {})
+    docs["26as_pdf"] = False
+    docs["ais_pdf"] = True
+    templates[0]["docs"] = docs
+    vault.save_email_templates(templates)
+    vault.set_active_template(templates[0]["name"])
+    fake_scan = _fake_scan_for([excluded, kept])
+    monkeypatch.setattr(emailer, "scan_for_clients", fake_scan)
+    client, _ctx = build_client()
+    year = _valid_years()[0]
+
+    scan = client.post(
+        "/api/mail/scan", json={"year_label": year}, headers=REQUEST_HEADERS)
+    assert scan.status_code == 200, scan.text
+    names = [item["name"] for item in scan.json()["clients"][0]["attachments"]]
+    assert names == ["AABCP1234F-AIS-Sample.pdf"]
+    assert "26AS-Sample" not in scan.text
+
+    vault.save_email_settings({
+        "smtp_host": "smtp.example.test",
+        "smtp_user": "sender@example.test",
+        "smtp_password": "testpass",
+    })
+    captured = {}
+
+    def fake_send_batch(cfg, clients, **kwargs):
+        captured["clients"] = clients
+        return {"AABCP1234F": "ok"}
+
+    monkeypatch.setattr(emailer, "send_batch", fake_send_batch)
+    sent = client.post(
+        "/api/mail/send",
+        json={"year_label": year, "client_ids": [client_id]},
+        headers=REQUEST_HEADERS,
+    )
+    assert sent.status_code == 200, sent.text
+    assert captured["clients"][0]["attachments"] == [kept]
+
+
+def test_mail_send_uses_validated_client_overrides_and_saves(
+        build_client, vault, monkeypatch, tmp_path):
+    _isolate_app_dir(monkeypatch, tmp_path)
+    client_id = _add_sample_client(vault)
+    attachment = _make_attachment(tmp_path, "AABCP1234F-26AS-Sample.pdf", 512)
+    monkeypatch.setattr(emailer, "scan_for_clients", _fake_scan_for([attachment]))
+    vault.save_email_settings({
+        "smtp_host": "smtp.example.test",
+        "smtp_user": "sender@example.test",
+        "smtp_password": "testpass",
+    })
+    captured = {}
+
+    def fake_send_batch(cfg, clients, **kwargs):
+        captured["clients"] = clients
+        return {"AABCP1234F": "ok"}
+
+    monkeypatch.setattr(emailer, "send_batch", fake_send_batch)
+    client, _ctx = build_client()
+    year = _valid_years()[0]
+
+    res = client.post(
+        "/api/mail/send",
+        json={
+            "year_label": year,
+            "client_ids": [client_id],
+            "overrides": [{
+                "client_id": client_id,
+                "email": "override@example.com",
+                "cc": "copy@example.com; review@example.com",
+            }],
+        },
+        headers=REQUEST_HEADERS,
+    )
+    assert res.status_code == 200, res.text
+    sent_client = captured["clients"][0]
+    assert sent_client["email"] == "override@example.com"
+    assert sent_client["cc"] == "copy@example.com; review@example.com"
+    stored = next(c for c in vault.get_all_assessees() if c["id"] == client_id)
+    assert stored["email"] == "override@example.com"
+    assert stored["cc"] == "copy@example.com; review@example.com"
+    assert "testpass" not in res.text
+    assert "override@example.com" not in res.text
+
+    sent_calls = []
+    monkeypatch.setattr(
+        emailer, "send_batch", lambda *a, **k: sent_calls.append(1) or {})
+    bad_email = client.post(
+        "/api/mail/send",
+        json={
+            "year_label": year,
+            "client_ids": [client_id],
+            "overrides": [{"client_id": client_id, "email": "not-an-email"}],
+        },
+        headers=REQUEST_HEADERS,
+    )
+    assert bad_email.status_code == 400
+    assert bad_email.json()["detail"] == (
+        "Enter a valid email address for Sample Client.")
+
+    bad_cc = client.post(
+        "/api/mail/send",
+        json={
+            "year_label": year,
+            "client_ids": [client_id],
+            "overrides": [{"client_id": client_id, "cc": "bad-cc"}],
+        },
+        headers=REQUEST_HEADERS,
+    )
+    assert bad_cc.status_code == 400
+    assert bad_cc.json()["detail"] == (
+        "Enter a valid CC email address for Sample Client.")
+
+    unknown = client.post(
+        "/api/mail/send",
+        json={
+            "year_label": year,
+            "client_ids": [client_id],
+            "overrides": [{
+                "client_id": "unknown-id",
+                "email": "override@example.com",
+            }],
+        },
+        headers=REQUEST_HEADERS,
+    )
+    assert unknown.status_code == 400
+    assert unknown.json()["detail"] == (
+        "One of the selected clients could not be found.")
+    assert sent_calls == []
+
+
+def test_activity_includes_redacted_app_log_tail(
+        build_client, monkeypatch, tmp_path):
+    app_dir = _isolate_app_dir(monkeypatch, tmp_path)
+    (app_dir / "app.log").write_text(
+        "\n".join([
+            "[01-01-2026 10:00:00] [Vault] Client AABCP1234F started.",
+            "[01-01-2026 10:00:01] [Auth] LOGIN user=testuser password=secret dob=01-01-1990 token: abc123",
+            "[01-01-2026 10:00:02] [Vault] Template generated: C:\\Users\\Sample User\\AppData\\template.xlsx",
+            "[01-01-2026 10:00:03] [Web] Opened \\\\server\\share\\clients\\AABCP1234F",
+            "[01-01-2026 10:00:04] [Download] saved /opt/sample/app.log",
+        ]) + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        emailer, "_email_log_path", lambda: str(tmp_path / "missing.txt"))
+    client, _ctx = build_client()
+
+    res = client.get("/api/activity")
+    assert res.status_code == 200, res.text
+    data = res.json()
+    lines = data["app_log"]
+    assert len(lines) == 5
+    joined = "\n".join(lines)
+    assert "AABCP1234F" not in joined
+    assert "AABXXXXXXX" in joined
+    assert "password=secret" not in joined
+    assert "password=[hidden]" in joined
+    assert "dob=01-01-1990" not in joined
+    assert "dob=[hidden]" in joined
+    assert "token: abc123" not in joined
+    assert "token=[hidden]" in joined
+    assert "secret" not in joined.lower()
+    assert "C:\\Users" not in joined
+    assert "\\\\server" not in joined
+    assert "/opt/sample" not in joined
+    assert "[path]" in joined
+    assert data["email_log"] == []
+    assert data["jobs"] == []
+
+    (app_dir / "app.log").unlink()
+    missing = client.get("/api/activity")
+    assert missing.status_code == 200
+    assert missing.json()["app_log"] == []

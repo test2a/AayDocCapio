@@ -15,9 +15,18 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from config import _app_dir, _bundled_dir
+from core.batch_runner import mask_pan
 from core.files import _is_link_like
 from core.litigation.store import LitigationStore
+from core.years import ay_json_path, load_ay_list
 from server.auth import Session
+from server.proceedings_sync import (
+    MODULE_GST,
+    MODULE_IT,
+    active_job_id,
+    read_history,
+)
 from server.routers._deps import download_root, get_ctx, require_auth_dep
 from ui.eproceedings_model import (
     build_cases as build_eproc_cases,
@@ -58,6 +67,110 @@ class EprocCaseInput(BaseModel):
 class GstActionInput(BaseModel):
     action: str = ""
     case_ids: list[str] = Field(default_factory=list)
+
+
+class ProceedingsSyncInput(BaseModel):
+    client_ids: list[str] = Field(default_factory=list)
+    year_label: str = ""
+
+
+def _sync_year_options() -> list[str]:
+    entries = load_ay_list(ay_json_path(_app_dir(), _bundled_dir()))
+    return [e["label"] for e in entries if e.get("enabled", True) and e.get("label")]
+
+
+def _submit_proceedings_sync(ctx, module: str, body: ProceedingsSyncInput) -> dict:
+    jobs = getattr(ctx, "jobs", None)
+    if jobs is None:
+        raise HTTPException(
+            status_code=503,
+            detail="The job service is not available yet.",
+        )
+    is_it = module == MODULE_IT
+    source = "Income Tax" if is_it else "GST"
+    label = "e-Proceedings" if is_it else "GST proceedings"
+    doc_id = "e_proceedings" if is_it else "gst_proceedings"
+
+    years = _sync_year_options()
+    if not years:
+        raise HTTPException(
+            status_code=400,
+            detail="No enabled assessment or tax year is available.",
+        )
+    year_label = str(body.year_label or "").strip()
+    if year_label:
+        if year_label not in years:
+            raise HTTPException(
+                status_code=400,
+                detail="Choose an available year for the sync.",
+            )
+    else:
+        year_label = years[0]
+
+    all_clients = ctx.vault.get_all_assessees() or []
+    by_id = {str(c.get("id") or ""): c for c in all_clients}
+    eligible = [
+        c for c in all_clients if source in ctx.vault.credential_sources(c)
+    ]
+    raw_ids = [
+        str(value or "").strip()
+        for value in (body.client_ids or [])
+        if str(value or "").strip()
+    ]
+    selected_ids: list[str] = []
+    seen: set[str] = set()
+    for cid in raw_ids:
+        if cid not in by_id:
+            raise HTTPException(
+                status_code=400,
+                detail="One of the selected clients could not be found.",
+            )
+        if source not in ctx.vault.credential_sources(by_id[cid]):
+            detail = (
+                "Select clients with saved Income Tax credentials for e-Proceedings sync."
+                if is_it
+                else "Select clients with saved GST credentials for GST proceedings sync."
+            )
+            raise HTTPException(status_code=400, detail=detail)
+        if cid not in seen:
+            seen.add(cid)
+            selected_ids.append(cid)
+    if not selected_ids:
+        selected_ids = [str(c.get("id") or "") for c in eligible if str(c.get("id") or "")]
+    if not selected_ids:
+        detail = (
+            "No clients with saved Income Tax credentials are available to sync."
+            if is_it
+            else "No clients with saved GST credentials are available to sync."
+        )
+        raise HTTPException(status_code=400, detail=detail)
+
+    rows = []
+    for cid in selected_ids:
+        client = by_id[cid]
+        rows.append({
+            "id": f"{cid}::{year_label}",
+            "client_id": cid,
+            "name": str(client.get("name") or ""),
+            "pan_masked": mask_pan(str(client.get("pan") or "")),
+            "year_label": year_label,
+            "status": "Waiting",
+            "terminal": False,
+        })
+    job = jobs.submit(
+        kind="proceedings_sync",
+        params={
+            "module": module,
+            "client_ids": selected_ids,
+            "year_label": year_label,
+        },
+        rows=rows,
+        year_labels=[year_label],
+        doc_types=[{"id": doc_id, "label": label}],
+        output_dir="",
+        message=f"Waiting to sync {label}.",
+    )
+    return {"job": job}
 
 
 def _parse_relative_parts(value: Any) -> list[str] | None:
@@ -320,6 +433,28 @@ def income_tax_proceedings_case(
     return {"ok": True, "case_id": case_id, "closed": closed}
 
 
+@router.post("/api/income-tax/proceedings/sync", status_code=201)
+def income_tax_proceedings_sync(
+    body: ProceedingsSyncInput,
+    request: Request,
+    _session: Session = Depends(require_auth_dep),
+):
+    ctx = get_ctx(request)
+    return _submit_proceedings_sync(ctx, MODULE_IT, body)
+
+
+@router.get("/api/income-tax/proceedings/sync/history")
+def income_tax_proceedings_sync_history(
+    request: Request,
+    _session: Session = Depends(require_auth_dep),
+):
+    ctx = get_ctx(request)
+    return {
+        "runs": read_history(ctx.vault, MODULE_IT),
+        "active_job_id": active_job_id(getattr(ctx, "jobs", None), MODULE_IT),
+    }
+
+
 # ---------------------------------------------------------------------------
 # GST proceedings endpoints
 # ---------------------------------------------------------------------------
@@ -411,4 +546,26 @@ def gst_proceedings_action(
         "action": action,
         "changed": changed,
         "message": summary_text(action, changed),
+    }
+
+
+@router.post("/api/gst/proceedings/sync", status_code=201)
+def gst_proceedings_sync(
+    body: ProceedingsSyncInput,
+    request: Request,
+    _session: Session = Depends(require_auth_dep),
+):
+    ctx = get_ctx(request)
+    return _submit_proceedings_sync(ctx, MODULE_GST, body)
+
+
+@router.get("/api/gst/proceedings/sync/history")
+def gst_proceedings_sync_history(
+    request: Request,
+    _session: Session = Depends(require_auth_dep),
+):
+    ctx = get_ctx(request)
+    return {
+        "runs": read_history(ctx.vault, MODULE_GST),
+        "active_job_id": active_job_id(getattr(ctx, "jobs", None), MODULE_GST),
     }

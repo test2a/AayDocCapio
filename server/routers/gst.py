@@ -13,8 +13,10 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
+from core.batch_runner import mask_pan
 from core.files import _is_link_like
 from core.gst_reports import registry as gst_report_registry
 from core.gst_reports import workbook as gst_workbook
@@ -28,6 +30,7 @@ from core.gst_returns.model import (
     LedgerWindow,
     Period,
     ReturnRecord,
+    iter_periods,
     period_sort_key,
 )
 from server.auth import Session
@@ -282,6 +285,14 @@ class _CleanupReport:
             shutil.rmtree(self.temp_root, ignore_errors=True)
         except OSError:
             pass
+
+
+class GstFetchBody(BaseModel):
+    client_id: str = ""
+    fy: str = ""
+    report_codes: list[str] = Field(default_factory=list)
+    period_keys: list[str] = Field(default_factory=list)
+    full_year: bool = False
 
 
 # ---------------------------------------------------------------------------
@@ -545,3 +556,197 @@ def gst_reconciliation_download(request: Request, client_id: str = "",
         media_type=_XLSX_MEDIA_TYPE,
         background=BackgroundTask(_CleanupReport(path, temp_root)),
     )
+
+
+@router.get("/fetch-options")
+def gst_fetch_options(request: Request, client_id: str = "", fy: str = "",
+                      _session: Session = Depends(require_auth_dep)):
+    """Choices for the GST portal fetch panel (no secrets or paths)."""
+    ctx = get_ctx(request)
+    client = require_client(ctx.vault, client_id)
+    fy_choices = financial_year_choices(date.today().year)
+    chosen_fy = str(fy or "").strip()
+    if chosen_fy:
+        try:
+            fiscal = FiscalYear.parse(chosen_fy)
+        except ValueError:
+            raise HTTPException(
+                status_code=400, detail="Choose a valid financial year."
+            ) from None
+        if fiscal.key not in fy_choices:
+            raise HTTPException(
+                status_code=400, detail="Choose an available financial year."
+            ) from None
+        chosen_fy = fiscal.key
+    else:
+        chosen_fy = fy_choices[0] if fy_choices else ""
+
+    periods: list[dict] = []
+    if chosen_fy:
+        try:
+            periods = [
+                {"key": period.key, "label": period.label}
+                for period in iter_periods([chosen_fy], kind="month")
+            ]
+        except ValueError:
+            periods = []
+
+    def _option(definition) -> dict:
+        return {
+            "code": definition.code,
+            "display": definition.display,
+            "group": definition.group,
+            "requires_filing": bool(definition.requires_filing),
+        }
+
+    return {
+        "client_id": str(client.get("id") or ""),
+        "gst_ready": "GST" in ctx.vault.credential_sources(client),
+        "fy": chosen_fy,
+        "fy_choices": fy_choices,
+        "returns": [_option(item) for item in gst_returns_registry.returns()],
+        "ledgers": [_option(item) for item in gst_returns_registry.ledgers()],
+        "periods": periods,
+        "full_year": {"key": "full", "label": "Full year (all periods)"},
+    }
+
+
+@router.post("/fetch", status_code=201)
+def gst_fetch(body: GstFetchBody, request: Request,
+              _session: Session = Depends(require_auth_dep)):
+    """Queue a GST portal fetch job into the client folder."""
+    ctx = get_ctx(request)
+    jobs = getattr(ctx, "jobs", None)
+    if jobs is None:
+        raise HTTPException(
+            status_code=503,
+            detail="The job service is not available yet.",
+        )
+
+    client = require_client(ctx.vault, body.client_id)
+    if "GST" not in ctx.vault.credential_sources(client):
+        raise HTTPException(
+            status_code=400,
+            detail="Choose a client with saved GST credentials.",
+        )
+
+    fy = str(body.fy or "").strip()
+    try:
+        fiscal = FiscalYear.parse(fy)
+    except ValueError:
+        raise HTTPException(
+            status_code=400, detail="Choose a valid financial year."
+        ) from None
+    fy_choices = set(financial_year_choices(date.today().year))
+    if fiscal.key not in fy_choices:
+        raise HTTPException(
+            status_code=400, detail="Choose an available financial year."
+        )
+    fy = fiscal.key
+
+    raw_codes = [str(code or "").strip().upper()
+                 for code in (body.report_codes or [])]
+    raw_codes = [code for code in raw_codes if code]
+    if not raw_codes:
+        raise HTTPException(
+            status_code=400, detail="Select at least one GST report."
+        )
+    if len(raw_codes) > 50:
+        raise HTTPException(
+            status_code=400, detail="Too many reports were selected."
+        )
+    codes: list[str] = []
+    for code in raw_codes:
+        if code in codes:
+            continue
+        try:
+            definition = gst_returns_registry.get_report(code)
+        except KeyError:
+            raise HTTPException(
+                status_code=400,
+                detail="One of the selected reports is not available.",
+            ) from None
+        codes.append(definition.code)
+    if len(codes) > 20:
+        raise HTTPException(
+            status_code=400, detail="Too many reports were selected."
+        )
+
+    month_periods = iter_periods([fy], kind="month")
+    month_keys = {period.key for period in month_periods}
+    full_year = bool(body.full_year)
+    if full_year:
+        period_keys = [period.key for period in month_periods]
+    else:
+        raw_periods = [str(key or "").strip()
+                       for key in (body.period_keys or [])]
+        raw_periods = [key for key in raw_periods if key]
+        if not raw_periods:
+            raise HTTPException(
+                status_code=400, detail="Select at least one period."
+            )
+        if len(raw_periods) > 24:
+            raise HTTPException(
+                status_code=400, detail="Too many periods were selected."
+            )
+        period_keys = []
+        for key in raw_periods:
+            if key not in month_keys:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Choose a period inside the selected financial year.",
+                )
+            if key not in period_keys:
+                period_keys.append(key)
+        if len(period_keys) > 12:
+            raise HTTPException(
+                status_code=400, detail="Too many periods were selected."
+            )
+
+    from server.gst_fetch import download_plan
+
+    plan = download_plan(codes, period_keys, full_year=full_year, fy=fy)
+    if not plan:
+        raise HTTPException(
+            status_code=400,
+            detail="Select at least one report and period.",
+        )
+
+    cid = str(client.get("id") or "")
+    name = str(client.get("name") or "")
+    pan_masked = mask_pan(str(client.get("pan") or ""))
+    rows = []
+    for task in plan:
+        definition = task["definition"]
+        rows.append({
+            "id": (
+                f"{cid}::gst::{task['code']}::"
+                f"{task['start'].isoformat()}::{task['until'].isoformat()}"
+            ),
+            "client_id": cid,
+            "name": name,
+            "pan_masked": pan_masked,
+            "year_label": f"{definition.display} - {task['label']}",
+            "status": "Waiting",
+            "terminal": False,
+        })
+    doc_types = []
+    for code in codes:
+        definition = gst_returns_registry.get_report(code)
+        doc_types.append({"id": definition.code, "label": definition.display})
+
+    job = jobs.submit(
+        kind="gst_fetch",
+        params={
+            "client_id": cid,
+            "fy": fy,
+            "report_codes": codes,
+            "period_keys": period_keys,
+            "full_year": full_year,
+        },
+        rows=rows,
+        year_labels=[fy],
+        doc_types=doc_types,
+        message="Waiting to fetch GST reports.",
+    )
+    return {"job": job}

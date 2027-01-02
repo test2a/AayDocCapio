@@ -4,6 +4,9 @@
 
 from __future__ import annotations
 
+import asyncio
+import re
+import uuid
 from dataclasses import asdict
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
@@ -90,6 +93,34 @@ class FeeUpdate(BaseModel):
     note: str | None = None
 
 
+class TribunalCaseInput(BaseModel):
+    bench: str | None = None
+    bench_label: str | None = None
+    appeal_type: str | None = None
+    appeal_type_label: str | None = None
+    appeal_number: str | None = None
+    appeal_number_raw: str | None = None
+    year: str | None = None
+    client_name: str | None = None
+    notes: str | None = None
+    case_type: str | None = None
+    case_type_label: str | None = None
+    search_type: str | None = None
+    search_type_label: str | None = None
+    search_value: str | None = None
+    search_by: str | None = None
+    search_by_label: str | None = None
+    number: str | None = None
+
+
+class HearingDeleteInput(BaseModel):
+    case_uid: str = ""
+    date_label: str = ""
+
+
+TRIBUNAL_MODULES = ("itat", "gstat", "cestat")
+
+
 def _iso(value: Any) -> str:
     if isinstance(value, datetime):
         return value.date().isoformat()
@@ -159,6 +190,475 @@ def _serialize_event(event) -> dict[str, Any]:
     }
 
 
+# -- Tribunal case helpers (ITAT / GSTAT / CESTAT) -----------------------
+
+_TRIBUNAL_FIELDS: dict[str, tuple[str, ...]] = {
+    "itat": (
+        "id", "appeal_number_raw", "appeal_number", "bench", "bench_label",
+        "appeal_type", "appeal_type_label", "year", "assessment_year", "ay",
+        "client_name", "notes", "case_status", "next_hearing", "parties_raw",
+        "parties", "appellant", "respondent", "alpha_bench", "last_fetched",
+        "details_url",
+    ),
+    "gstat": (
+        "id", "bench", "bench_label", "case_type", "case_type_label",
+        "search_type", "search_type_label", "search_value", "year",
+        "assessment_year", "client_name", "notes", "name", "court",
+        "filing_no", "filing_number", "case_no", "stage", "case_status",
+        "next_hearing", "last_fetched",
+    ),
+    "cestat": (
+        "id", "bench", "bench_label", "search_by", "search_by_label",
+        "case_type", "case_type_label", "number", "year", "assessment_year",
+        "client_name", "notes", "name", "respondent", "bench_type", "court",
+        "case_status", "next_hearing", "diary_no", "case_no",
+        "case_type_text", "case_year", "filed_on", "impugned_type",
+        "impugned_no", "impugned_date", "petitioner_advocate",
+        "respondent_advocate", "details_url", "last_fetched",
+    ),
+}
+
+_BENCH_SHORT = {
+    "Amritsar": "ASR", "Delhi": "DEL", "Mumbai": "MUM", "Chandigarh": "CHD",
+    "Kolkata": "KOL", "Chennai": "CHE", "Ahmedabad": "AHD",
+    "Bangalore": "BNG", "Hyderabad": "HYD", "Jaipur": "JPR",
+    "Lucknow": "LKW", "Pune": "PUN",
+}
+
+
+def _mask_pan(value: Any) -> str:
+    pan = str(value or "").strip().upper()
+    return pan[:3] + "XXXXXXX" if len(pan) >= 3 else ""
+
+
+def _safe_url(value: Any) -> str:
+    text = str(value or "").strip()
+    if text.startswith("https://") or text.startswith("http://"):
+        return text
+    return ""
+
+
+def _serialize_tribunal_row(module: str, row: dict) -> dict[str, Any]:
+    """Whitelisted tribunal row for API/UI; never exposes stored PAN or raw fetch payloads."""
+    fields = _TRIBUNAL_FIELDS.get(module, ())
+    out: dict[str, Any] = {}
+    for key in fields:
+        value = row.get(key, "")
+        if key == "details_url":
+            out[key] = _safe_url(value)
+        elif isinstance(value, (str, int, float)) or value is None:
+            out[key] = str(value or "").strip()
+    out["id"] = str(row.get("id") or "").strip()
+    out["client_pan_masked"] = _mask_pan(row.get("client_pan"))
+    return out
+
+
+def _tribunal_rows(store, module: str) -> list[dict]:
+    if module == "itat":
+        return store.itat_cases()
+    if module == "gstat":
+        return store.gstat_cases()
+    if module == "cestat":
+        return store.cestat_cases()
+    return []
+
+
+def _find_tribunal_row(store, module: str, case_id: str) -> dict | None:
+    for row in _tribunal_rows(store, module):
+        if str(row.get("id") or "") == str(case_id or ""):
+            return row
+    return None
+
+
+def _option_pairs(options: Any) -> list[list[str]]:
+    out: list[list[str]] = []
+    for item in options or []:
+        if isinstance(item, (list, tuple)) and len(item) == 2:
+            label = str(item[0] or "").strip()
+            value = str(item[1] or "").strip()
+            if value:
+                out.append([label or value, value])
+    return out
+
+
+def _bundled_tribunal_options() -> dict[str, dict[str, list[list[str]]]]:
+    out: dict[str, dict[str, list[list[str]]]] = {
+        "itat": {"bench": [], "appeal_type": []},
+        "gstat": {"bench": [], "case_type": [], "search_type": []},
+        "cestat": {"bench": [], "search_by": [], "case_type": []},
+    }
+    try:
+        from automation.itat_case_status import BENCH_OPTIONS, TYPE_OPTIONS
+        out["itat"]["bench"] = _option_pairs(BENCH_OPTIONS)
+        out["itat"]["appeal_type"] = _option_pairs(TYPE_OPTIONS)
+    except Exception:
+        pass
+    try:
+        from automation.gstat_case_status import (
+            CASE_TYPE_OPTIONS,
+            LOCATION_OPTIONS,
+            SEARCH_TYPE_OPTIONS,
+        )
+        out["gstat"]["bench"] = _option_pairs(LOCATION_OPTIONS)
+        out["gstat"]["case_type"] = _option_pairs(CASE_TYPE_OPTIONS)
+        out["gstat"]["search_type"] = _option_pairs(SEARCH_TYPE_OPTIONS)
+    except Exception:
+        pass
+    try:
+        from automation.cestat_case_status import (
+            BENCH_OPTIONS,
+            CASE_TYPE_OPTIONS,
+            SEARCH_OPTIONS,
+        )
+        out["cestat"]["bench"] = _option_pairs(BENCH_OPTIONS)
+        out["cestat"]["search_by"] = _option_pairs(
+            [item for item in SEARCH_OPTIONS if item[1] in ("dno", "cno")]
+        ) or [["Diary No", "dno"], ["Case No", "cno"]]
+        out["cestat"]["case_type"] = _option_pairs(CASE_TYPE_OPTIONS)
+    except Exception:
+        pass
+    return out
+
+
+def _tribunal_options_payload(store) -> dict[str, Any]:
+    bundled = _bundled_tribunal_options()
+    cached = store.gstat_form_options()
+    gstat = {}
+    for key in ("bench", "case_type", "search_type"):
+        cached_pairs = _option_pairs(cached.get(key) or [])
+        gstat[key] = cached_pairs or bundled["gstat"][key]
+    gstat["fetched"] = str(cached.get("fetched") or "")
+    return {
+        "itat": bundled["itat"],
+        "gstat": gstat,
+        "cestat": bundled["cestat"],
+    }
+
+
+def _match_option(options: list[list[str]], value: Any) -> tuple[str, str]:
+    text = str(value or "").strip()
+    if not text:
+        return "", ""
+    for label, val in options:
+        if val == text or label.lower() == text.lower():
+            return str(label), str(val)
+    norm = re.sub(r"[^a-z0-9]", "", text.lower())
+    if not norm:
+        return "", ""
+    for label, val in options:
+        if re.sub(r"[^a-z0-9]", "", str(label).lower()) == norm:
+            return str(label), str(val)
+    for label, val in options:
+        if norm in re.sub(r"[^a-z0-9]", "", str(label).lower()):
+            return str(label), str(val)
+    return "", ""
+
+
+def _resolve_required_option(
+    options: list[list[str]], value: Any, error: str
+) -> tuple[str, str]:
+    text = str(value or "").strip()
+    if not text:
+        raise HTTPException(status_code=400, detail=error)
+    if not options:
+        return text, text
+    label, val = _match_option(options, text)
+    if not val:
+        raise HTTPException(status_code=400, detail=error)
+    return label, val
+
+
+def _input_value(body: TribunalCaseInput, name: str, fallback: Any = "") -> str:
+    value = getattr(body, name, None)
+    if value is None:
+        return str(fallback or "").strip()
+    return str(value).strip()
+
+
+def _normalise_tribunal_input(
+    module: str, body: TribunalCaseInput, existing: dict | None = None
+) -> dict[str, str]:
+    """Validate one tribunal form and return the fields to store."""
+    existing = existing or {}
+    options = _bundled_tribunal_options()[module]
+    client_name = _input_value(body, "client_name", existing.get("client_name"))
+    notes = _input_value(body, "notes", existing.get("notes"))
+
+    if module == "itat":
+        bench_raw = _input_value(body, "bench", existing.get("bench"))
+        bench_label, bench = _resolve_required_option(
+            options["bench"], bench_raw, "Choose a valid ITAT bench."
+        )
+        type_raw = _input_value(body, "appeal_type", existing.get("appeal_type"))
+        type_label, appeal_type = _resolve_required_option(
+            options["appeal_type"], type_raw, "Choose a valid appeal type."
+        )
+        if body.appeal_number_raw is not None:
+            raw_number = str(body.appeal_number_raw).strip()
+        elif body.appeal_number is not None:
+            raw_number = str(body.appeal_number).strip()
+        else:
+            raw_number = str(
+                existing.get("appeal_number_raw")
+                or existing.get("appeal_number")
+                or ""
+            ).strip()
+        raw_number = re.sub(r"\s+", " ", raw_number).strip()
+        if not raw_number:
+            raise HTTPException(status_code=400, detail="Enter the appeal number.")
+        year = _input_value(body, "year", existing.get("year"))
+        if not year:
+            raise HTTPException(status_code=400, detail="Enter the year.")
+        short = _BENCH_SHORT.get(bench_label, (bench_label or bench)[:3].upper())
+        return {
+            "bench": bench,
+            "bench_label": bench_label,
+            "appeal_type": appeal_type,
+            "appeal_type_label": type_label,
+            "appeal_number_raw": raw_number,
+            "appeal_number": f"{appeal_type} {raw_number}/{short}/{year}",
+            "year": year,
+            "client_name": client_name,
+            "notes": notes,
+        }
+
+    if module == "gstat":
+        bench_raw = _input_value(body, "bench", existing.get("bench"))
+        if not bench_raw:
+            raise HTTPException(status_code=400, detail="Choose a valid GSTAT bench.")
+        if options["bench"]:
+            bench_label, bench = _match_option(options["bench"], bench_raw)
+            if not bench:
+                # The desktop dialog allows a bench typed by name; the fetcher
+                # resolves it against the live portal form.
+                bench_label, bench = bench_raw, bench_raw
+        else:
+            bench_label, bench = bench_raw, bench_raw
+        ctype_raw = _input_value(body, "case_type", existing.get("case_type"))
+        ctype_label, case_type = _resolve_required_option(
+            options["case_type"], ctype_raw, "Choose a valid case type."
+        )
+        stype_raw = _input_value(body, "search_type", existing.get("search_type"))
+        stype_label, search_type = _resolve_required_option(
+            options["search_type"], stype_raw, "Choose a valid search type."
+        )
+        search_value = _input_value(
+            body, "search_value", existing.get("search_value")
+        )
+        if not search_value:
+            raise HTTPException(status_code=400, detail="Enter the search value.")
+        year = _input_value(body, "year", existing.get("year"))
+        if not year:
+            raise HTTPException(status_code=400, detail="Enter the year.")
+        return {
+            "bench": bench,
+            "bench_label": bench_label,
+            "case_type": case_type,
+            "case_type_label": ctype_label,
+            "search_type": search_type,
+            "search_type_label": stype_label,
+            "search_value": search_value,
+            "year": year,
+            "client_name": client_name,
+            "notes": notes,
+        }
+
+    if module == "cestat":
+        bench_raw = _input_value(body, "bench", existing.get("bench"))
+        bench_label, bench = _resolve_required_option(
+            options["bench"], bench_raw, "Choose a valid CESTAT bench."
+        )
+        search_raw = _input_value(body, "search_by", existing.get("search_by"))
+        search_label, search_by = _resolve_required_option(
+            options["search_by"], search_raw, "Choose Diary No or Case No."
+        )
+        number = _input_value(body, "number", existing.get("number"))
+        number = re.sub(r"\s+", "", number)
+        if not number.isdigit() or len(number) > 6:
+            raise HTTPException(status_code=400, detail="Number must be 1 to 6 digits.")
+        year = _input_value(body, "year", existing.get("year"))
+        if len(year) != 4 or not year.isdigit():
+            raise HTTPException(status_code=400, detail="Year must be 4 digits.")
+        ctype_raw = _input_value(body, "case_type", existing.get("case_type"))
+        if not ctype_raw and search_by != "cno":
+            ctype_raw = "Customs"
+        if not ctype_raw:
+            raise HTTPException(status_code=400, detail="Choose a valid case type.")
+        ctype_label, case_type = _resolve_required_option(
+            options["case_type"], ctype_raw, "Choose a valid case type."
+        )
+        return {
+            "bench": bench,
+            "bench_label": bench_label,
+            "search_by": search_by,
+            "search_by_label": search_label,
+            "case_type": case_type,
+            "case_type_label": ctype_label,
+            "number": number,
+            "year": year,
+            "client_name": client_name,
+            "notes": notes,
+        }
+
+    raise HTTPException(status_code=404, detail="That tribunal forum was not found.")
+
+
+def _create_tribunal_case(store, module: str, fields: dict[str, str]) -> dict:
+    case_id = f"{module}_{uuid.uuid4().hex[:10]}"
+    row: dict[str, Any] = {
+        "id": case_id,
+        **fields,
+        "case_status": "Not fetched",
+        "next_hearing": "",
+        "last_fetched": "",
+    }
+    if module == "itat":
+        row.setdefault("parties_raw", "")
+        return store.add_itat_case(row)
+    if module == "gstat":
+        row.setdefault("name", "")
+        row.setdefault("court", "")
+        row.setdefault("filing_no", "")
+        return store.add_gstat_case(row)
+    row.setdefault("diary_no", "")
+    row.setdefault("case_no", "")
+    row.setdefault("case_type_text", "")
+    row.setdefault("name", "")
+    row.setdefault("respondent", "")
+    row.setdefault("bench_type", "")
+    row.setdefault("court", "")
+    row.setdefault("details_url", "")
+    return store.add_cestat_case(row)
+
+
+def _update_tribunal_case(
+    store, module: str, case_id: str, fields: dict[str, str]
+) -> bool:
+    if module == "itat":
+        return store.update_itat_case(case_id, **fields)
+    if module == "gstat":
+        return store.update_gstat_case(case_id, **fields)
+    return store.update_cestat_case(case_id, **fields)
+
+
+def _delete_tribunal_case(store, module: str, case_id: str) -> bool:
+    if module == "itat":
+        return store.delete_itat_case(case_id)
+    if module == "gstat":
+        return store.delete_gstat_case(case_id)
+    return store.delete_cestat_case(case_id)
+
+
+def _tribunal_fetch_params(module: str, row: dict) -> dict[str, Any]:
+    if module == "itat":
+        number = row.get("appeal_number_raw") or row.get("appeal_number") or ""
+        return {
+            "bench": str(row.get("bench") or "209"),
+            "appeal_type": str(row.get("appeal_type") or "ITA"),
+            "appeal_number": str(number),
+            "year": str(row.get("year") or ""),
+            "max_attempts": 6,
+            "pace_ms": 4000,
+            "wait_ms": 3500,
+            "wall_limit_s": 300,
+            "headless": True,
+        }
+    if module == "gstat":
+        return {
+            "bench": str(row.get("bench") or ""),
+            "case_type": str(row.get("case_type") or "1"),
+            "year": str(row.get("year") or ""),
+            "search_type": str(row.get("search_type") or "1"),
+            "search_value": str(row.get("search_value") or ""),
+            "max_attempts": 6,
+            "pace_ms": 3000,
+            "wall_limit_s": 240,
+            "headless": True,
+        }
+    number = str(row.get("number") or "")
+    year = str(row.get("year") or "")
+    try:
+        from automation.eproc_scheduler import cestat_search_params
+        params = cestat_search_params(row, number, year)
+    except Exception:
+        params = {
+            "bench": str(row.get("bench") or ""),
+            "search_by": str(row.get("search_by") or "dno"),
+            "number": number,
+            "year": year,
+            "case_type": row.get("case_type") or None,
+        }
+    params.update({
+        "max_attempts": 6,
+        "pace_ms": 3500,
+        "wall_limit_s": 240,
+        "headless": True,
+    })
+    return params
+
+
+def _run_tribunal_fetch(module: str, params: dict[str, Any]) -> dict:
+    """Run one Qt-free tribunal fetcher; monkeypatched in tests (never live)."""
+    if module == "itat":
+        from automation.itat_case_status import fetch_itat_case_status as fetcher
+    elif module == "gstat":
+        from automation.gstat_case_status import fetch_gstat_case_status as fetcher
+    elif module == "cestat":
+        from automation.cestat_case_status import fetch_cestat_case_status as fetcher
+    else:
+        raise ValueError("unknown tribunal forum")
+
+    async def _invoke() -> dict:
+        try:
+            res = fetcher(log=lambda _m: None, **params)
+        except TypeError:
+            res = fetcher(**params)
+        if hasattr(res, "__await__"):
+            res = await res
+        return res if isinstance(res, dict) else {"ok": False, "rows": []}
+
+    return asyncio.run(_invoke())
+
+
+_BAD_INPUT_TEXT = {
+    "bench": "The bench saved for this case is not one the CESTAT portal accepts. Edit the case and pick the bench again.",
+    "search_by": "This case's search type is not one the CESTAT portal accepts. Edit the case and pick it again.",
+    "number": "The case or diary number must be 1 to 6 digits. Edit the case and correct the number.",
+    "year": "The year must be four digits. Edit the case and correct the year.",
+    "case_type": "The case type saved for this case is not one the CESTAT portal accepts. Edit the case and pick a case type again.",
+}
+
+_FETCH_FAILURE_TEXT = {
+    "captcha_failed": "The portal kept refusing the security code. Please fetch again in a few minutes.",
+    "portal_error": "The portal did not answer as expected. Please fetch again later.",
+    "detail_missing": "A matching case was found but its detail page could not be read. Please fetch again later.",
+    "wall-limit": "The fetch took too long and was stopped. Please try again later.",
+    "exhausted": "The portal kept refusing the security code. Please fetch again in a few minutes.",
+}
+
+
+def _tribunal_failure_message(result: dict) -> str:
+    reason = str(result.get("reason") or "").strip()
+    if reason == "bad_input":
+        fields = [f for f in (result.get("fields") or []) if f in _BAD_INPUT_TEXT]
+        if fields:
+            return " ".join(_BAD_INPUT_TEXT[f] for f in fields)
+        return (
+            "Some details of this case are not what the portal expects. "
+            "Edit the case and check the bench, number and year."
+        )
+    if reason in _FETCH_FAILURE_TEXT:
+        return _FETCH_FAILURE_TEXT[reason]
+    if reason.startswith("unavailable:"):
+        return "The tribunal fetch module is not available in this build."
+    if reason.startswith("missing-"):
+        return (
+            "Some details of this case are missing or not accepted by the "
+            "portal. Edit the case and check the bench, case type and year."
+        )
+    return "The fetch did not complete. Please check the case details and try again."
+
+
 def _litigation_payload(ctx) -> dict[str, Any]:
     store, cases, events = _collect(ctx)
     matters = store.matters()
@@ -220,9 +720,15 @@ def _litigation_payload(ctx) -> dict[str, Any]:
         "all_fee_totals": all_totals,
         "hearings": store.all_hearings(),
         "history": store.all_history(),
-        "itat_cases": store.itat_cases(),
-        "gstat_cases": store.gstat_cases(),
-        "cestat_cases": store.cestat_cases(),
+        "itat_cases": [
+            _serialize_tribunal_row("itat", row) for row in store.itat_cases()
+        ],
+        "gstat_cases": [
+            _serialize_tribunal_row("gstat", row) for row in store.gstat_cases()
+        ],
+        "cestat_cases": [
+            _serialize_tribunal_row("cestat", row) for row in store.cestat_cases()
+        ],
         "case_matter_map": store.case_matter_map(),
         "case_overrides": store.case_close_overrides(),
         "doc_overrides": store.doc_overrides(),
@@ -249,6 +755,161 @@ def litigation_overview(
 ):
     ctx = get_ctx(request)
     return _litigation_payload(ctx)
+
+
+@router.get("/tribunals/options")
+def tribunal_options(
+    request: Request,
+    session: Session = Depends(require_auth_dep),
+):
+    ctx = get_ctx(request)
+    store = LitigationStore(ctx.vault)
+    return _tribunal_options_payload(store)
+
+
+@router.post("/tribunals/{module}", status_code=201)
+def create_tribunal_case(
+    module: str,
+    body: TribunalCaseInput,
+    request: Request,
+    session: Session = Depends(require_auth_dep),
+):
+    module = (module or "").strip().lower()
+    if module not in TRIBUNAL_MODULES:
+        raise HTTPException(status_code=404, detail="That tribunal forum was not found.")
+    fields = _normalise_tribunal_input(module, body)
+    ctx = get_ctx(request)
+    store = LitigationStore(ctx.vault)
+    row = _create_tribunal_case(store, module, fields)
+    return {"case": _serialize_tribunal_row(module, row)}
+
+
+@router.put("/tribunals/{module}/{case_id}")
+def update_tribunal_case(
+    module: str,
+    case_id: str,
+    body: TribunalCaseInput,
+    request: Request,
+    session: Session = Depends(require_auth_dep),
+):
+    module = (module or "").strip().lower()
+    if module not in TRIBUNAL_MODULES:
+        raise HTTPException(status_code=404, detail="That tribunal forum was not found.")
+    ctx = get_ctx(request)
+    store = LitigationStore(ctx.vault)
+    existing = _find_tribunal_row(store, module, case_id)
+    if existing is None:
+        raise HTTPException(status_code=404, detail="That tribunal case was not found.")
+    fields = _normalise_tribunal_input(module, body, existing=existing)
+    if not _update_tribunal_case(store, module, case_id, fields):
+        raise HTTPException(status_code=404, detail="That tribunal case was not found.")
+    updated = _find_tribunal_row(store, module, case_id)
+    return {
+        "case": _serialize_tribunal_row(module, updated) if updated is not None else None
+    }
+
+
+@router.delete("/tribunals/{module}/{case_id}")
+def delete_tribunal_case(
+    module: str,
+    case_id: str,
+    request: Request,
+    session: Session = Depends(require_auth_dep),
+):
+    module = (module or "").strip().lower()
+    if module not in TRIBUNAL_MODULES:
+        raise HTTPException(status_code=404, detail="That tribunal forum was not found.")
+    ctx = get_ctx(request)
+    store = LitigationStore(ctx.vault)
+    if not _delete_tribunal_case(store, module, case_id):
+        raise HTTPException(status_code=404, detail="That tribunal case was not found.")
+    return {"ok": True}
+
+
+@router.post("/tribunals/{module}/{case_id}/fetch")
+def fetch_tribunal_case(
+    module: str,
+    case_id: str,
+    request: Request,
+    session: Session = Depends(require_auth_dep),
+):
+    module = (module or "").strip().lower()
+    if module not in TRIBUNAL_MODULES:
+        raise HTTPException(status_code=404, detail="That tribunal forum was not found.")
+    ctx = get_ctx(request)
+    store = LitigationStore(ctx.vault)
+    row = _find_tribunal_row(store, module, case_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="That tribunal case was not found.")
+
+    params = _tribunal_fetch_params(module, row)
+    try:
+        result = _run_tribunal_fetch(module, params)
+    except Exception as exc:
+        result = {
+            "ok": False,
+            "reason": f"error:{exc.__class__.__name__}",
+            "rows": [],
+        }
+    if not isinstance(result, dict):
+        result = {"ok": False, "reason": "error:invalid-result", "rows": []}
+
+    if not result.get("ok"):
+        return {
+            "ok": False,
+            "module": module,
+            "case_id": case_id,
+            "reason": str(result.get("reason") or "failed"),
+            "fields": list(result.get("fields") or []),
+            "message": _tribunal_failure_message(result),
+        }
+
+    if module == "gstat":
+        options = result.get("options")
+        if isinstance(options, dict) and options.get("bench"):
+            try:
+                store.save_gstat_form_options(options)
+            except Exception:
+                pass
+
+    rows = [r for r in (result.get("rows") or []) if isinstance(r, dict)]
+    if rows:
+        next_hearing = str(rows[0].get("next_hearing") or "").strip()
+        previous = str(row.get("next_hearing") or "")
+        try:
+            store.record_hearing_change(
+                f"{module}:{case_id}", previous, next_hearing
+            )
+        except Exception:
+            pass
+
+    try:
+        from automation.eproc_scheduler import apply_litigation_fetch
+        changed = apply_litigation_fetch(store, module, case_id, result)
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="The fetched case details could not be saved.",
+        ) from None
+    updated = _find_tribunal_row(store, module, case_id)
+    next_hearing = str(rows[0].get("next_hearing") or "").strip() if rows else ""
+    if rows:
+        message = (
+            f"Case status refreshed. Next hearing: {next_hearing}."
+            if next_hearing
+            else "Case status refreshed."
+        )
+    else:
+        message = "No record was found for this case. The case status was updated."
+    return {
+        "ok": True,
+        "changed": bool(changed),
+        "module": module,
+        "case_id": case_id,
+        "reason": str(result.get("reason") or ""),
+        "message": message,
+        "case": _serialize_tribunal_row(module, updated) if updated is not None else None,
+    }
 
 
 @router.post("/matters", status_code=201)
@@ -528,6 +1189,24 @@ def add_hearing(
     ctx = get_ctx(request)
     store = LitigationStore(ctx.vault)
     store.add_hearing(case_uid, date_label)
+    return {"hearings": store.hearings(case_uid)}
+
+
+@router.delete("/hearings")
+def remove_hearing(
+    body: HearingDeleteInput,
+    request: Request,
+    session: Session = Depends(require_auth_dep),
+):
+    case_uid = (body.case_uid or "").strip()
+    date_label = (body.date_label or "").strip()
+    if not case_uid or not date_label:
+        raise HTTPException(status_code=400, detail="Choose a case and hearing date.")
+    ctx = get_ctx(request)
+    store = LitigationStore(ctx.vault)
+    if date_label not in store.hearings(case_uid):
+        raise HTTPException(status_code=404, detail="That hearing date was not found.")
+    store.remove_hearing(case_uid, date_label)
     return {"hearings": store.hearings(case_uid)}
 
 

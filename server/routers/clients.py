@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import os
+import re
 import tempfile
 from typing import Any
 
@@ -22,6 +23,15 @@ from server.auth import SESSION_COOKIE, Session
 from automation.batch_handlers import DOC_TYPE_LABELS
 
 router = APIRouter(prefix="/api/clients", tags=["clients"])
+
+
+class BulkGroupBody(BaseModel):
+    client_ids: list[str] = Field(default_factory=list)
+    group: str = ""
+
+
+class BulkDeleteBody(BaseModel):
+    client_ids: list[str] = Field(default_factory=list)
 
 
 class ClientInput(BaseModel):
@@ -171,6 +181,243 @@ def _build_save_payload(body: ClientInput, existing: dict[str, Any] | None = Non
         "enable_income_tax": bool(body.enable_income_tax),
         "enable_gst": bool(body.enable_gst),
         "enable_tds": bool(body.enable_tds),
+    }
+
+
+def _year_options() -> list[str]:
+    entries = load_ay_list(ay_json_path(_app_dir(), _bundled_dir()))
+    return [e["label"] for e in entries if e.get("enabled", True) and e.get("label")]
+
+
+def _plain_status(value: Any) -> str:
+    text = str(value or "").strip()
+    text = re.sub(r"^[^A-Za-z0-9]+", "", text).strip()
+    return text
+
+
+def _status_category(value: Any) -> str:
+    text = str(value or "").strip().lower()
+    if not text:
+        return "not_run"
+    if "partial" in text:
+        return "partial"
+    if any(word in text for word in ("fail", "error", "locked", "invalid")):
+        return "failed"
+    if any(word in text for word in ("download", "saved", "generated", "instant")):
+        return "downloaded"
+    if any(word in text for word in ("request", "queued", "pending", "waiting")):
+        return "queued"
+    return "other"
+
+
+def _status_label(value: Any) -> str:
+    text = _plain_status(value)
+    if not text:
+        return "Not run yet"
+    category = _status_category(value)
+    if category == "partial":
+        return "Partially completed"
+    if category == "failed":
+        return "Failed"
+    if category == "downloaded":
+        return "Downloaded"
+    if category == "queued":
+        return "Requested"
+    return text
+
+
+def _history_entry(status_value: Any) -> dict[str, Any]:
+    return {
+        "status": _plain_status(status_value),
+        "status_label": _status_label(status_value),
+        "category": _status_category(status_value),
+    }
+
+
+def _selected_ids(raw: list[str]) -> list[str]:
+    ids: list[str] = []
+    seen: set[str] = set()
+    for item in raw or []:
+        cid = str(item or "").strip()
+        if cid and cid not in seen:
+            seen.add(cid)
+            ids.append(cid)
+    return ids
+
+
+@router.get("/history")
+def clients_history(
+    request: Request,
+    response: Response,
+    year: str = "",
+    _session: Session = Depends(require_auth_dep),
+):
+    ctx = _ctx(request)
+    years = _year_options()
+    selected = str(year or "").strip()
+    if selected and selected not in years:
+        raise HTTPException(status_code=400, detail="Choose an available year.")
+    if not selected and years:
+        selected = years[0]
+    summary = ctx.vault.get_download_history_summary(selected) if selected else {}
+    clients = ctx.vault.get_all_assessees() or []
+    out: dict[str, Any] = {}
+    for client in clients:
+        cid = str(client.get("id") or "")
+        pan = str(client.get("pan") or "").strip().upper()
+        info = summary.get(pan, {}) if pan else {}
+        raw_status = info.get("status", "")
+        breakdown = []
+        for doc_type, status_text in info.get("breakdown", []) or []:
+            key = str(doc_type or "")
+            breakdown.append({
+                "doc_type": key,
+                "label": DOC_TYPE_LABELS.get(key, key),
+                **_history_entry(status_text),
+            })
+        out[cid] = {
+            **_history_entry(raw_status),
+            "ts": str(info.get("ts") or ""),
+            "breakdown": breakdown,
+            "credential_invalid": bool(client.get("credential_invalid")),
+        }
+    return {"year": selected, "years": years, "clients": out}
+
+
+@router.get("/{client_id}/history")
+def client_history(
+    client_id: str,
+    request: Request,
+    response: Response,
+    _session: Session = Depends(require_auth_dep),
+):
+    ctx = _ctx(request)
+    existing = _find_client(ctx.vault, client_id)
+    if existing is None:
+        raise HTTPException(status_code=404, detail="Client not found.")
+    pan = str(existing.get("pan") or "").strip().upper()
+
+    downloads: list[dict[str, Any]] = []
+    if pan:
+        try:
+            raw = ctx.vault._get_raw()
+        except Exception:
+            raw = {}
+        ay_map = ((raw or {}).get("download_history") or {}).get(pan, {})
+        if isinstance(ay_map, dict):
+            for ay_label in sorted(ay_map.keys(), reverse=True):
+                doc_map = ay_map.get(ay_label)
+                entries: list[dict[str, Any]] = []
+                if isinstance(doc_map, dict):
+                    if "status" in doc_map:
+                        doc_map = {"legacy": doc_map}
+                    for doc_type in sorted(doc_map.keys()):
+                        leaf = doc_map.get(doc_type)
+                        if not isinstance(leaf, dict):
+                            continue
+                        key = "legacy" if doc_type == "legacy" else str(doc_type)
+                        entries.append({
+                            "doc_type": key,
+                            "label": DOC_TYPE_LABELS.get(key, "Legacy download" if key == "legacy" else key),
+                            "ts": str(leaf.get("ts") or ""),
+                            **_history_entry(leaf.get("status", "")),
+                        })
+                if entries:
+                    downloads.append({"year": str(ay_label), "entries": entries})
+
+    runs: list[dict[str, Any]] = []
+    if pan:
+        try:
+            run_map = log_store_for(ctx.vault).get(pan)
+        except Exception:
+            run_map = {}
+        if isinstance(run_map, dict):
+            for ay_label in sorted(run_map.keys(), reverse=True):
+                entries = []
+                for item in run_map.get(ay_label) or []:
+                    if not isinstance(item, dict):
+                        continue
+                    entries.append({
+                        "ts": str(item.get("ts") or ""),
+                        "status": _plain_status(item.get("status", "")),
+                    })
+                if entries:
+                    runs.append({"year": str(ay_label), "entries": entries})
+
+    return {
+        "client": {
+            "id": str(existing.get("id") or ""),
+            "name": str(existing.get("name") or ""),
+            "pan": str(existing.get("pan") or ""),
+        },
+        "downloads": downloads,
+        "runs": runs,
+        "total_runs": sum(len(item["entries"]) for item in runs),
+    }
+
+
+@router.post("/bulk-group")
+def bulk_set_group(
+    body: BulkGroupBody,
+    request: Request,
+    response: Response,
+    _session: Session = Depends(require_auth_dep),
+):
+    ctx = _ctx(request)
+    ids = _selected_ids(body.client_ids)
+    if not ids:
+        raise HTTPException(status_code=400, detail="Select at least one client.")
+    known = {str(c.get("id") or "") for c in ctx.vault.get_all_assessees() or []}
+    missing = [cid for cid in ids if cid not in known]
+    if missing:
+        raise HTTPException(
+            status_code=400,
+            detail="One of the selected clients could not be found.",
+        )
+    group = _clean_text(body.group, 100)
+    if group and group not in set(ctx.vault.get_all_groups() or []):
+        try:
+            ctx.vault.add_group(group)
+        except Exception:
+            pass
+    for cid in ids:
+        ctx.vault.set_client_group(cid, group)
+    verb = "Added to group" if group else "Removed from group"
+    return {
+        "updated": len(ids),
+        "group": group,
+        "message": f"{verb} for {len(ids)} client{'s' if len(ids) != 1 else ''}.",
+    }
+
+
+@router.post("/bulk-delete")
+def bulk_delete_clients(
+    body: BulkDeleteBody,
+    request: Request,
+    response: Response,
+    _session: Session = Depends(require_auth_dep),
+):
+    ctx = _ctx(request)
+    ids = _selected_ids(body.client_ids)
+    if not ids:
+        raise HTTPException(status_code=400, detail="Select at least one client.")
+    known = {str(c.get("id") or "") for c in ctx.vault.get_all_assessees() or []}
+    if any(cid not in known for cid in ids):
+        raise HTTPException(
+            status_code=400,
+            detail="One of the selected clients could not be found.",
+        )
+    root = _download_root(ctx.vault)
+    reports = delete_clients(
+        ctx.vault, ids, root=root, permanent=False, quarantine=True,
+        log_store=log_store_for(ctx.vault),
+    )
+    title, message, _warnings = result_message(reports)
+    text_combined = f"{title}. {message}".strip() if title else message
+    return {
+        "ok": True,
+        "deleted": len(reports),
+        "message": text_combined or "Clients deleted.",
     }
 
 
