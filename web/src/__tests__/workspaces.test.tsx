@@ -744,4 +744,39 @@ describe("help page", () => {
     ).toBeGreaterThan(0);
     expect(screen.getAllByText(/not legal advice/i).length).toBeGreaterThan(0);
   });
+
+  it("links the user manual and reports an available update", async () => {
+    const user = userEvent.setup();
+    const routes = defaultAuthenticatedRoutes();
+    routes["GET /api/system/updates"] = {
+      body: {
+        current_version: "4.5.6",
+        latest_version: "4.6.0",
+        update_available: true,
+        release_url: "https://example.com/releases/v4.6.0",
+        status: "available",
+        message: "Version 4.6.0 is available.",
+      },
+    };
+    mockFetch(routes);
+    const { element } = wrapWithProviders(<HelpPage />);
+    render(element);
+
+    expect(
+      await screen.findByRole("link", { name: /open user manual/i }),
+    ).toHaveAttribute("href", "/api/help/manual");
+    expect(
+      screen.getByRole("link", { name: /report a bug/i }).getAttribute("href"),
+    ).toContain("template=bug_report.yml");
+    await user.click(
+      screen.getByRole("button", { name: /check for updates/i }),
+    );
+    expect(
+      await screen.findByText("Version 4.6.0 is available."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: /view the release/i }),
+    ).toHaveAttribute("href", "https://example.com/releases/v4.6.0");
+    expect(callsTo("GET", "/api/system/updates")).toHaveLength(1);
+  });
 });

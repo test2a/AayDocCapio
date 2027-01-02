@@ -1,3 +1,5 @@
+import { useMutation } from "@tanstack/react-query";
+import { BookOpen, ExternalLink, RefreshCw } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -7,7 +9,7 @@ import {
   CardHeader,
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ApiError } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 import { useHealth } from "@/lib/hooks";
 
 function errorText(error: unknown, fallback: string): string {
@@ -229,9 +231,19 @@ const helpSections: HelpSection[] = [
   },
 ];
 
+const feedbackBase = "https://github.com/dkbholusaria/AayDocCapio/issues/new";
+
+function feedbackUrl(template: string, title: string): string {
+  const query = new URLSearchParams({ template, title });
+  return `${feedbackBase}?${query.toString()}`;
+}
+
 export function HelpPage() {
   const healthQuery = useHealth();
   const health = healthQuery.data;
+  const updateMutation = useMutation({
+    mutationFn: () => api.checkUpdates(),
+  });
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-6">
@@ -302,6 +314,90 @@ export function HelpPage() {
           </CardContent>
         </Card>
       ) : null}
+
+      <Card>
+        <CardHeader>
+          <h2 className="text-lg font-semibold leading-none tracking-tight">
+            Help and support
+          </h2>
+          <CardDescription>
+            Open the full user manual, check for a newer version, or send
+            feedback. Never include passwords or client PANs in a bug report.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" asChild>
+              <a href="/api/help/manual" target="_blank" rel="noreferrer">
+                <BookOpen aria-hidden="true" />
+                Open user manual
+              </a>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={updateMutation.isPending}
+              onClick={() => updateMutation.mutate()}
+            >
+              <RefreshCw aria-hidden="true" />
+              {updateMutation.isPending ? "Checking..." : "Check for updates"}
+            </Button>
+            <Button type="button" variant="outline" asChild>
+              <a
+                href={feedbackUrl("bug_report.yml", "[Bug] ")}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <ExternalLink aria-hidden="true" />
+                Report a bug
+              </a>
+            </Button>
+            <Button type="button" variant="outline" asChild>
+              <a
+                href={feedbackUrl("feature_request.yml", "[Feature] ")}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <ExternalLink aria-hidden="true" />
+                Request a feature
+              </a>
+            </Button>
+          </div>
+          {updateMutation.isSuccess ? (
+            <Alert variant={updateMutation.data.update_available ? "default" : "success"}>
+              <AlertTitle>{updateMutation.data.message}</AlertTitle>
+              <AlertDescription>
+                Current version: {updateMutation.data.current_version}.
+                {updateMutation.data.update_available &&
+                updateMutation.data.release_url ? (
+                  <>
+                    {" "}
+                    <a
+                      href={updateMutation.data.release_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-medium text-primary underline underline-offset-4"
+                    >
+                      View the release
+                    </a>
+                  </>
+                ) : null}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          {updateMutation.isError ? (
+            <Alert variant="destructive">
+              <AlertTitle>Could not check for updates</AlertTitle>
+              <AlertDescription>
+                {errorText(
+                  updateMutation.error,
+                  "Something went wrong. Please try again.",
+                )}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+        </CardContent>
+      </Card>
 
       <div className="grid gap-4 md:grid-cols-2">
         {helpSections.map((section) => (

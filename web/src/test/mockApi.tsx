@@ -983,6 +983,16 @@ export function defaultAuthenticatedRoutes(
     "GET /api/settings": overrides.settings ?? {
       body: structuredClone(settingsState),
     },
+    "GET /api/system/updates": {
+      body: {
+        current_version: "1.2.3",
+        latest_version: "1.2.3",
+        update_available: false,
+        release_url: "",
+        status: "up_to_date",
+        message: "You are using the latest version.",
+      },
+    },
     "PUT /api/settings/general": () => ({ body: structuredClone(settingsState) }),
     "PUT /api/settings/assessment-years": () => ({
       body: structuredClone(settingsState),

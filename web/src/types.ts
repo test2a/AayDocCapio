@@ -1254,3 +1254,13 @@ export interface GoogleConnectResult {
   calendar_id?: string;
   calendar_name?: string;
 }
+
+
+export interface UpdateCheckResponse {
+  current_version: string;
+  latest_version: string;
+  update_available: boolean;
+  release_url: string;
+  status: string;
+  message: string;
+}

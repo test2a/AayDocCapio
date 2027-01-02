@@ -49,6 +49,7 @@ import type {
   SettingsResponse,
   SettingsYearEntry,
   ThemePreference,
+  UpdateCheckResponse,
 } from "@/types";
 
 export class ApiError extends Error {
@@ -605,6 +606,9 @@ export const api = {
   },
   getSettings(): Promise<SettingsResponse> {
     return request<SettingsResponse>("/api/settings");
+  },
+  checkUpdates(): Promise<UpdateCheckResponse> {
+    return request<UpdateCheckResponse>("/api/system/updates");
   },
   updateSettingsGeneral(body: {
     headless?: boolean;

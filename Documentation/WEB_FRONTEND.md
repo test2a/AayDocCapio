@@ -208,9 +208,10 @@ search already applied.
 - **Sign-in and onboarding** — token sign-in and first-run profile setup use a
   split layout: a brand/context panel on wide screens and the focused form on
   the right, with the theme switch kept in the corner.
-- **Help** — static help sections for the web interface and an About card
-  showing the server version, sign-in mode and whether it is reachable on the
-  local network, read from `/api/health`.
+- **Help** — static help sections for the web interface, the server
+  about card from `/api/health`, a **Help and support** card with the
+  full user manual (`/api/help/manual`), **Check for updates**
+  (`/api/system/updates`) and GitHub bug/feature report links.
 - **Settings** — a section-navigated page (deep links like
   `/settings?section=email` or `/settings?section=calendar`) covering:
   - **Profile & appearance** — display name, theme and default page for the
@@ -770,6 +771,13 @@ duplicate group/year/template names, unknown active template, backup folder
 missing when enabling, invalid weekdays or unsafe backup include/exclude
 paths). The year list is written atomically to `assessment_years.json` beside
 the vault; all other settings use the existing vault settings methods.
+
+### Help and updates (`/api/help`, `/api/system`)
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| GET | `/api/help/manual` | session | Full self-contained user manual HTML generated from `ui.user_manual` (cached in memory) |
+| GET | `/api/system/updates` | session | Check GitHub releases for a newer version and report `update_available`, `latest_version` and `release_url` |
 
 ## Plugins and dashboard layout
 

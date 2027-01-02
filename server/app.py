@@ -434,6 +434,7 @@ def create_app(ctx: AppContext) -> FastAPI:
         ("computation", "Computation"),
         ("drafting", "Drafting"),
         ("settings", "Settings"),
+        ("system_help", "Help/System"),
     ):
         try:
             _mod = __import__(f"server.routers.{_mod_name}", fromlist=["router"])
