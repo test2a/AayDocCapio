@@ -584,4 +584,73 @@ describe("gst proceedings page", () => {
       expect(attempts).toBeGreaterThanOrEqual(2);
     });
   });
+
+  it("shows GST sync updates with case links and starts a GST sync", async () => {
+    const user = userEvent.setup();
+    await renderPage({
+      "GET /api/gst/proceedings/sync/history": {
+        body: {
+          active_job_id: "",
+          runs: [
+            {
+              id: "run-gst-1",
+              job_id: "job-sync-gst-1",
+              module: "gst",
+              started_at: "2026-01-02T09:00:00",
+              finished_at: "2026-01-02T09:03:00",
+              status: "completed",
+              year_label: "2025-26",
+              counts: {
+                clients: 2,
+                success: 2,
+                partial: 0,
+                empty: 0,
+                failed: 0,
+                updates: 1,
+                new_cases: 1,
+                updated_cases: 0,
+              },
+              clients: [],
+              updates: [
+                {
+                  id: "case-open-1",
+                  label: "DRC-01 Show cause notice",
+                  change: "new",
+                  changes: ["New case saved from portal"],
+                },
+              ],
+              errors: [],
+              successes: [
+                {
+                  client_id: "c2",
+                  name: "Second Sample Client",
+                  message: "1 new case found.",
+                },
+              ],
+            },
+          ],
+        },
+      },
+    });
+
+    expect(await screen.findByText("Sync GST notices")).toBeInTheDocument();
+    const updateLink = await screen.findByRole("link", {
+      name: "DRC-01 Show cause notice",
+    });
+    expect(updateLink).toHaveAttribute(
+      "href",
+      "/gst/proceedings?case=case-open-1",
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: /start GST notices sync/i }),
+    );
+    await waitFor(() => {
+      expect(callsTo("POST", "/api/gst/proceedings/sync")).toHaveLength(1);
+    });
+    expect(callsTo("POST", "/api/gst/proceedings/sync")[0].body).toEqual({
+      client_ids: ["c2", "c3"],
+      year_label: "2025-26",
+    });
+  });
 });

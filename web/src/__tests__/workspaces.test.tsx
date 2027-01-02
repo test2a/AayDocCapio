@@ -186,6 +186,8 @@ const sampleMailOptions: MailOptionsResponse = {
     { name: "Second Template", subject: "Second subject line" },
   ],
   active_template: "Sample Template",
+  active_template_subject: "Sample subject line",
+  active_template_body: "Dear {client_name},\n\nSample body for {ay}.\n\n{firm_name}",
   smtp_configured: false,
   firm_name: "Sample Firm",
 };
@@ -294,6 +296,10 @@ function activityRoutes(overrides: Routes = {}): Routes {
         email_log: [
           "01-Jan-2026 10:00 Sent mail to Sample Client",
           "02-Jan-2026 11:00 Sent mail to Second Sample Client",
+        ],
+        app_log: [
+          "[01-Jan-2026 10:00] [Web] Server started.",
+          "[01-Jan-2026 10:01] [Download] Done for Sample Client.",
         ],
         jobs: [summaryFromJob()],
       },
@@ -485,6 +491,9 @@ describe("mail docs page", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.getAllByText(/Sample subject line/).length).toBeGreaterThan(0);
+    expect(
+      screen.getByLabelText("Active email template body"),
+    ).toHaveTextContent("Sample body for {ay}.");
 
     const scanButton = await screen.findByRole("button", { name: /scan clients/i });
     await waitFor(() => expect(scanButton).toBeEnabled());
@@ -502,7 +511,10 @@ describe("mail docs page", () => {
 
     expect(await screen.findByText("Sample Client")).toBeInTheDocument();
     expect(screen.getByText("AABCP1234F")).toBeInTheDocument();
-    expect(screen.getByText("client@example.com")).toBeInTheDocument();
+    expect(screen.getByLabelText("Email for Sample Client")).toHaveValue(
+      "client@example.com",
+    );
+    expect(screen.getByLabelText("CC for Sample Client")).toHaveValue("");
     expect(
       screen.getByText("26AS_SampleClient_2025-26.txt"),
     ).toBeInTheDocument();
@@ -556,7 +568,12 @@ describe("mail docs page", () => {
     await user.click(scanButton);
 
     expect(await screen.findByText("Second Sample Client")).toBeInTheDocument();
-    expect(screen.getByText("manager@example.com")).toBeInTheDocument();
+    expect(screen.getByLabelText("Email for Second Sample Client")).toHaveValue(
+      "second@example.com",
+    );
+    expect(screen.getByLabelText("CC for Second Sample Client")).toHaveValue(
+      "manager@example.com",
+    );
 
     await user.click(
       screen.getByRole("checkbox", { name: /select sample client/i }),
@@ -585,6 +602,98 @@ describe("mail docs page", () => {
     expect(screen.getByText("Mailbox unavailable.")).toBeInTheDocument();
     expect(screen.getAllByText("Sent").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Failed").length).toBeGreaterThan(0);
+  });
+
+  it("sends edited recipient and cc overrides and enables a typed email", async () => {
+    const user = userEvent.setup();
+    const scanWithBlankEmail: MailScanResponse = {
+      ...structuredClone(sampleScan),
+      clients: [
+        structuredClone(sampleScan.clients[0]),
+        structuredClone(sampleScan.clients[1]),
+      ],
+    };
+    mockFetch(
+      mailRoutes({
+        "GET /api/mail/options": {
+          body: { ...structuredClone(sampleMailOptions), smtp_configured: true },
+        },
+        "POST /api/mail/scan": { body: scanWithBlankEmail },
+      }),
+    );
+    const { element } = wrapWithProviders(<MailDocsPage />);
+    render(element);
+
+    const scanButton = await screen.findByRole("button", { name: /scan clients/i });
+    await waitFor(() => expect(scanButton).toBeEnabled());
+    await user.click(scanButton);
+
+    expect(await screen.findByText("Sample Client")).toBeInTheDocument();
+    const thirdCheckbox = screen.getByRole("checkbox", {
+      name: /select third sample client/i,
+    });
+    expect(thirdCheckbox).toBeDisabled();
+    await user.type(
+      screen.getByLabelText("Email for Third Sample Client"),
+      "third@example.com",
+    );
+    expect(thirdCheckbox).toBeEnabled();
+
+    const emailInput = screen.getByLabelText("Email for Sample Client");
+    await user.clear(emailInput);
+    await user.type(emailInput, "updated@example.com");
+    const ccInput = screen.getByLabelText("CC for Sample Client");
+    await user.type(ccInput, "audit@example.com; review@example.com");
+
+    await user.click(
+      screen.getByRole("checkbox", { name: /select sample client/i }),
+    );
+    await user.click(screen.getByRole("button", { name: /send mail/i }));
+
+    await waitFor(() => {
+      expect(callsTo("POST", "/api/mail/send")).toHaveLength(1);
+    });
+    expect(callsTo("POST", "/api/mail/send")[0].body).toEqual({
+      year_label: "2025-26",
+      client_ids: ["c1"],
+      overrides: [
+        {
+          client_id: "c1",
+          email: "updated@example.com",
+          cc: "audit@example.com; review@example.com",
+        },
+      ],
+    });
+  });
+
+  it("validates recipient addresses before sending", async () => {
+    const user = userEvent.setup();
+    mockFetch(
+      mailRoutes({
+        "GET /api/mail/options": {
+          body: { ...structuredClone(sampleMailOptions), smtp_configured: true },
+        },
+      }),
+    );
+    const { element } = wrapWithProviders(<MailDocsPage />);
+    render(element);
+
+    const scanButton = await screen.findByRole("button", { name: /scan clients/i });
+    await waitFor(() => expect(scanButton).toBeEnabled());
+    await user.click(scanButton);
+    expect(await screen.findByText("Sample Client")).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("checkbox", { name: /select sample client/i }),
+    );
+    const emailInput = screen.getByLabelText("Email for Sample Client");
+    await user.clear(emailInput);
+    await user.type(emailInput, "not-an-email");
+    await user.click(screen.getByRole("button", { name: /send mail/i }));
+    expect(
+      await screen.findByText("Enter a valid email address for Sample Client."),
+    ).toBeInTheDocument();
+    expect(callsTo("POST", "/api/mail/send")).toHaveLength(0);
   });
 
   it("shows an empty state when the scan finds no matching clients", async () => {
@@ -643,6 +752,13 @@ describe("activity log page", () => {
     expect(await screen.findByText(/Sent mail to Sample Client/)).toBeInTheDocument();
     const logPane = screen.getByLabelText("Email activity log");
     expect(logPane).toHaveTextContent("Sent mail to Second Sample Client");
+    expect(
+      screen.getByRole("heading", { name: /live server log/i }),
+    ).toBeInTheDocument();
+    const liveLog = screen.getByLabelText("Live server log");
+    expect(liveLog).toHaveTextContent("Server started.");
+    expect(liveLog).toHaveTextContent("Done for Sample Client.");
+    expect(screen.getByText(/2 lines/)).toBeInTheDocument();
     expect(screen.getByText("Running")).toBeInTheDocument();
     expect(screen.getByText("1 of 2 (50%)")).toBeInTheDocument();
     expect(screen.getByText("2026-01-01T09:00:00")).toBeInTheDocument();
@@ -650,10 +766,12 @@ describe("activity log page", () => {
     expect(screen.getByText("2025-26")).toBeInTheDocument();
   });
 
-  it("shows empty states when there are no jobs or email lines", async () => {
+  it("shows empty states when there are no jobs, live log lines or email lines", async () => {
     mockFetch(
       activityRoutes({
-        "GET /api/activity": { body: { email_log: [], jobs: [] } },
+        "GET /api/activity": {
+          body: { email_log: [], app_log: [], jobs: [] },
+        },
       }),
     );
     const { element } = wrapWithProviders(<ActivityLogPage />);
@@ -661,8 +779,34 @@ describe("activity log page", () => {
 
     expect(await screen.findByText("No download jobs yet.")).toBeInTheDocument();
     expect(
+      screen.getByText("No server activity has been logged yet."),
+    ).toBeInTheDocument();
+    expect(
       screen.getByText("No email activity has been logged yet."),
     ).toBeInTheDocument();
+  });
+
+  it("pauses and resumes auto-refresh for the live log", async () => {
+    const user = userEvent.setup();
+    mockFetch(activityRoutes());
+    const { element } = wrapWithProviders(<ActivityLogPage />);
+    render(element);
+
+    await screen.findByText("Running");
+    await user.click(
+      screen.getByRole("button", { name: /pause auto-refresh/i }),
+    );
+    expect(
+      screen.getByRole("button", { name: /resume auto-refresh/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Auto-refresh paused/)).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: /resume auto-refresh/i }),
+    );
+    expect(
+      screen.getByRole("button", { name: /pause auto-refresh/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Auto-refresh on/)).toBeInTheDocument();
   });
 
   it("refreshes activity when Refresh is pressed", async () => {

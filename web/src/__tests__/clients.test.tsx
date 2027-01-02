@@ -105,11 +105,11 @@ describe("clients page", () => {
 
     const firstCell = () =>
       screen.getAllByRole("cell").map((cell) => cell.textContent);
-    expect(firstCell()[0]).toBe("Sample Client");
+    expect(firstCell()[1]).toBe("Sample Client");
 
     await user.click(screen.getByRole("button", { name: /sort by name/i }));
     await waitFor(() => {
-      expect(firstCell()[0]).toBe("Third Sample Client");
+      expect(firstCell()[1]).toBe("Third Sample Client");
     });
   });
 
@@ -276,5 +276,90 @@ describe("clients page", () => {
     const call = callsTo("POST", "/api/clients/import")[0];
     expect(call.headers["X-Requested-With"]).toBe("AayDocCapioWeb");
     expect(bodyOf(call)).toMatchObject({ file: { name: "clients.xlsx" } });
+  });
+
+  it("shows last download status and filters clients by it", async () => {
+    const user = userEvent.setup();
+    await renderClients();
+    await screen.findByText("Sample Client");
+
+    expect(await screen.findAllByText("Downloaded")).not.toHaveLength(0);
+    expect(screen.getByText("Not run yet")).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("combobox", { name: /filter by download status/i }),
+    );
+    await user.click(await screen.findByRole("option", { name: /^failed$/i }));
+
+    await waitFor(() => {
+      expect(screen.queryByText("Sample Client")).not.toBeInTheDocument();
+    });
+    expect(screen.getByText("Second Sample Client")).toBeInTheDocument();
+    expect(screen.queryByText("Third Sample Client")).not.toBeInTheDocument();
+  });
+
+  it("opens a client history dialog with downloads and portal runs", async () => {
+    const user = userEvent.setup();
+    await renderClients();
+    await screen.findByText("Sample Client");
+
+    await user.click(
+      screen.getByRole("button", { name: /history for sample client/i }),
+    );
+
+    expect(await screen.findByText("Sample Client history")).toBeInTheDocument();
+    expect(await screen.findByText("26AS/Form 168")).toBeInTheDocument();
+    expect(screen.getByText("Portal runs (1)")).toBeInTheDocument();
+    expect(screen.getByText("AABCP1234F | saved download results and portal runs.")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(callsTo("GET", "/api/clients/c1/history")).toHaveLength(1);
+    });
+  });
+
+  it("adds selected clients to a group", async () => {
+    const user = userEvent.setup();
+    await renderClients();
+    await screen.findByText("Sample Client");
+
+    await user.click(screen.getByRole("checkbox", { name: "Select Sample Client" }));
+    await user.click(screen.getByRole("checkbox", { name: "Select Third Sample Client" }));
+    expect(screen.getByText("2 clients selected")).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/group for selected clients/i), "New Group");
+    await user.click(screen.getByRole("button", { name: /^add to group$/i }));
+
+    await waitFor(() => {
+      expect(callsTo("POST", "/api/clients/bulk-group")).toHaveLength(1);
+    });
+    const call = callsTo("POST", "/api/clients/bulk-group")[0];
+    expect(call.headers["X-Requested-With"]).toBe("AayDocCapioWeb");
+    expect(bodyOf(call)).toEqual({
+      client_ids: ["c1", "c3"],
+      group: "New Group",
+    });
+    expect(await screen.findByText("Added to group for 1 client.")).toBeInTheDocument();
+    expect(screen.queryByText("2 clients selected")).not.toBeInTheDocument();
+  });
+
+  it("bulk deletes selected clients after confirmation", async () => {
+    const user = userEvent.setup();
+    await renderClients();
+    await screen.findByText("Sample Client");
+
+    await user.click(screen.getByRole("checkbox", { name: "Select Sample Client" }));
+    await user.click(screen.getByRole("button", { name: /^delete selected$/i }));
+
+    expect(
+      await screen.findByText(/are you sure you want to delete 1 client \(sample client\)/i),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^delete clients$/i }));
+
+    await waitFor(() => {
+      expect(callsTo("POST", "/api/clients/bulk-delete")).toHaveLength(1);
+    });
+    const call = callsTo("POST", "/api/clients/bulk-delete")[0];
+    expect(call.headers["X-Requested-With"]).toBe("AayDocCapioWeb");
+    expect(bodyOf(call)).toEqual({ client_ids: ["c1"] });
+    expect(await screen.findByText("1 client was deleted.")).toBeInTheDocument();
   });
 });

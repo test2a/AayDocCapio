@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   Download,
   FileDown,
+  History,
   Pencil,
   Plus,
   Trash2,
@@ -33,18 +34,60 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError, api } from "@/lib/api";
-import { queryKeys, useClients, useClientsMeta } from "@/lib/hooks";
-import type { Client, ClientInput, ImportClientsResult } from "@/types";
+import {
+  queryKeys,
+  useClientHistory,
+  useClients,
+  useClientsHistory,
+  useClientsMeta,
+} from "@/lib/hooks";
+import type {
+  Client,
+  ClientHistorySummary,
+  ClientInput,
+  ImportClientsResult,
+} from "@/types";
 
 function errorText(error: unknown, fallback: string): string {
   return error instanceof ApiError ? error.message : fallback;
 }
 
 type SourceFilter = "all" | "income_tax" | "gst" | "tds";
+type DownloadStatusFilter =
+  | "all"
+  | "downloaded"
+  | "failed"
+  | "partial"
+  | "queued"
+  | "not_run"
+  | "other";
 type SortKey = "name" | "pan" | "group" | "sources" | "email" | "status";
 type SortDirection = "asc" | "desc";
 
 const ALL_GROUPS = "__all__";
+
+function historyBadgeVariant(
+  category: string,
+): "success" | "destructive" | "warning" | "secondary" | "outline" {
+  if (category === "downloaded") return "success";
+  if (category === "failed") return "destructive";
+  if (category === "partial") return "warning";
+  if (category === "queued") return "secondary";
+  return "outline";
+}
+
+function formatHistoryTime(value: string | undefined): string {
+  if (!value) return "Time not recorded";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
 
 function sourceLabels(client: Client): string[] {
   const labels: string[] = [];
@@ -145,6 +188,8 @@ function useInvalidateClientData() {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: queryKeys.clients }),
       queryClient.invalidateQueries({ queryKey: queryKeys.clientsMeta }),
+      queryClient.invalidateQueries({ queryKey: ["clients-history"] }),
+      queryClient.invalidateQueries({ queryKey: ["client-history"] }),
       queryClient.invalidateQueries({ queryKey: queryKeys.overview }),
     ]);
   };
@@ -489,6 +534,204 @@ function DeleteClientDialog({ client, onOpenChange, onDeleted }: DeleteClientDia
   );
 }
 
+interface BulkDeleteClientsDialogProps {
+  clients: Client[];
+  onOpenChange: (open: boolean) => void;
+  onDeleted: (message: string) => void;
+}
+
+function BulkDeleteClientsDialog({
+  clients,
+  onOpenChange,
+  onDeleted,
+}: BulkDeleteClientsDialogProps) {
+  const invalidate = useInvalidateClientData();
+  const open = clients.length > 0;
+  const mutation = useMutation({
+    mutationFn: (ids: string[]) => api.bulkDeleteClients(ids),
+    onSuccess: async (result) => {
+      await invalidate();
+      onDeleted(result.message);
+      onOpenChange(false);
+    },
+  });
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onOpenChange(false);
+      }}
+    >
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Delete selected clients?</DialogTitle>
+          <DialogDescription>
+            {open
+              ? `Are you sure you want to delete ${clients.length} ${
+                  clients.length === 1 ? "client" : "clients"
+                } (${clients.map((client) => client.name).join(", ")})? This removes them and their saved sign-in details from this server. This cannot be undone.`
+              : ""}
+          </DialogDescription>
+        </DialogHeader>
+        {mutation.isError ? (
+          <Alert variant="destructive">
+            <AlertTitle>Could not delete the selected clients</AlertTitle>
+            <AlertDescription>
+              {errorText(mutation.error, "Please try again.")}
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => onOpenChange(false)}
+            disabled={mutation.isPending}
+          >
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            disabled={!open || mutation.isPending}
+            onClick={() => {
+              if (open) mutation.mutate(clients.map((client) => client.id));
+            }}
+          >
+            <Trash2 aria-hidden="true" />
+            {mutation.isPending ? "Deleting…" : "Delete clients"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+interface ClientHistoryDialogProps {
+  client: Client | null;
+  onOpenChange: (open: boolean) => void;
+}
+
+function ClientHistoryDialog({ client, onOpenChange }: ClientHistoryDialogProps) {
+  const historyQuery = useClientHistory(client?.id ?? null, client !== null);
+
+  return (
+    <Dialog
+      open={client !== null}
+      onOpenChange={(next) => {
+        if (!next) onOpenChange(false);
+      }}
+    >
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>
+            {client ? `${client.name} history` : "Client history"}
+          </DialogTitle>
+          <DialogDescription>
+            {client
+              ? `${client.pan || "No PAN/TAN"} | saved download results and portal runs.`
+              : ""}
+          </DialogDescription>
+        </DialogHeader>
+
+        {historyQuery.isPending ? (
+          <p className="text-sm text-muted-foreground">Loading history…</p>
+        ) : historyQuery.isError ? (
+          <Alert variant="destructive">
+            <AlertTitle>Could not load the client history</AlertTitle>
+            <AlertDescription className="space-y-2">
+              <p>
+                {errorText(
+                  historyQuery.error,
+                  "Something went wrong. Please try again.",
+                )}
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void historyQuery.refetch()}
+              >
+                Try again
+              </Button>
+            </AlertDescription>
+          </Alert>
+        ) : historyQuery.data ? (
+          <div className="space-y-5">
+            <section aria-label="Download history" className="space-y-2">
+              <h3 className="text-sm font-semibold">Download history</h3>
+              {historyQuery.data.downloads.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  No downloads recorded yet.
+                </p>
+              ) : (
+                historyQuery.data.downloads.map((group) => (
+                  <div key={`downloads-${group.year}`} className="space-y-1">
+                    <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      {group.year}
+                    </h4>
+                    <ul className="space-y-1">
+                      {group.entries.map((entry) => (
+                        <li
+                          key={`${group.year}-${entry.doc_type}`}
+                          className="flex flex-wrap items-start justify-between gap-2 rounded-md border bg-background p-3 text-sm"
+                        >
+                          <div>
+                            <p className="font-medium">{entry.label}</p>
+                            <p className="text-xs text-muted-foreground">
+                              {formatHistoryTime(entry.ts)}
+                            </p>
+                          </div>
+                          <Badge variant={historyBadgeVariant(entry.category)}>
+                            {entry.status_label}
+                          </Badge>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))
+              )}
+            </section>
+
+            <section aria-label="Portal runs" className="space-y-2">
+              <h3 className="text-sm font-semibold">
+                Portal runs ({historyQuery.data.total_runs})
+              </h3>
+              {historyQuery.data.runs.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  No portal runs recorded yet.
+                </p>
+              ) : (
+                historyQuery.data.runs.map((group) => (
+                  <div key={`runs-${group.year}`} className="space-y-1">
+                    <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      {group.year}
+                    </h4>
+                    <ol className="space-y-1">
+                      {group.entries.map((entry, index) => (
+                        <li
+                          key={`${group.year}-${entry.ts}-${index}`}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-background px-3 py-2 text-sm"
+                        >
+                          <span>{formatHistoryTime(entry.ts)}</span>
+                          <span className="text-muted-foreground">
+                            {entry.status || "Finished"}
+                          </span>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                ))
+              )}
+            </section>
+          </div>
+        ) : null}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function SortHeader({
   label,
   sortKey,
@@ -536,11 +779,18 @@ export function ClientsPage() {
   const [search, setSearch] = useState(querySearch);
   const [groupFilter, setGroupFilter] = useState<string>(ALL_GROUPS);
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
+  const [downloadStatusFilter, setDownloadStatusFilter] =
+    useState<DownloadStatusFilter>("all");
+  const [historyYear, setHistoryYear] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("name");
   const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
   const [formOpen, setFormOpen] = useState(false);
   const [editingClient, setEditingClient] = useState<Client | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Client | null>(null);
+  const [historyClient, setHistoryClient] = useState<Client | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkGroup, setBulkGroup] = useState("");
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [importResult, setImportResult] = useState<ImportClientsResult | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -550,6 +800,18 @@ export function ClientsPage() {
   }, [querySearch]);
 
   const clients = clientsQuery.data?.clients ?? [];
+  const historyQuery = useClientsHistory(historyYear);
+  const historyYears = historyQuery.data?.years ?? [];
+  const selectedYear = historyYear || historyQuery.data?.year || "";
+  const historyByClient = historyQuery.data?.clients;
+
+  useEffect(() => {
+    const known = new Set(clients.map((client) => client.id));
+    setSelectedIds((current) => {
+      const next = current.filter((id) => known.has(id));
+      return next.length === current.length ? current : next;
+    });
+  }, [clients]);
 
   const groups = useMemo(() => {
     const ordered: string[] = [];
@@ -569,6 +831,10 @@ export function ClientsPage() {
     const rows = clients.filter((client) => {
       if (groupFilter !== ALL_GROUPS && client.group !== groupFilter) return false;
       if (!matchesSource(client, sourceFilter)) return false;
+      if (downloadStatusFilter !== "all" && historyByClient) {
+        const category = historyByClient[client.id]?.category ?? "not_run";
+        if (category !== downloadStatusFilter) return false;
+      }
       if (!needle) return true;
       return [client.name, client.pan, client.email, client.group].some((value) =>
         value.toLowerCase().includes(needle),
@@ -578,7 +844,16 @@ export function ClientsPage() {
     return [...rows].sort(
       (a, b) => sortValue(a, sortKey).localeCompare(sortValue(b, sortKey)) * factor,
     );
-  }, [clients, search, groupFilter, sourceFilter, sortKey, sortDirection]);
+  }, [
+    clients,
+    search,
+    groupFilter,
+    sourceFilter,
+    downloadStatusFilter,
+    historyByClient,
+    sortKey,
+    sortDirection,
+  ]);
 
   const importMutation = useMutation({
     mutationFn: (file: File) => api.importClients(file),
@@ -587,6 +862,42 @@ export function ClientsPage() {
       await invalidate();
     },
   });
+
+  const bulkGroupMutation = useMutation({
+    mutationFn: (vars: { ids: string[]; group: string }) =>
+      api.bulkGroupClients(vars.ids, vars.group),
+    onSuccess: async (result) => {
+      await invalidate();
+      setSelectedIds([]);
+      setBulkGroup("");
+      setNotice(result.message);
+    },
+  });
+
+  const selectedClients = useMemo(
+    () => clients.filter((client) => selectedIds.includes(client.id)),
+    [clients, selectedIds],
+  );
+
+  function toggleSelected(id: string) {
+    setSelectedIds((current) =>
+      current.includes(id)
+        ? current.filter((entry) => entry !== id)
+        : [...current, id],
+    );
+  }
+
+  function toggleAllVisible() {
+    const visibleIds = filtered.map((client) => client.id);
+    const allSelected =
+      visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
+    setSelectedIds((current) => {
+      if (allSelected) {
+        return current.filter((id) => !visibleIds.includes(id));
+      }
+      return Array.from(new Set([...current, ...visibleIds]));
+    });
+  }
 
   function toggleSort(key: SortKey) {
     if (key === sortKey) {
@@ -611,10 +922,14 @@ export function ClientsPage() {
     setSearch("");
     setGroupFilter(ALL_GROUPS);
     setSourceFilter("all");
+    setDownloadStatusFilter("all");
   }
 
   const hasActiveFilters =
-    search.trim() !== "" || groupFilter !== ALL_GROUPS || sourceFilter !== "all";
+    search.trim() !== "" ||
+    groupFilter !== ALL_GROUPS ||
+    sourceFilter !== "all" ||
+    downloadStatusFilter !== "all";
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-6">
@@ -720,11 +1035,11 @@ export function ClientsPage() {
         <CardHeader>
           <CardTitle className="text-base">Find a client</CardTitle>
           <CardDescription>
-            Search by name, PAN/TAN, email or group, then filter by group or
-            source.
+            Search by name, PAN/TAN, email or group, then filter by group,
+            source or last download status.
           </CardDescription>
         </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-3">
+        <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
           <div className="space-y-2">
             <Label htmlFor="clients-search">Search clients</Label>
             <Input
@@ -768,8 +1083,137 @@ export function ClientsPage() {
               </SelectContent>
             </Select>
           </div>
+          <div className="space-y-2">
+            <Label htmlFor="clients-history-year">History year</Label>
+            <Select
+              value={selectedYear}
+              onValueChange={setHistoryYear}
+              disabled={historyYears.length === 0}
+            >
+              <SelectTrigger id="clients-history-year" aria-label="History year">
+                <SelectValue placeholder="Choose a year" />
+              </SelectTrigger>
+              <SelectContent>
+                {historyYears.map((year) => (
+                  <SelectItem key={year} value={year}>
+                    {year}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="clients-status-filter">Download status</Label>
+            <Select
+              value={downloadStatusFilter}
+              onValueChange={(value) =>
+                setDownloadStatusFilter(value as DownloadStatusFilter)
+              }
+            >
+              <SelectTrigger id="clients-status-filter" aria-label="Filter by download status">
+                <SelectValue placeholder="All statuses" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All statuses</SelectItem>
+                <SelectItem value="downloaded">Downloaded</SelectItem>
+                <SelectItem value="failed">Failed</SelectItem>
+                <SelectItem value="partial">Partially completed</SelectItem>
+                <SelectItem value="queued">Requested</SelectItem>
+                <SelectItem value="not_run">Not run yet</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
         </CardContent>
       </Card>
+
+      {historyQuery.isError ? (
+        <Alert variant="warning">
+          <AlertTriangle aria-hidden="true" />
+          <AlertTitle>Could not load download history</AlertTitle>
+          <AlertDescription>
+            {errorText(
+              historyQuery.error,
+              "The client list still works, but last download statuses are not available.",
+            )}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {selectedIds.length > 0 ? (
+        <Card aria-label="Bulk client actions">
+          <CardContent className="flex flex-wrap items-end gap-3 p-4">
+            <p className="mr-auto text-sm font-medium">
+              {selectedIds.length}{" "}
+              {selectedIds.length === 1 ? "client" : "clients"} selected
+            </p>
+            <div className="min-w-[13rem] space-y-1">
+              <Label htmlFor="clients-bulk-group">Group for selected clients</Label>
+              <Input
+                id="clients-bulk-group"
+                value={bulkGroup}
+                onChange={(event) => setBulkGroup(event.target.value)}
+                placeholder="Sample Group"
+                list="clients-bulk-groups"
+              />
+              <datalist id="clients-bulk-groups">
+                {groups.map((group) => (
+                  <option key={group} value={group} />
+                ))}
+              </datalist>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              disabled={!bulkGroup.trim() || bulkGroupMutation.isPending}
+              onClick={() =>
+                bulkGroupMutation.mutate({
+                  ids: selectedIds,
+                  group: bulkGroup.trim(),
+                })
+              }
+            >
+              {bulkGroupMutation.isPending ? "Saving…" : "Add to group"}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={bulkGroupMutation.isPending}
+              onClick={() =>
+                bulkGroupMutation.mutate({ ids: selectedIds, group: "" })
+              }
+            >
+              Remove from group
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => setSelectedIds([])}
+            >
+              Clear selection
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="destructive"
+              onClick={() => setBulkDeleteOpen(true)}
+            >
+              <Trash2 aria-hidden="true" />
+              Delete selected
+            </Button>
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {bulkGroupMutation.isError ? (
+        <Alert variant="destructive">
+          <AlertTitle>Could not update the selected clients</AlertTitle>
+          <AlertDescription>
+            {errorText(bulkGroupMutation.error, "Please try again.")}
+          </AlertDescription>
+        </Alert>
+      ) : null}
 
       {clientsQuery.isPending ? (
         <div className="space-y-3" aria-label="Loading clients">
@@ -814,10 +1258,23 @@ export function ClientsPage() {
         <Card>
           <CardContent className="p-0">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[760px] text-sm">
+              <table className="w-full min-w-[960px] text-sm">
                 <caption className="sr-only">Clients saved on this server</caption>
                 <thead>
                   <tr className="border-b bg-muted/50">
+                    <th scope="col" className="w-8 px-3 py-2 text-left font-medium">
+                      <input
+                        type="checkbox"
+                        className="size-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        aria-label="Select all visible clients"
+                        checked={
+                          filtered.length > 0 &&
+                          filtered.every((client) => selectedIds.includes(client.id))
+                        }
+                        disabled={filtered.length === 0}
+                        onChange={toggleAllVisible}
+                      />
+                    </th>
                     <SortHeader
                       label="Name"
                       sortKey="name"
@@ -861,13 +1318,28 @@ export function ClientsPage() {
                       onSort={toggleSort}
                     />
                     <th scope="col" className="px-3 py-2 text-left font-medium">
+                      Download
+                    </th>
+                    <th scope="col" className="px-3 py-2 text-left font-medium">
                       Actions
                     </th>
                   </tr>
                 </thead>
                 <tbody>
-                  {filtered.map((client) => (
+                  {filtered.map((client) => {
+                    const history: ClientHistorySummary | undefined =
+                      historyByClient?.[client.id];
+                    return (
                     <tr key={client.id} className="border-b last:border-0">
+                      <td className="px-3 py-2">
+                        <input
+                          type="checkbox"
+                          className="size-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          aria-label={`Select ${client.name}`}
+                          checked={selectedIds.includes(client.id)}
+                          onChange={() => toggleSelected(client.id)}
+                        />
+                      </td>
                       <td className="px-3 py-2 font-medium">{client.name}</td>
                       <td className="px-3 py-2 font-mono text-xs">{client.pan}</td>
                       <td className="px-3 py-2">{client.group || "—"}</td>
@@ -893,7 +1365,28 @@ export function ClientsPage() {
                         </Badge>
                       </td>
                       <td className="px-3 py-2">
-                        <span className="flex gap-1">
+                        {history ? (
+                          <Badge variant={historyBadgeVariant(history.category)}>
+                            {history.status_label}
+                          </Badge>
+                        ) : historyQuery.isPending ? (
+                          <span className="text-xs text-muted-foreground">…</span>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">—</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2">
+                        <span className="flex flex-wrap gap-1">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            aria-label={`History for ${client.name}`}
+                            onClick={() => setHistoryClient(client)}
+                          >
+                            <History aria-hidden="true" />
+                            History
+                          </Button>
                           <Button
                             type="button"
                             variant="outline"
@@ -920,7 +1413,8 @@ export function ClientsPage() {
                         </span>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -959,6 +1453,23 @@ export function ClientsPage() {
           if (!open) setDeleteTarget(null);
         }}
         onDeleted={(message) => setNotice(message)}
+      />
+      <ClientHistoryDialog
+        client={historyClient}
+        onOpenChange={(open) => {
+          if (!open) setHistoryClient(null);
+        }}
+      />
+      <BulkDeleteClientsDialog
+        clients={bulkDeleteOpen ? selectedClients : []}
+        onOpenChange={(open) => {
+          if (!open) setBulkDeleteOpen(false);
+        }}
+        onDeleted={(message) => {
+          setSelectedIds([]);
+          setBulkDeleteOpen(false);
+          setNotice(message);
+        }}
       />
     </div>
   );

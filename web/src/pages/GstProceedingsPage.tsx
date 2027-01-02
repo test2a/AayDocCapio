@@ -15,6 +15,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ProceedingsSyncPanel } from "@/components/workspace/ProceedingsSyncPanel";
 import { ApiError, api, gstProceedingsFileUrl } from "@/lib/api";
 import { queryKeys, useGstProceedings } from "@/lib/hooks";
 import { cn } from "@/lib/utils";
@@ -622,6 +623,13 @@ export function GstProceedingsPage() {
           ) : null}
         </div>
       </div>
+
+      <ProceedingsSyncPanel
+        module="gst"
+        caseHref={(caseId) =>
+          `/gst/proceedings?case=${encodeURIComponent(caseId)}`
+        }
+      />
 
       {proceedingsQuery.isPending ? (
         <div className="space-y-3" aria-label="Loading GST proceedings">

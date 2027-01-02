@@ -37,6 +37,9 @@ import type {
   LitigationHistoryEntry,
   LitigationMatter,
   LitigationOverviewResponse,
+  LitigationTribunalCase,
+  LitigationTribunalModule,
+  LitigationTribunalOptions,
 } from "@/types";
 
 const MODULE_ORDER = ["it", "gst", "tds", "mca", "itat", "gstat", "cestat"];
@@ -48,6 +51,197 @@ const FEE_STATUSES = [
   "outstanding",
   "reimbursed",
 ] as const;
+
+const TRIBUNAL_MODULES: LitigationTribunalModule[] = ["itat", "gstat", "cestat"];
+const TRIBUNAL_LABELS: Record<LitigationTribunalModule, string> = {
+  itat: "ITAT",
+  gstat: "GSTAT",
+  cestat: "CESTAT",
+};
+
+type TribunalOptionPair = [string, string];
+
+const FALLBACK_TRIBUNAL_OPTIONS: LitigationTribunalOptions = {
+  itat: {
+    bench: [
+      ["Agra", "203"], ["Ahmedabad", "205"], ["Allahabad", "207"], ["Amritsar", "209"],
+      ["Bangalore", "211"], ["Chandigarh", "215"], ["Chennai", "217"], ["Cochin", "219"],
+      ["Cuttack", "221"], ["Dehradun", "260"], ["Delhi", "201"], ["Guwahati", "223"],
+      ["Hyderabad", "225"], ["Indore", "227"], ["Jabalpur", "229"], ["Jaipur", "231"],
+      ["Jodhpur", "233"], ["Kolkata", "235"], ["Lucknow", "237"], ["Mumbai", "199"],
+      ["Nagpur", "239"], ["Panaji", "241"], ["Patna", "243"], ["Pune", "245"],
+      ["Raipur", "247"], ["Rajkot", "249"], ["Ranchi", "251"], ["Surat", "256"],
+      ["Varanasi", "258"], ["Visakhapatnam", "253"],
+    ],
+    appeal_type: [
+      ["Income Tax Appeal", "ITA"], ["Cross Objection", "CO"],
+      ["Income Tax (Search & Seizure) Appeal", "ITSSA"],
+      ["Income Tax (Transfer Pricing) Appeal", "ITTPA"],
+      ["Income Tax (International Taxation) Appeal", "ITITA"],
+      ["Wealth Tax Appeal", "WTA"], ["Black Money Appeal", "BMA"],
+      ["Gift Tax Appeal", "GTA"], ["Stay Application", "SA"],
+      ["Miscellaneous Application", "MA"],
+    ],
+  },
+  gstat: {
+    bench: [
+      ["Delhi", "7"], ["Ahmedabad", "8"], ["Bengaluru", "17"], ["Chennai", "32"],
+      ["Hyderabad", "36"], ["Jaipur", "30"], ["Kolkata", "43"], ["Lucknow", "37"],
+      ["Mumbai", "21"], ["Prayagraj", "41"],
+    ],
+    case_type: [
+      ["Appeal", "1"], ["Rectification of Mistake", "2"],
+      ["Condonation of Delay", "3"], ["Miscellaneous Application", "8"],
+    ],
+    search_type: [["Filing No", "1"], ["Case Number", "3"]],
+    fetched: "",
+  },
+  cestat: {
+    bench: [
+      ["Delhi", "delhi"], ["Chandigarh", "chandigarh"], ["Mumbai", "mumbai"],
+      ["Ahmedabad", "ahmedabad"], ["Bangalore", "bangalore"], ["Allahabad", "allahabad"],
+      ["Kolkata", "kolkata"], ["Chennai", "chennai"], ["Hyderabad", "hyderabad"],
+    ],
+    search_by: [["Diary No", "dno"], ["Case No", "cno"]],
+    case_type: [
+      ["Customs", "1"], ["Excise", "2"], ["Service Tax", "3"],
+      ["Anti-dumping", "4"], ["Central Sale Tax", "5"],
+    ],
+  },
+};
+
+type TribunalFormState = {
+  bench: string;
+  appealType: string;
+  appealNumber: string;
+  year: string;
+  clientName: string;
+  notes: string;
+  caseType: string;
+  searchType: string;
+  searchValue: string;
+  searchBy: string;
+  number: string;
+};
+
+function firstOptionValue(options: TribunalOptionPair[] | undefined): string {
+  return options && options.length > 0 ? options[0][1] : "";
+}
+
+function emptyTribunalForm(
+  module: LitigationTribunalModule,
+  options: LitigationTribunalOptions,
+): TribunalFormState {
+  const year = String(new Date().getFullYear());
+  if (module === "itat") {
+    return {
+      bench: firstOptionValue(options.itat.bench),
+      appealType: firstOptionValue(options.itat.appeal_type),
+      appealNumber: "",
+      year,
+      clientName: "",
+      notes: "",
+      caseType: "",
+      searchType: "",
+      searchValue: "",
+      searchBy: "",
+      number: "",
+    };
+  }
+  if (module === "gstat") {
+    return {
+      bench: firstOptionValue(options.gstat.bench),
+      appealType: "",
+      appealNumber: "",
+      year,
+      clientName: "",
+      notes: "",
+      caseType: firstOptionValue(options.gstat.case_type),
+      searchType: firstOptionValue(options.gstat.search_type),
+      searchValue: "",
+      searchBy: "",
+      number: "",
+    };
+  }
+  return {
+    bench: firstOptionValue(options.cestat.bench),
+    appealType: "",
+    appealNumber: "",
+    year,
+    clientName: "",
+    notes: "",
+    caseType: firstOptionValue(options.cestat.case_type),
+    searchType: "",
+    searchValue: "",
+    searchBy: firstOptionValue(options.cestat.search_by),
+    number: "",
+  };
+}
+
+function validateTribunalForm(
+  module: LitigationTribunalModule,
+  form: TribunalFormState,
+): string | null {
+  if (module === "itat") {
+    if (!form.bench) return "Choose a valid ITAT bench.";
+    if (!form.appealType) return "Choose a valid appeal type.";
+    if (!form.appealNumber.trim()) return "Enter the appeal number.";
+    if (!form.year.trim()) return "Enter the year.";
+    return null;
+  }
+  if (module === "gstat") {
+    if (!form.bench.trim()) return "Choose a valid GSTAT bench.";
+    if (!form.caseType) return "Choose a valid case type.";
+    if (!form.searchType) return "Choose a valid search type.";
+    if (!form.searchValue.trim()) return "Enter the search value.";
+    if (!form.year.trim()) return "Enter the year.";
+    return null;
+  }
+  if (!form.bench) return "Choose a valid CESTAT bench.";
+  if (!form.searchBy) return "Choose Diary No or Case No.";
+  if (!/^\d{1,6}$/.test(form.number.trim())) {
+    return "Number must be 1 to 6 digits.";
+  }
+  if (!/^\d{4}$/.test(form.year.trim())) return "Year must be 4 digits.";
+  if (!form.caseType) return "Choose a valid case type.";
+  return null;
+}
+
+function tribunalPayload(
+  module: LitigationTribunalModule,
+  form: TribunalFormState,
+): Record<string, string> {
+  if (module === "itat") {
+    return {
+      bench: form.bench,
+      appeal_type: form.appealType,
+      appeal_number: form.appealNumber.trim(),
+      year: form.year.trim(),
+      client_name: form.clientName.trim(),
+      notes: form.notes.trim(),
+    };
+  }
+  if (module === "gstat") {
+    return {
+      bench: form.bench.trim(),
+      case_type: form.caseType,
+      search_type: form.searchType,
+      search_value: form.searchValue.trim(),
+      year: form.year.trim(),
+      client_name: form.clientName.trim(),
+      notes: form.notes.trim(),
+    };
+  }
+  return {
+    bench: form.bench,
+    search_by: form.searchBy,
+    case_type: form.caseType,
+    number: form.number.trim(),
+    year: form.year.trim(),
+    client_name: form.clientName.trim(),
+    notes: form.notes.trim(),
+  };
+}
 
 const HISTORY_LABELS: Record<string, string> = {
   closed: "Case closed",
@@ -319,11 +513,13 @@ function CaseDetailPanel({
   events,
   historyEntries,
   matters,
+  manualHearings,
   busy,
   onSetState,
   onMarkReplied,
   onLinkMatter,
   onAddHearing,
+  onRemoveHearing,
   onAddNote,
   onOpenCase,
 }: {
@@ -331,11 +527,13 @@ function CaseDetailPanel({
   events: LitigationEvent[];
   historyEntries: LitigationHistoryEntry[];
   matters: LitigationMatter[];
+  manualHearings: string[];
   busy: string;
   onSetState: (body: { case_uid: string; closed?: boolean; ignored?: boolean }) => Promise<boolean>;
   onMarkReplied: (caseUid: string) => Promise<boolean>;
   onLinkMatter: (caseUid: string, matterId: string) => Promise<boolean>;
   onAddHearing: (caseUid: string, dateLabel: string) => Promise<boolean>;
+  onRemoveHearing: (caseUid: string, dateLabel: string) => Promise<boolean>;
   onAddNote: (caseUid: string, note: string) => Promise<boolean>;
   onOpenCase: () => void;
 }) {
@@ -582,6 +780,28 @@ function CaseDetailPanel({
                 Add hearing
               </Button>
             </div>
+            {manualHearings.length > 0 ? (
+              <ul className="space-y-1 pt-1" aria-label="Saved hearing dates">
+                {manualHearings.map((label) => (
+                  <li
+                    key={label}
+                    className="flex items-center justify-between gap-2 rounded border bg-muted/20 px-2 py-1 text-xs"
+                  >
+                    <span>{label}</span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={busy === "hearing-remove"}
+                      aria-label={`Remove hearing ${label}`}
+                      onClick={() => void onRemoveHearing(caseItem.uid, label)}
+                    >
+                      Remove
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
           </div>
           <div className="space-y-1">
             <Label htmlFor="case-note" className="text-xs">
@@ -750,6 +970,21 @@ export function LitigationPage() {
   const [feeNote, setFeeNote] = useState("");
   const [feeError, setFeeError] = useState<string | null>(null);
 
+  // Tribunal case state (ITAT / GSTAT / CESTAT).
+  const [tribunalOptions, setTribunalOptions] = useState<LitigationTribunalOptions>(
+    FALLBACK_TRIBUNAL_OPTIONS,
+  );
+  const [tribunalOptionsLoaded, setTribunalOptionsLoaded] = useState(false);
+  const [tribunalOptionsNote, setTribunalOptionsNote] = useState("");
+  const [showTribunalForm, setShowTribunalForm] = useState(false);
+  const [editingTribunalId, setEditingTribunalId] = useState("");
+  const [tribunalModule, setTribunalModule] = useState<LitigationTribunalModule>("itat");
+  const [tribunalForm, setTribunalForm] = useState<TribunalFormState>(() =>
+    emptyTribunalForm("itat", FALLBACK_TRIBUNAL_OPTIONS),
+  );
+  const [tribunalFormError, setTribunalFormError] = useState<string | null>(null);
+  const [confirmDeleteTribunal, setConfirmDeleteTribunal] = useState(false);
+
   useEffect(() => {
     if (
       requestedTab === "dashboard" ||
@@ -796,6 +1031,185 @@ export function LitigationPage() {
         errorText(error, "Something went wrong. Please try again."),
       );
       return false;
+    } finally {
+      setBusy("");
+    }
+  }
+
+  function tribunalRowsFor(module: string): LitigationTribunalCase[] {
+    if (module === "itat") return (data.itat_cases ?? []) as unknown as LitigationTribunalCase[];
+    if (module === "gstat") return (data.gstat_cases ?? []) as unknown as LitigationTribunalCase[];
+    if (module === "cestat") return (data.cestat_cases ?? []) as unknown as LitigationTribunalCase[];
+    return [];
+  }
+
+  function rawTribunalRow(caseItem: LitigationCase | null): LitigationTribunalCase | null {
+    if (!caseItem) return null;
+    if (!TRIBUNAL_MODULES.includes(caseItem.module as LitigationTribunalModule)) {
+      return null;
+    }
+    return (
+      tribunalRowsFor(caseItem.module).find(
+        (row) => String(row.id || "") === caseItem.native_id,
+      ) ?? null
+    );
+  }
+
+  async function loadTribunalOptions(): Promise<LitigationTribunalOptions> {
+    if (tribunalOptionsLoaded) return tribunalOptions;
+    setTribunalOptionsLoaded(true);
+    try {
+      const options = await api.getLitigationTribunalOptions();
+      setTribunalOptions(options);
+      setTribunalOptionsNote("");
+      return options;
+    } catch {
+      setTribunalOptions(FALLBACK_TRIBUNAL_OPTIONS);
+      setTribunalOptionsNote(
+        "The portal lists could not be loaded. The built-in tribunal lists are being used.",
+      );
+      return FALLBACK_TRIBUNAL_OPTIONS;
+    }
+  }
+
+  async function openAddTribunalCase(moduleDefault?: LitigationTribunalModule) {
+    const loadedOptions = await loadTribunalOptions();
+    const fromFilter = TRIBUNAL_MODULES.includes(moduleFilter as LitigationTribunalModule)
+      ? (moduleFilter as LitigationTribunalModule)
+      : null;
+    const module = moduleDefault ?? fromFilter ?? "itat";
+    setTribunalModule(module);
+    setTribunalForm(emptyTribunalForm(module, loadedOptions));
+    setEditingTribunalId("");
+    setTribunalFormError(null);
+    setConfirmDeleteTribunal(false);
+    setFeedback(null);
+    setActionError(null);
+    setShowTribunalForm(true);
+  }
+
+  function startEditTribunal(caseItem: LitigationCase | null) {
+    const raw = rawTribunalRow(caseItem);
+    if (!caseItem || !raw) {
+      setActionError("The stored tribunal record could not be found.");
+      return;
+    }
+    const module = caseItem.module as LitigationTribunalModule;
+    void loadTribunalOptions();
+    setTribunalModule(module);
+    setTribunalForm({
+      bench: String(raw.bench ?? ""),
+      appealType: String(raw.appeal_type ?? ""),
+      appealNumber: String(raw.appeal_number_raw || raw.appeal_number || ""),
+      year: String(raw.year ?? ""),
+      clientName: String(raw.client_name ?? ""),
+      notes: String(raw.notes ?? ""),
+      caseType: String(raw.case_type ?? ""),
+      searchType: String(raw.search_type ?? ""),
+      searchValue: String(raw.search_value ?? ""),
+      searchBy: String(raw.search_by ?? ""),
+      number: String(raw.number ?? ""),
+    });
+    setEditingTribunalId(raw.id);
+    setTribunalFormError(null);
+    setConfirmDeleteTribunal(false);
+    setFeedback(null);
+    setActionError(null);
+    setShowTribunalForm(true);
+  }
+
+  async function submitTribunalForm(event: React.FormEvent) {
+    event.preventDefault();
+    setTribunalFormError(null);
+    const validation = validateTribunalForm(tribunalModule, tribunalForm);
+    if (validation) {
+      setTribunalFormError(validation);
+      return;
+    }
+    setBusy("tribunal");
+    setFeedback(null);
+    setActionError(null);
+    try {
+      const payload = tribunalPayload(tribunalModule, tribunalForm);
+      if (editingTribunalId) {
+        await api.updateLitigationTribunalCase(
+          tribunalModule,
+          editingTribunalId,
+          payload,
+        );
+      } else {
+        await api.createLitigationTribunalCase(tribunalModule, payload);
+      }
+      await queryClient.invalidateQueries({ queryKey: queryKeys.litigation });
+      setFeedback(editingTribunalId ? "Tribunal case updated." : "Tribunal case added.");
+      setShowTribunalForm(false);
+      setEditingTribunalId("");
+      setTribunalFormError(null);
+    } catch (error) {
+      setTribunalFormError(
+        errorText(error, "Could not save the tribunal case. Please try again."),
+      );
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function deleteSelectedTribunal() {
+    if (!tribunalSelectedCase) return;
+    if (!TRIBUNAL_MODULES.includes(tribunalSelectedCase.module as LitigationTribunalModule)) {
+      setActionError("This is not a tribunal case.");
+      return;
+    }
+    setBusy("tribunal-delete");
+    setFeedback(null);
+    setActionError(null);
+    try {
+      await api.deleteLitigationTribunalCase(
+        tribunalSelectedCase.module as LitigationTribunalModule,
+        tribunalSelectedCase.native_id,
+      );
+      await queryClient.invalidateQueries({ queryKey: queryKeys.litigation });
+      setConfirmDeleteTribunal(false);
+      setFeedback("Tribunal case removed.");
+      if (editingTribunalId === tribunalSelectedCase.native_id) {
+        setShowTribunalForm(false);
+        setEditingTribunalId("");
+      }
+    } catch (error) {
+      setActionError(
+        errorText(error, "Could not remove the tribunal case. Please try again."),
+      );
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function fetchSelectedTribunal() {
+    if (!tribunalSelectedCase) return;
+    if (!TRIBUNAL_MODULES.includes(tribunalSelectedCase.module as LitigationTribunalModule)) {
+      setActionError("This is not a tribunal case.");
+      return;
+    }
+    setBusy("tribunal-fetch");
+    setFeedback(null);
+    setActionError(null);
+    try {
+      const result = await api.fetchLitigationTribunalCase(
+        tribunalSelectedCase.module as LitigationTribunalModule,
+        tribunalSelectedCase.native_id,
+      );
+      await queryClient.invalidateQueries({ queryKey: queryKeys.litigation });
+      if (result.ok) {
+        setFeedback(result.message || "Case status refreshed.");
+      } else {
+        setActionError(
+          result.message || "The fetch did not complete. Please try again.",
+        );
+      }
+    } catch (error) {
+      setActionError(
+        errorText(error, "The fetch did not complete. Please try again."),
+      );
     } finally {
       setBusy("");
     }
@@ -1467,6 +1881,7 @@ export function LitigationPage() {
         events={events}
         historyEntries={caseHistoryEntries(history, caseItem.uid)}
         matters={matters}
+        manualHearings={data.hearings?.[caseItem.uid] ?? []}
         busy={busy}
         onSetState={(body) =>
           runAction(
@@ -1500,6 +1915,14 @@ export function LitigationPage() {
             "hearing",
             () => api.addLitigationHearing({ case_uid: caseUid, date_label: dateLabel }),
             "Hearing added.",
+          )
+        }
+        onRemoveHearing={(caseUid, dateLabel) =>
+          runAction(
+            "hearing-remove",
+            () =>
+              api.removeLitigationHearing({ case_uid: caseUid, date_label: dateLabel }),
+            "Hearing removed.",
           )
         }
         onAddNote={(caseUid, note) =>
@@ -2554,10 +2977,296 @@ export function LitigationPage() {
     );
   }
 
+  function renderTribunalForm() {
+    const optionItems = (options: TribunalOptionPair[], value: string) => (
+      <>
+        {value && !options.some(([, optionValue]) => optionValue === value) ? (
+          <option value={value}>{value}</option>
+        ) : null}
+        {options.map(([label, optionValue]) => (
+          <option key={optionValue} value={optionValue}>
+            {label}
+          </option>
+        ))}
+      </>
+    );
+    const setField = (key: keyof TribunalFormState, value: string) => {
+      setTribunalForm((current) => ({ ...current, [key]: value }));
+      setTribunalFormError(null);
+    };
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">
+            {editingTribunalId ? "Edit tribunal case" : "Add tribunal case"}
+          </CardTitle>
+          <CardDescription>
+            Add bench, case number and year, then use Fetch / Refresh to read
+            the current status and next hearing from the tribunal portal.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form className="space-y-4" onSubmit={submitTribunalForm} noValidate>
+            <div className="space-y-1">
+              <Label htmlFor="tribunal-forum">Tribunal forum</Label>
+              <select
+                id="tribunal-forum"
+                className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                value={tribunalModule}
+                disabled={Boolean(editingTribunalId)}
+                onChange={(event) => {
+                  const module = event.target.value as LitigationTribunalModule;
+                  setTribunalModule(module);
+                  setTribunalForm(emptyTribunalForm(module, tribunalOptions));
+                  setTribunalFormError(null);
+                }}
+              >
+                {TRIBUNAL_MODULES.map((module) => (
+                  <option key={module} value={module}>
+                    {TRIBUNAL_LABELS[module]}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {tribunalOptionsNote ? (
+              <p className="text-xs text-muted-foreground">{tribunalOptionsNote}</p>
+            ) : null}
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1">
+                <Label htmlFor="tribunal-bench">Bench</Label>
+                <select
+                  id="tribunal-bench"
+                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  value={tribunalForm.bench}
+                  onChange={(event) => setField("bench", event.target.value)}
+                >
+                  {optionItems(
+                    tribunalModule === "itat"
+                      ? tribunalOptions.itat.bench
+                      : tribunalModule === "gstat"
+                        ? tribunalOptions.gstat.bench
+                        : tribunalOptions.cestat.bench,
+                    tribunalForm.bench,
+                  )}
+                </select>
+              </div>
+
+              {tribunalModule === "itat" ? (
+                <>
+                  <div className="space-y-1">
+                    <Label htmlFor="tribunal-appeal-type">Appeal type</Label>
+                    <select
+                      id="tribunal-appeal-type"
+                      className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      value={tribunalForm.appealType}
+                      onChange={(event) => setField("appealType", event.target.value)}
+                    >
+                      {optionItems(
+                        tribunalOptions.itat.appeal_type,
+                        tribunalForm.appealType,
+                      )}
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="tribunal-appeal-number">Appeal number</Label>
+                    <Input
+                      id="tribunal-appeal-number"
+                      value={tribunalForm.appealNumber}
+                      onChange={(event) =>
+                        setField("appealNumber", event.target.value)
+                      }
+                      placeholder="e.g. 302"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="tribunal-year">Year</Label>
+                    <Input
+                      id="tribunal-year"
+                      value={tribunalForm.year}
+                      onChange={(event) => setField("year", event.target.value)}
+                      placeholder="e.g. 2026"
+                    />
+                  </div>
+                </>
+              ) : null}
+
+              {tribunalModule === "gstat" ? (
+                <>
+                  <div className="space-y-1">
+                    <Label htmlFor="tribunal-case-type">Case type</Label>
+                    <select
+                      id="tribunal-case-type"
+                      className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      value={tribunalForm.caseType}
+                      onChange={(event) => setField("caseType", event.target.value)}
+                    >
+                      {optionItems(
+                        tribunalOptions.gstat.case_type,
+                        tribunalForm.caseType,
+                      )}
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="tribunal-search-type">Search type</Label>
+                    <select
+                      id="tribunal-search-type"
+                      className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      value={tribunalForm.searchType}
+                      onChange={(event) => setField("searchType", event.target.value)}
+                    >
+                      {optionItems(
+                        tribunalOptions.gstat.search_type,
+                        tribunalForm.searchType,
+                      )}
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="tribunal-search-value">Search value</Label>
+                    <Input
+                      id="tribunal-search-value"
+                      value={tribunalForm.searchValue}
+                      onChange={(event) =>
+                        setField("searchValue", event.target.value)
+                      }
+                      placeholder="e.g. filing or case number"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="tribunal-year">Year</Label>
+                    <Input
+                      id="tribunal-year"
+                      value={tribunalForm.year}
+                      onChange={(event) => setField("year", event.target.value)}
+                      placeholder="e.g. 2026"
+                    />
+                  </div>
+                </>
+              ) : null}
+
+              {tribunalModule === "cestat" ? (
+                <>
+                  <div className="space-y-1">
+                    <Label htmlFor="tribunal-search-by">Search by</Label>
+                    <select
+                      id="tribunal-search-by"
+                      className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      value={tribunalForm.searchBy}
+                      onChange={(event) => setField("searchBy", event.target.value)}
+                    >
+                      {optionItems(
+                        tribunalOptions.cestat.search_by,
+                        tribunalForm.searchBy,
+                      )}
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="tribunal-case-type">Case type</Label>
+                    <select
+                      id="tribunal-case-type"
+                      className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                      value={tribunalForm.caseType}
+                      disabled={tribunalForm.searchBy !== "cno"}
+                      onChange={(event) => setField("caseType", event.target.value)}
+                    >
+                      {optionItems(
+                        tribunalOptions.cestat.case_type,
+                        tribunalForm.caseType,
+                      )}
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="tribunal-number">Number</Label>
+                    <Input
+                      id="tribunal-number"
+                      value={tribunalForm.number}
+                      onChange={(event) => setField("number", event.target.value)}
+                      placeholder="e.g. 12345"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="tribunal-year">Year</Label>
+                    <Input
+                      id="tribunal-year"
+                      value={tribunalForm.year}
+                      onChange={(event) => setField("year", event.target.value)}
+                      placeholder="e.g. 2026"
+                    />
+                  </div>
+                </>
+              ) : null}
+
+              <div className="space-y-1">
+                <Label htmlFor="tribunal-client-name">Client name</Label>
+                <Input
+                  id="tribunal-client-name"
+                  value={tribunalForm.clientName}
+                  onChange={(event) => setField("clientName", event.target.value)}
+                  placeholder="Optional client or name label"
+                />
+              </div>
+              <div className="space-y-1 sm:col-span-2">
+                <Label htmlFor="tribunal-notes">Notes</Label>
+                <Input
+                  id="tribunal-notes"
+                  value={tribunalForm.notes}
+                  onChange={(event) => setField("notes", event.target.value)}
+                  placeholder="Optional note"
+                />
+              </div>
+            </div>
+
+            {tribunalFormError ? (
+              <Alert variant="destructive">
+                <AlertDescription>{tribunalFormError}</AlertDescription>
+              </Alert>
+            ) : null}
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" disabled={busy === "tribunal"}>
+                {busy === "tribunal"
+                  ? "Saving..."
+                  : editingTribunalId
+                    ? "Save changes"
+                    : "Save case"}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setShowTribunalForm(false);
+                  setEditingTribunalId("");
+                  setTribunalFormError(null);
+                }}
+              >
+                Cancel
+              </Button>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+    );
+  }
+
   function renderTribunals() {
+    const selectedRaw = rawTribunalRow(tribunalSelectedCase);
     return (
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start">
         <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-muted-foreground">
+              Add ITAT, GSTAT or CESTAT cases, edit them, or fetch the latest
+              status and next hearing from the tribunal portal.
+            </p>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => void openAddTribunalCase()}
+            >
+              <Plus aria-hidden="true" />
+              Add tribunal case
+            </Button>
+          </div>
           <div className="flex flex-wrap items-end gap-2">
             <div className="space-y-1">
               <Label htmlFor="tribunal-module-filter" className="text-xs">
@@ -2571,9 +3280,9 @@ export function LitigationPage() {
                 onChange={(event) => setModuleFilter(event.target.value)}
               >
                 <option value="">All forums</option>
-                {["itat", "gstat", "cestat"].map((key) => (
+                {TRIBUNAL_MODULES.map((key) => (
                   <option key={key} value={key}>
-                    {moduleLabels[key] ?? key.toUpperCase()}
+                    {moduleLabels[key] ?? TRIBUNAL_LABELS[key]}
                   </option>
                 ))}
               </select>
@@ -2591,16 +3300,17 @@ export function LitigationPage() {
               />
             </div>
           </div>
+          {showTribunalForm ? renderTribunalForm() : null}
           {tribunalCases.length === 0 ? (
             <div className="rounded-md border border-dashed p-6 text-center">
               <p className="text-sm text-muted-foreground">
-                No tribunal cases are saved yet. Add or fetch ITAT, GSTAT or CESTAT
-                cases from the desktop app.
+                No tribunal cases are saved yet. Use Add tribunal case to record
+                an ITAT, GSTAT or CESTAT case.
               </p>
             </div>
           ) : (
             <div className="overflow-x-auto rounded-md border">
-              <table className="w-full min-w-[44rem] text-sm">
+              <table className="w-full min-w-[50rem] text-sm">
                 <caption className="sr-only">Tribunal cases</caption>
                 <thead className="bg-muted/50 text-left">
                   <tr>
@@ -2611,15 +3321,20 @@ export function LitigationPage() {
                     <th scope="col" className="px-3 py-2 font-medium">Urgency</th>
                     <th scope="col" className="px-3 py-2 font-medium">Issued</th>
                     <th scope="col" className="px-3 py-2 font-medium">Due</th>
+                    <th scope="col" className="px-3 py-2 font-medium">Last fetched</th>
                   </tr>
                 </thead>
                 <tbody>
                   {tribunalCases.map((item) => {
                     const selected = item.uid === tribunalSelectedUid;
+                    const raw = rawTribunalRow(item);
                     return (
                       <tr
                         key={item.uid}
-                        onClick={() => setTribunalSelectedUid(item.uid)}
+                        onClick={() => {
+                          setTribunalSelectedUid(item.uid);
+                          setConfirmDeleteTribunal(false);
+                        }}
                         className={`cursor-pointer border-t align-top ${
                           selected ? "bg-secondary/70" : "hover:bg-muted/40"
                         }`}
@@ -2628,7 +3343,14 @@ export function LitigationPage() {
                           <Badge variant="outline">{item.module_label}</Badge>
                         </td>
                         <td className="px-3 py-2">
-                          {item.client_name || item.client_pan || "-"}
+                          <span className="block">
+                            {item.client_name || item.client_pan || "-"}
+                          </span>
+                          {raw?.client_pan_masked ? (
+                            <span className="block font-mono text-[11px] text-muted-foreground">
+                              {raw.client_pan_masked}
+                            </span>
+                          ) : null}
                         </td>
                         <td className="px-3 py-2 font-medium">{item.title}</td>
                         <td className="whitespace-nowrap px-3 py-2">
@@ -2651,6 +3373,9 @@ export function LitigationPage() {
                         <td className="whitespace-nowrap px-3 py-2">
                           {item.due || formatDateIso(item.due_date)}
                         </td>
+                        <td className="whitespace-nowrap px-3 py-2 text-xs text-muted-foreground">
+                          {raw?.last_fetched || "-"}
+                        </td>
                       </tr>
                     );
                   })}
@@ -2661,6 +3386,116 @@ export function LitigationPage() {
         </div>
         <aside className="space-y-4">
           {renderCaseDetail(tribunalSelectedCase)}
+          {tribunalSelectedCase ? (
+            <Card aria-label="Tribunal case actions">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm">Tribunal record</CardTitle>
+                <CardDescription className="text-xs">
+                  {tribunalSelectedCase.module_label} -{" "}
+                  {tribunalSelectedCase.title || "Untitled case"}
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {selectedRaw ? (
+                  <dl className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="rounded-md border bg-muted/20 p-2">
+                      <dt className="text-[10px] font-semibold text-muted-foreground">
+                        Portal status
+                      </dt>
+                      <dd className="mt-1 break-words font-medium">
+                        {String(selectedRaw.case_status || "-")}
+                      </dd>
+                    </div>
+                    <div className="rounded-md border bg-muted/20 p-2">
+                      <dt className="text-[10px] font-semibold text-muted-foreground">
+                        Last fetched
+                      </dt>
+                      <dd className="mt-1 break-words font-medium">
+                        {String(selectedRaw.last_fetched || "-")}
+                      </dd>
+                    </div>
+                    {selectedRaw.next_hearing ? (
+                      <div className="rounded-md border bg-muted/20 p-2">
+                        <dt className="text-[10px] font-semibold text-muted-foreground">
+                          Next hearing
+                        </dt>
+                        <dd className="mt-1 break-words font-medium">
+                          {String(selectedRaw.next_hearing)}
+                        </dd>
+                      </div>
+                    ) : null}
+                    {selectedRaw.client_pan_masked ? (
+                      <div className="rounded-md border bg-muted/20 p-2">
+                        <dt className="text-[10px] font-semibold text-muted-foreground">
+                          Client PAN
+                        </dt>
+                        <dd className="mt-1 font-mono font-medium">
+                          {String(selectedRaw.client_pan_masked)}
+                        </dd>
+                      </div>
+                    ) : null}
+                  </dl>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    The stored tribunal record is not available for editing.
+                  </p>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={busy === "tribunal-fetch" || !selectedRaw}
+                    onClick={() => void fetchSelectedTribunal()}
+                  >
+                    <RefreshCw aria-hidden="true" />
+                    {busy === "tribunal-fetch" ? "Fetching..." : "Fetch / Refresh"}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={!selectedRaw}
+                    onClick={() => startEditTribunal(tribunalSelectedCase)}
+                  >
+                    Edit case
+                  </Button>
+                  {confirmDeleteTribunal ? (
+                    <>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="destructive"
+                        disabled={busy === "tribunal-delete"}
+                        onClick={() => void deleteSelectedTribunal()}
+                      >
+                        Confirm delete
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setConfirmDeleteTribunal(false)}
+                      >
+                        Cancel
+                      </Button>
+                    </>
+                  ) : (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={!selectedRaw}
+                      onClick={() => setConfirmDeleteTribunal(true)}
+                    >
+                      <Trash2 aria-hidden="true" />
+                      Delete case
+                    </Button>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          ) : null}
         </aside>
       </div>
     );

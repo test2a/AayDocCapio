@@ -523,4 +523,239 @@ describe("litigation workbench", () => {
     });
     expect(await screen.findByText("Case closed.")).toBeInTheDocument();
   });
+
+  const tribunalOptions = {
+    itat: {
+      bench: [
+        ["Delhi", "201"],
+        ["Mumbai", "199"],
+      ],
+      appeal_type: [
+        ["Income Tax Appeal", "ITA"],
+        ["Cross Objection", "CO"],
+      ],
+    },
+    gstat: {
+      bench: [["Delhi", "7"]],
+      case_type: [["Appeal", "1"]],
+      search_type: [["Filing No", "1"]],
+      fetched: "",
+    },
+    cestat: {
+      bench: [["Delhi", "delhi"]],
+      search_by: [
+        ["Diary No", "dno"],
+        ["Case No", "cno"],
+      ],
+      case_type: [["Customs", "1"]],
+    },
+  };
+
+  it("adds a tribunal case from the tribunals tab", async () => {
+    const user = userEvent.setup();
+    mockFetch(
+      routes(makeOverview(), {
+        "GET /api/litigation/tribunals/options": {
+          body: structuredClone(tribunalOptions),
+        },
+        "POST /api/litigation/tribunals/itat": (init) => {
+          const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, string>;
+          return {
+            status: 201,
+            body: {
+              case: {
+                id: "itat_new",
+                bench: body.bench,
+                bench_label: "Delhi",
+                appeal_type: body.appeal_type,
+                appeal_number: `ITA ${body.appeal_number}/DEL/${body.year}`,
+                appeal_number_raw: body.appeal_number,
+                year: body.year,
+                client_name: body.client_name,
+                case_status: "Not fetched",
+              },
+            },
+          };
+        },
+      }),
+    );
+    const { element } = wrapWithProviders(<LitigationPage />);
+    render(element);
+
+    await screen.findAllByText("Sample Notice");
+    await user.click(screen.getByRole("tab", { name: /tribunals/i }));
+    await user.click(screen.getByRole("button", { name: /add tribunal case/i }));
+    const appealNumberInput = await screen.findByLabelText(/^appeal number$/i);
+    expect(appealNumberInput).toBeInTheDocument();
+    await user.type(appealNumberInput, "302");
+    await user.type(screen.getByLabelText(/^client name$/i), "Sample Client");
+    await user.click(screen.getByRole("button", { name: /^save case$/i }));
+
+    await waitFor(() => {
+      expect(callsTo("POST", "/api/litigation/tribunals/itat")).toHaveLength(1);
+    });
+    const call = callsTo("POST", "/api/litigation/tribunals/itat")[0];
+    expect(call.headers["X-Requested-With"]).toBe("AayDocCapioWeb");
+    expect(call.body).toEqual({
+      bench: "201",
+      appeal_type: "ITA",
+      appeal_number: "302",
+      year: String(new Date().getFullYear()),
+      client_name: "Sample Client",
+      notes: "",
+    });
+    expect(await screen.findByText("Tribunal case added.")).toBeInTheDocument();
+  });
+
+  it("fetches, edits, and deletes a tribunal case and shows fetch errors", async () => {
+    const user = userEvent.setup();
+    const overview = makeOverview();
+    overview.cases[1].native_id = "case-2";
+    overview.itat_cases = [
+      {
+        id: "case-2",
+        bench: "201",
+        bench_label: "Delhi",
+        appeal_type: "ITA",
+        appeal_type_label: "Income Tax Appeal",
+        appeal_number: "ITA 302/DEL/2026",
+        appeal_number_raw: "302",
+        year: "2026",
+        client_name: "Second Sample Client",
+        client_pan_masked: "AABXXXXXXX",
+        case_status: "Pending",
+        next_hearing: "",
+        last_fetched: "01-Jan-2027 10:00",
+      },
+    ];
+    let fetchShouldFail = false;
+    mockFetch(
+      routes(overview, {
+        "GET /api/litigation/tribunals/options": {
+          body: structuredClone(tribunalOptions),
+        },
+        "POST /api/litigation/tribunals/itat/case-2/fetch": () =>
+          fetchShouldFail
+            ? {
+                body: {
+                  ok: false,
+                  module: "itat",
+                  case_id: "case-2",
+                  reason: "portal_error",
+                  message: "The portal did not answer as expected. Please fetch again later.",
+                },
+              }
+            : {
+                body: {
+                  ok: true,
+                  changed: true,
+                  module: "itat",
+                  case_id: "case-2",
+                  reason: "result",
+                  message: "Case status refreshed. Next hearing: 15-Feb-2027.",
+                  case: { id: "case-2", case_status: "Pending" },
+                },
+              },
+        "PUT /api/litigation/tribunals/itat/case-2": (init) => {
+          const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, string>;
+          return {
+            body: {
+              case: {
+                id: "case-2",
+                bench: body.bench,
+                appeal_type: body.appeal_type,
+                appeal_number: `ITA ${body.appeal_number}/DEL/${body.year}`,
+                appeal_number_raw: body.appeal_number,
+                year: body.year,
+              },
+            },
+          };
+        },
+        "DELETE /api/litigation/tribunals/itat/case-2": { body: { ok: true } },
+      }),
+    );
+    const { element } = wrapWithProviders(<LitigationPage />);
+    render(element);
+
+    await screen.findAllByText("Sample Notice");
+    await user.click(screen.getByRole("tab", { name: /tribunals/i }));
+    const actions = await screen.findByLabelText("Tribunal case actions");
+    expect(within(actions).getByText("AABXXXXXXX")).toBeInTheDocument();
+    expect(within(actions).getByText("01-Jan-2027 10:00")).toBeInTheDocument();
+
+    await user.click(within(actions).getByRole("button", { name: /fetch \/ refresh/i }));
+    await waitFor(() => {
+      expect(callsTo("POST", "/api/litigation/tribunals/itat/case-2/fetch")).toHaveLength(1);
+    });
+    expect(
+      await screen.findByText("Case status refreshed. Next hearing: 15-Feb-2027."),
+    ).toBeInTheDocument();
+
+    fetchShouldFail = true;
+    await user.click(within(actions).getByRole("button", { name: /fetch \/ refresh/i }));
+    expect(
+      await screen.findByText(
+        "The portal did not answer as expected. Please fetch again later.",
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(within(actions).getByRole("button", { name: /edit case/i }));
+    expect(await screen.findByText("Edit tribunal case")).toBeInTheDocument();
+    const appealNumber = screen.getByLabelText(/^appeal number$/i);
+    await user.clear(appealNumber);
+    await user.type(appealNumber, "303");
+    await user.click(screen.getByRole("button", { name: /^save changes$/i }));
+    await waitFor(() => {
+      expect(callsTo("PUT", "/api/litigation/tribunals/itat/case-2")).toHaveLength(1);
+    });
+    expect(callsTo("PUT", "/api/litigation/tribunals/itat/case-2")[0].body).toMatchObject({
+      bench: "201",
+      appeal_type: "ITA",
+      appeal_number: "303",
+      year: "2026",
+    });
+    expect(await screen.findByText("Tribunal case updated.")).toBeInTheDocument();
+
+    await user.click(within(actions).getByRole("button", { name: /delete case/i }));
+    await user.click(within(actions).getByRole("button", { name: /confirm delete/i }));
+    await waitFor(() => {
+      expect(callsTo("DELETE", "/api/litigation/tribunals/itat/case-2")).toHaveLength(1);
+    });
+    expect(callsTo("DELETE", "/api/litigation/tribunals/itat/case-2")[0].headers["X-Requested-With"]).toBe(
+      "AayDocCapioWeb",
+    );
+    expect(await screen.findByText("Tribunal case removed.")).toBeInTheDocument();
+  });
+
+  it("removes a saved hearing date from the case detail", async () => {
+    const user = userEvent.setup();
+    const overview = makeOverview();
+    overview.hearings = { "it:case-1": ["15-Jan-2027"] };
+    mockFetch(
+      routes(overview, {
+        "DELETE /api/litigation/hearings": {
+          body: { hearings: [] },
+        },
+      }),
+    );
+    const { element } = wrapWithProviders(<LitigationPage />);
+    render(element);
+
+    await screen.findAllByText("Sample Notice");
+    const detail = screen.getByLabelText("Case detail");
+    await user.click(
+      within(detail).getByRole("button", { name: "Remove hearing 15-Jan-2027" }),
+    );
+    await waitFor(() => {
+      expect(callsTo("DELETE", "/api/litigation/hearings")).toHaveLength(1);
+    });
+    expect(callsTo("DELETE", "/api/litigation/hearings")[0].body).toEqual({
+      case_uid: "it:case-1",
+      date_label: "15-Jan-2027",
+    });
+    expect(
+      callsTo("DELETE", "/api/litigation/hearings")[0].headers["X-Requested-With"],
+    ).toBe("AayDocCapioWeb");
+    expect(await screen.findByText("Hearing removed.")).toBeInTheDocument();
+  });
 });

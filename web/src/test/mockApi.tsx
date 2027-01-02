@@ -238,6 +238,81 @@ export const sampleClientsMeta = {
   years: ["2025-26", "2024-25"],
 };
 
+export const sampleClientsHistory = {
+  year: "2025-26",
+  years: ["2025-26", "2024-25"],
+  clients: {
+    c1: {
+      status: "Downloaded",
+      status_label: "Downloaded",
+      category: "downloaded",
+      ts: "2026-01-01T09:00:00",
+      breakdown: [
+        {
+          doc_type: "26as",
+          label: "26AS/Form 168",
+          status: "Downloaded",
+          status_label: "Downloaded",
+          category: "downloaded",
+          ts: "2026-01-01T09:00:00",
+        },
+      ],
+      credential_invalid: false,
+    },
+    c2: {
+      status: "Failed",
+      status_label: "Failed",
+      category: "failed",
+      ts: "2026-01-01T09:05:00",
+      breakdown: [
+        {
+          doc_type: "gst_proceedings",
+          label: "GST Proceedings",
+          status: "Failed",
+          status_label: "Failed",
+          category: "failed",
+          ts: "2026-01-01T09:05:00",
+        },
+      ],
+      credential_invalid: true,
+    },
+    c3: {
+      status: "",
+      status_label: "Not run yet",
+      category: "not_run",
+      ts: "",
+      breakdown: [],
+      credential_invalid: false,
+    },
+  },
+};
+
+export const sampleClientHistoryDetail = {
+  client: { id: "c1", name: "Sample Client", pan: "AABCP1234F" },
+  downloads: [
+    {
+      year: "2025-26",
+      entries: [
+        {
+          doc_type: "26as",
+          label: "26AS/Form 168",
+          status: "Downloaded",
+          status_label: "Downloaded",
+          category: "downloaded",
+          ts: "2026-01-01T09:00:00",
+        },
+      ],
+    },
+  ],
+  runs: [
+    {
+      year: "2025-26",
+      entries: [{ ts: "2026-01-01T09:00:00", status: "Downloaded" }],
+    },
+  ],
+  total_runs: 1,
+};
+
 export const sampleFolders = [
   {
     id: "AABCP1234F-Sample Client/AY_2025_26",
@@ -487,6 +562,46 @@ export const sampleJobOptions = {
   gate_message: "",
 };
 
+export const sampleGstFetchOptions = {
+  client_id: "c1",
+  gst_ready: true,
+  fy: "2025-26",
+  fy_choices: ["2027-28", "2026-27", "2025-26", "2024-25"],
+  returns: [
+    {
+      code: "GSTR1",
+      display: "GSTR-1",
+      group: "return",
+      requires_filing: true,
+    },
+    {
+      code: "GSTR3B",
+      display: "GSTR-3B",
+      group: "return",
+      requires_filing: true,
+    },
+  ],
+  ledgers: [
+    {
+      code: "CASH",
+      display: "Electronic Cash Ledger",
+      group: "ledger",
+      requires_filing: false,
+    },
+    {
+      code: "CREDIT",
+      display: "Electronic Credit Ledger",
+      group: "ledger",
+      requires_filing: false,
+    },
+  ],
+  periods: [
+    { key: "042025", label: "Apr-2025" },
+    { key: "052025", label: "May-2025" },
+  ],
+  full_year: { key: "full", label: "Full year (all periods)" },
+};
+
 export const sampleJobs: Job[] = [
   {
     id: "job-1",
@@ -602,6 +717,10 @@ export interface AppMockOverrides {
   profilePost?: MockRoute | MockHandler;
   clients?: MockRoute | MockHandler;
   clientsMeta?: MockRoute | MockHandler;
+  clientsHistory?: MockRoute | MockHandler;
+  clientHistory?: MockRoute | MockHandler;
+  clientBulkGroup?: MockRoute | MockHandler;
+  clientBulkDelete?: MockRoute | MockHandler;
   clientCreate?: MockRoute | MockHandler;
   clientUpdate?: MockRoute | MockHandler;
   clientDelete?: MockRoute | MockHandler;
@@ -611,6 +730,10 @@ export interface AppMockOverrides {
   job?: MockRoute | MockHandler;
   jobCreate?: MockRoute | MockHandler;
   jobStop?: MockRoute | MockHandler;
+  gstFetchOptions?: MockRoute | MockHandler;
+  gstFetch?: MockRoute | MockHandler;
+  itSyncHistory?: MockRoute | MockHandler;
+  gstSyncHistory?: MockRoute | MockHandler;
   fileFolders?: MockRoute | MockHandler;
   filesList?: MockRoute | MockHandler;
   fileConvert?: MockRoute | MockHandler;
@@ -650,6 +773,7 @@ export function defaultAuthenticatedRoutes(
   const settingsState = structuredClone(sampleSettings);
   let clientCounter = clientsState.length;
   let jobCounter = 0;
+  let gstJobCounter = 0;
 
   const asHandler = (
     override: MockRoute | MockHandler | undefined,
@@ -796,6 +920,128 @@ export function defaultAuthenticatedRoutes(
       return { body: { job: structuredClone(found) } };
     });
 
+  const createGstFetchRoute = asHandler(overrides.gstFetch, (init) => {
+      const body = parseJsonBody(init);
+      const clientId =
+        typeof body.client_id === "string" ? body.client_id : "c1";
+      const client = clientsState.find((entry) => entry.id === clientId);
+      const fy = typeof body.fy === "string" ? body.fy : "2025-26";
+      const codes = Array.isArray(body.report_codes)
+        ? (body.report_codes as unknown[]).map((code) => String(code))
+        : [];
+      const fullYear = Boolean(body.full_year);
+      const periodKeys = Array.isArray(body.period_keys)
+        ? (body.period_keys as unknown[]).map((key) => String(key))
+        : [];
+      const allOptions = [
+        ...sampleGstFetchOptions.returns,
+        ...sampleGstFetchOptions.ledgers,
+      ];
+      gstJobCounter += 1;
+      const id =
+        gstJobCounter === 1 ? "job-gst" : `job-gst-${gstJobCounter}`;
+      const rows = codes.flatMap((code, codeIndex) => {
+        const option = allOptions.find((item) => item.code === code);
+        const labels = fullYear
+          ? [fy]
+          : periodKeys.length > 0
+            ? periodKeys
+            : ["042025"];
+        return labels.map((label, labelIndex) => ({
+          id: `${id}-r${codeIndex}-${labelIndex}`,
+          client_id: clientId,
+          name: client?.name ?? "Sample Client",
+          pan_masked: client?.pan
+            ? `${client.pan.slice(0, 3)}XXXXXXX`
+            : "UNKNOWN",
+          year_label: `${option?.display ?? code} - ${label}`,
+          status: "Waiting",
+          terminal: false,
+        }));
+      });
+      const job: Job = {
+        id,
+        kind: "gst_fetch",
+        status: "queued",
+        created_at: "2026-01-01T09:10:00",
+        started_at: null,
+        finished_at: null,
+        queue_position: 1,
+        client_count: 1,
+        year_labels: [fy],
+        doc_types: codes.map((code) => {
+          const option = allOptions.find((item) => item.code === code);
+          return { id: code, label: option?.display ?? code };
+        }),
+        progress: { done: 0, total: rows.length, percent: 0 },
+        message: "Waiting to fetch GST reports.",
+        error: "",
+        rows,
+        logs: [],
+        output_dir: "",
+        can_stop: true,
+      };
+      jobsState.unshift(structuredClone(job));
+      return { status: 201, body: { job: structuredClone(job) } };
+    });
+
+  const createProceedingsSyncRoute = (
+    module: "it" | "gst",
+  ): MockHandler => (init) => {
+    const body = parseJsonBody(init);
+    const rawIds = Array.isArray(body.client_ids)
+      ? (body.client_ids as unknown[]).map((value) => String(value))
+      : [];
+    const yearLabel =
+      typeof body.year_label === "string" && body.year_label
+        ? body.year_label
+        : sampleJobOptions.years[0] ?? "2025-26";
+    const targets =
+      rawIds.length > 0
+        ? clientsState.filter((client) => rawIds.includes(client.id))
+        : clientsState.filter((client) =>
+            module === "it"
+              ? client.enable_income_tax && client.has_it_credential
+              : client.enable_gst && client.has_gst_credential,
+          );
+    jobCounter += 1;
+    const id = `job-sync-${jobCounter}`;
+    const rows = targets.map((client, index) => ({
+      id: `${id}-r${index}`,
+      client_id: client.id,
+      name: client.name,
+      pan_masked: client.pan ? `${client.pan.slice(0, 3)}XXXXXXX` : "UNKNOWN",
+      year_label: yearLabel,
+      status: "Waiting",
+      terminal: false,
+    }));
+    const job: Job = {
+      id,
+      kind: "proceedings_sync",
+      status: "queued",
+      created_at: "2026-01-01T09:10:00",
+      started_at: null,
+      finished_at: null,
+      queue_position: 1,
+      client_count: targets.length,
+      year_labels: [yearLabel],
+      doc_types: [
+        module === "it"
+          ? { id: "e_proceedings", label: "e-Proceedings" }
+          : { id: "gst_proceedings", label: "GST Proceedings" },
+      ],
+      progress: { done: 0, total: rows.length, percent: 0 },
+      message: "Waiting to sync notices.",
+      error: "",
+      rows,
+      logs: [],
+      output_dir: "",
+      can_stop: true,
+    };
+    jobsState.unshift(structuredClone(job));
+    return { status: 201, body: { job: structuredClone(job) } };
+  };
+
   const routes: Record<string, MockRoute | MockHandler> = {
     "/api/auth/session": session,
     "/api/me": me,
@@ -937,12 +1183,38 @@ export function defaultAuthenticatedRoutes(
     },
     "GET /api/clients": clientsRoute,
     "GET /api/clients/meta": overrides.clientsMeta ?? { body: structuredClone(sampleClientsMeta) },
+    "GET /api/clients/history":
+      overrides.clientsHistory ?? { body: structuredClone(sampleClientsHistory) },
+    "GET /api/clients/{id}/history":
+      overrides.clientHistory ?? { body: structuredClone(sampleClientHistoryDetail) },
+    "POST /api/clients/bulk-group":
+      overrides.clientBulkGroup ?? {
+        body: {
+          updated: 1,
+          group: "Sample Group",
+          message: "Added to group for 1 client.",
+        },
+      },
+    "POST /api/clients/bulk-delete":
+      overrides.clientBulkDelete ?? {
+        body: { ok: true, deleted: 1, message: "1 client was deleted." },
+      },
     "POST /api/clients": createClientRoute,
     "PUT /api/clients/{id}": updateClientRoute,
     "DELETE /api/clients/{id}": deleteClientRoute,
     "POST /api/clients/import": overrides.clientImport ?? {
       body: { added: 1, updated: 0, errors: [] },
     },
+    "GET /api/income-tax/proceedings/sync/history":
+      overrides.itSyncHistory ?? { body: { runs: [], active_job_id: "" } },
+    "POST /api/income-tax/proceedings/sync": createProceedingsSyncRoute("it"),
+    "GET /api/gst/proceedings/sync/history":
+      overrides.gstSyncHistory ?? { body: { runs: [], active_job_id: "" } },
+    "POST /api/gst/proceedings/sync": createProceedingsSyncRoute("gst"),
+    "GET /api/gst/fetch-options": overrides.gstFetchOptions ?? {
+      body: structuredClone(sampleGstFetchOptions),
+    },
+    "POST /api/gst/fetch": createGstFetchRoute,
     "GET /api/jobs/options": overrides.jobsOptions ?? {
       body: structuredClone(sampleJobOptions),
     },

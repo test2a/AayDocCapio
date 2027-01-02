@@ -80,7 +80,7 @@ describe("dashboard", () => {
     const { element } = wrapWithProviders(<App />);
     render(element);
 
-    expect(await screen.findByText(/recent activity/i)).toBeInTheDocument();
+    expect(await screen.findByText("Recent activity")).toBeInTheDocument();
     expect(await screen.findByText("2026-01-01T09:00:00")).toBeInTheDocument();
     expect(screen.getByText(/2 of 2 done \(100%\)/)).toBeInTheDocument();
   });

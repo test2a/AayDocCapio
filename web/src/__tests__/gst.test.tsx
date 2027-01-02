@@ -5,6 +5,7 @@ import { GstPage } from "@/pages/GstPage";
 import {
   callsTo,
   defaultAuthenticatedRoutes,
+  makeSampleJob,
   mockFetch,
   wrapWithProviders,
 } from "@/test/mockApi";
@@ -412,6 +413,155 @@ describe("gst page", () => {
     ).toBeInTheDocument();
     await waitFor(() => {
       expect(attempts).toBeGreaterThanOrEqual(2);
+    });
+  });
+
+  it("validates GST fetch selection and posts the chosen report and period", async () => {
+    const user = userEvent.setup();
+    const job = makeSampleJob({
+      id: "job-gst",
+      kind: "gst_fetch",
+      status: "completed",
+      can_stop: false,
+      message: "GST fetch finished.",
+      progress: { done: 1, total: 1, percent: 100 },
+      year_labels: ["2025-26"],
+      doc_types: [{ id: "GSTR1", label: "GSTR-1" }],
+      rows: [
+        {
+          id: "r1",
+          client_id: "c1",
+          name: "Sample Client",
+          pan_masked: "AABXXXXXXX",
+          year_label: "GSTR-1 - Apr-2025",
+          status: "Saved (1 file(s))",
+          terminal: true,
+        },
+      ],
+      logs: [{ seq: 1, ts: "09:00:01", line: "GST fetch finished." }],
+    });
+    await renderGst({
+      "POST /api/gst/fetch": { status: 201, body: { job } },
+      "GET /api/jobs/job-gst": { body: { job } },
+    });
+    await screen.findByText("GSTR-1 - Outward supplies");
+
+    const fetchButton = await screen.findByRole("button", {
+      name: /fetch from portal/i,
+    });
+    expect(fetchButton).toBeDisabled();
+
+    await user.click(
+      await screen.findByLabelText(/gstr-1 \(gstr1\)/i),
+    );
+    expect(fetchButton).toBeEnabled();
+
+    await user.click(
+      screen.getByRole("combobox", { name: /period to fetch/i }),
+    );
+    await user.click(await screen.findByRole("option", { name: "Apr-2025" }));
+
+    await user.click(fetchButton);
+
+    await waitFor(() => {
+      expect(callsTo("POST", "/api/gst/fetch")).toHaveLength(1);
+    });
+    const call = callsTo("POST", "/api/gst/fetch")[0];
+    expect(call.body).toEqual({
+      client_id: "c1",
+      fy: "2025-26",
+      report_codes: ["GSTR1"],
+      full_year: false,
+      period_keys: ["042025"],
+    });
+    expect(call.headers["X-Requested-With"]).toBe("AayDocCapioWeb");
+    expect(await screen.findByText("job-gst")).toBeInTheDocument();
+  });
+
+  it("shows GST fetch job progress, rows and logs and refreshes the overview", async () => {
+    const user = userEvent.setup();
+    const job = makeSampleJob({
+      id: "job-gst-done",
+      kind: "gst_fetch",
+      status: "completed",
+      can_stop: false,
+      message: "GST fetch finished.",
+      progress: { done: 2, total: 2, percent: 100 },
+      year_labels: ["2025-26"],
+      doc_types: [
+        { id: "GSTR1", label: "GSTR-1" },
+        { id: "CASH", label: "Electronic Cash Ledger" },
+      ],
+      rows: [
+        {
+          id: "r1",
+          client_id: "c1",
+          name: "Sample Client",
+          pan_masked: "AABXXXXXXX",
+          year_label: "GSTR-1 - Apr-2025",
+          status: "Saved (1 file(s))",
+          terminal: true,
+        },
+        {
+          id: "r2",
+          client_id: "c1",
+          name: "Sample Client",
+          pan_masked: "AABXXXXXXX",
+          year_label: "Electronic Cash Ledger - Apr-2025",
+          status: "Saved (1 file(s))",
+          terminal: true,
+        },
+      ],
+      logs: [
+        {
+          seq: 1,
+          ts: "09:00:01",
+          line: "Fetching GSTR-1 for Apr-2025 (1/2)...",
+        },
+        { seq: 2, ts: "09:00:02", line: "GST fetch finished." },
+      ],
+    });
+    await renderGst({
+      "POST /api/gst/fetch": { status: 201, body: { job } },
+      "GET /api/jobs/job-gst-done": { body: { job } },
+    });
+    await screen.findByText("GSTR-1 - Outward supplies");
+    const initialOverviewCalls = callsTo("GET", "/api/gst/overview").length;
+
+    await user.click(await screen.findByLabelText(/gstr-1 \(gstr1\)/i));
+    await user.click(
+      await screen.findByLabelText(/electronic cash ledger \(cash\)/i),
+    );
+    await user.click(
+      screen.getByRole("button", { name: /fetch from portal/i }),
+    );
+
+    await waitFor(() => {
+      expect(callsTo("POST", "/api/gst/fetch")).toHaveLength(1);
+    });
+    expect(callsTo("POST", "/api/gst/fetch")[0].body).toEqual({
+      client_id: "c1",
+      fy: "2025-26",
+      report_codes: ["GSTR1", "CASH"],
+      full_year: true,
+    });
+
+    expect(await screen.findByText("job-gst-done")).toBeInTheDocument();
+    expect(screen.getByText("Completed")).toBeInTheDocument();
+    expect(screen.getByText(/2 of 2 done \(100%\)/)).toBeInTheDocument();
+    expect(screen.getAllByText("Saved (1 file(s))")).toHaveLength(2);
+    expect(screen.getByText("GSTR-1 - Apr-2025")).toBeInTheDocument();
+    expect(
+      screen.getByText("Electronic Cash Ledger - Apr-2025"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Fetching GSTR-1 for Apr-2025 (1/2)..."),
+    ).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(callsTo("GET", "/api/gst/overview").length).toBeGreaterThan(
+        initialOverviewCalls,
+      );
     });
   });
 });

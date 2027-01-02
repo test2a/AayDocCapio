@@ -127,6 +127,52 @@ export interface DeleteClientResponse {
   message: string;
 }
 
+export type ClientHistoryCategory =
+  | "not_run"
+  | "downloaded"
+  | "failed"
+  | "partial"
+  | "queued"
+  | "other"
+  | string;
+
+export interface ClientHistoryEntry {
+  status: string;
+  status_label: string;
+  category: ClientHistoryCategory;
+  ts?: string;
+}
+
+export interface ClientHistoryDocEntry extends ClientHistoryEntry {
+  doc_type: string;
+  label: string;
+}
+
+export interface ClientHistorySummary extends ClientHistoryEntry {
+  ts: string;
+  breakdown: ClientHistoryDocEntry[];
+  credential_invalid: boolean;
+}
+
+export interface ClientsHistoryResponse {
+  year: string;
+  years: string[];
+  clients: Record<string, ClientHistorySummary>;
+}
+
+export interface ClientHistoryDetail {
+  client: { id: string; name: string; pan: string };
+  downloads: { year: string; entries: ClientHistoryDocEntry[] }[];
+  runs: { year: string; entries: { ts: string; status: string }[] }[];
+  total_runs: number;
+}
+
+export interface BulkGroupClientsResponse {
+  updated: number;
+  group: string;
+  message: string;
+}
+
 export interface ImportClientsResult {
   added: number;
   updated: number;
@@ -371,6 +417,37 @@ export interface GstPreviewResponse {
   tables: GstPreviewTable[];
 }
 
+export interface GstFetchReportOption {
+  code: string;
+  display: string;
+  group: string;
+  requires_filing: boolean;
+}
+
+export interface GstFetchPeriodOption {
+  key: string;
+  label: string;
+}
+
+export interface GstFetchOptionsResponse {
+  client_id: string;
+  gst_ready: boolean;
+  fy: string;
+  fy_choices: string[];
+  returns: GstFetchReportOption[];
+  ledgers: GstFetchReportOption[];
+  periods: GstFetchPeriodOption[];
+  full_year: { key: string; label: string };
+}
+
+export interface GstFetchBody {
+  client_id: string;
+  fy: string;
+  report_codes: string[];
+  period_keys?: string[];
+  full_year?: boolean;
+}
+
 export interface LitigationMatter {
   id: string;
   client_pan: string;
@@ -493,6 +570,72 @@ export interface LitigationOverviewResponse {
   event_kind_labels: Record<string, string>;
 }
 
+export type LitigationTribunalModule = "itat" | "gstat" | "cestat";
+export type LitigationTribunalOption = [string, string];
+
+export interface LitigationTribunalOptions {
+  itat: {
+    bench: LitigationTribunalOption[];
+    appeal_type: LitigationTribunalOption[];
+  };
+  gstat: {
+    bench: LitigationTribunalOption[];
+    case_type: LitigationTribunalOption[];
+    search_type: LitigationTribunalOption[];
+    fetched: string;
+  };
+  cestat: {
+    bench: LitigationTribunalOption[];
+    search_by: LitigationTribunalOption[];
+    case_type: LitigationTribunalOption[];
+  };
+}
+
+export interface LitigationTribunalCase {
+  id: string;
+  bench?: string;
+  bench_label?: string;
+  appeal_type?: string;
+  appeal_type_label?: string;
+  appeal_number?: string;
+  appeal_number_raw?: string;
+  case_type?: string;
+  case_type_label?: string;
+  search_type?: string;
+  search_type_label?: string;
+  search_value?: string;
+  search_by?: string;
+  search_by_label?: string;
+  number?: string;
+  year?: string;
+  client_name?: string;
+  notes?: string;
+  client_pan_masked?: string;
+  name?: string;
+  respondent?: string;
+  court?: string;
+  filing_no?: string;
+  case_no?: string;
+  diary_no?: string;
+  parties_raw?: string;
+  case_status?: string;
+  next_hearing?: string;
+  last_fetched?: string;
+  details_url?: string;
+  [key: string]: unknown;
+}
+
+export interface LitigationTribunalFetchResponse {
+  ok: boolean;
+  module: LitigationTribunalModule;
+  case_id: string;
+  reason: string;
+  message: string;
+  fields?: string[];
+  changed?: boolean;
+  case?: LitigationTribunalCase | null;
+}
+
 export interface DraftingTemplate {
   code: string;
   title: string;
@@ -555,6 +698,8 @@ export interface MailOptionsResponse {
   years: string[];
   templates: MailTemplateOption[];
   active_template: string;
+  active_template_subject?: string;
+  active_template_body?: string;
   smtp_configured: boolean;
   firm_name: string;
 }
@@ -592,8 +737,15 @@ export interface MailSendResponse {
   failed: number;
 }
 
+export interface MailClientOverride {
+  client_id: string;
+  email?: string;
+  cc?: string;
+}
+
 export interface ActivityResponse {
   email_log: string[];
+  app_log: string[];
   jobs: JobSummary[];
 }
 
@@ -846,6 +998,80 @@ export interface GstProceedingsActionResponse {
   action: string;
   changed: number;
   message: string;
+}
+
+export type ProceedingsSyncModule = "it" | "gst";
+export type ProceedingsSyncOutcome =
+  | "success"
+  | "failed"
+  | "partial"
+  | "empty";
+
+export interface ProceedingsSyncUpdate {
+  id: string;
+  label: string;
+  change: "new" | "updated" | string;
+  changes: string[];
+}
+
+export interface ProceedingsSyncClientRow {
+  client_id: string;
+  name: string;
+  pan_masked: string;
+  outcome: ProceedingsSyncOutcome;
+  message: string;
+}
+
+export interface ProceedingsSyncErrorRow {
+  client_id: string;
+  name: string;
+  message: string;
+}
+
+export interface ProceedingsSyncSuccessRow {
+  client_id: string;
+  name: string;
+  message: string;
+}
+
+export interface ProceedingsSyncCounts {
+  clients: number;
+  success: number;
+  partial: number;
+  empty: number;
+  failed: number;
+  updates: number;
+  new_cases: number;
+  updated_cases: number;
+}
+
+export interface ProceedingsSyncRun {
+  id: string;
+  job_id: string;
+  module: ProceedingsSyncModule;
+  started_at: string;
+  finished_at: string;
+  status: "completed" | "stopped" | "failed" | string;
+  year_label: string;
+  counts: ProceedingsSyncCounts;
+  clients: ProceedingsSyncClientRow[];
+  updates: ProceedingsSyncUpdate[];
+  errors: ProceedingsSyncErrorRow[];
+  successes: ProceedingsSyncSuccessRow[];
+}
+
+export interface ProceedingsSyncHistoryResponse {
+  runs: ProceedingsSyncRun[];
+  active_job_id: string;
+}
+
+export interface ProceedingsSyncStartBody {
+  client_ids?: string[];
+  year_label?: string;
+}
+
+export interface ProceedingsSyncStartResponse {
+  job: Job;
 }
 
 export interface ComputationYearOption {

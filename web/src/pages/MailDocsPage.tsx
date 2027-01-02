@@ -15,10 +15,31 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError, api } from "@/lib/api";
 import { queryKeys, useMailOptions } from "@/lib/hooks";
-import type { MailSendResponse } from "@/types";
+import type { MailClient, MailClientOverride, MailSendResponse } from "@/types";
+
+interface RecipientEdit {
+  email: string;
+  cc: string;
+}
 
 function errorText(error: unknown, fallback: string): string {
   return error instanceof ApiError ? error.message : fallback;
+}
+
+function validEmail(value: string): boolean {
+  const text = value.trim();
+  return (
+    text.length > 0 &&
+    text.length <= 254 &&
+    /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(text)
+  );
+}
+
+function splitCc(raw: string): string[] {
+  return raw
+    .split(/[;,]/)
+    .map((part) => part.trim())
+    .filter(Boolean);
 }
 
 export function MailDocsPage() {
@@ -28,6 +49,8 @@ export function MailDocsPage() {
 
   const [year, setYear] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [edits, setEdits] = useState<Record<string, RecipientEdit>>({});
+  const [filter, setFilter] = useState("");
   const [sendResult, setSendResult] = useState<MailSendResponse | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
 
@@ -38,8 +61,11 @@ export function MailDocsPage() {
   }, [options, year]);
 
   const sendMutation = useMutation({
-    mutationFn: (body: { year_label: string; client_ids: string[] }) =>
-      api.sendMail(body),
+    mutationFn: (body: {
+      year_label: string;
+      client_ids: string[];
+      overrides?: MailClientOverride[];
+    }) => api.sendMail(body),
     onSuccess: async (result) => {
       setSendResult(result);
       setSendError(null);
@@ -53,8 +79,17 @@ export function MailDocsPage() {
 
   const scanMutation = useMutation({
     mutationFn: (yearLabel: string) => api.scanMail(yearLabel),
-    onSuccess: () => {
+    onSuccess: (data) => {
       setSelectedIds([]);
+      setEdits(
+        Object.fromEntries(
+          data.clients.map((client) => [
+            client.client_id,
+            { email: client.email, cc: client.cc },
+          ]),
+        ),
+      );
+      setFilter("");
       setSendResult(null);
       setSendError(null);
     },
@@ -62,23 +97,64 @@ export function MailDocsPage() {
 
   const scanData = scanMutation.data;
   const scanClients = scanData?.clients ?? [];
-  const selectableClients = scanClients.filter((client) => client.has_email);
-  const selectedCount = selectedIds.length;
   const smtpConfigured = options?.smtp_configured ?? false;
   const activeTemplate =
     options?.templates.find((template) => template.name === options.active_template) ??
     null;
+  const activeSubject =
+    options?.active_template_subject ?? activeTemplate?.subject ?? "";
+  const activeBody = options?.active_template_body ?? "";
 
-  function toggleClient(clientId: string) {
+  function editFor(client: MailClient): RecipientEdit {
+    return edits[client.client_id] ?? { email: client.email, cc: client.cc };
+  }
+
+  function hasEmail(client: MailClient): boolean {
+    return editFor(client).email.trim() !== "";
+  }
+
+  function updateEdit(client: MailClient, field: keyof RecipientEdit, value: string) {
+    setEdits((prev) => {
+      const current = prev[client.client_id] ?? {
+        email: client.email,
+        cc: client.cc,
+      };
+      return {
+        ...prev,
+        [client.client_id]: { ...current, [field]: value },
+      };
+    });
+  }
+
+  const query = filter.trim().toLowerCase();
+  const visibleClients = query
+    ? scanClients.filter((client) => {
+        const edit = editFor(client);
+        return (
+          client.name.toLowerCase().includes(query) ||
+          client.pan.toLowerCase().includes(query) ||
+          edit.email.toLowerCase().includes(query) ||
+          edit.cc.toLowerCase().includes(query)
+        );
+      })
+    : scanClients;
+  const selectableClients = visibleClients.filter((client) => hasEmail(client));
+  const selectedCount = selectedIds.length;
+
+  function toggleClient(client: MailClient) {
     setSelectedIds((prev) =>
-      prev.includes(clientId)
-        ? prev.filter((id) => id !== clientId)
-        : [...prev, clientId],
+      prev.includes(client.client_id)
+        ? prev.filter((id) => id !== client.client_id)
+        : [...prev, client.client_id],
     );
   }
 
   function selectAll() {
-    setSelectedIds(selectableClients.map((client) => client.client_id));
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const client of selectableClients) next.add(client.client_id);
+      return Array.from(next);
+    });
   }
 
   function clearSelection() {
@@ -92,11 +168,50 @@ export function MailDocsPage() {
 
   function handleSend() {
     if (!scanData || selectedIds.length === 0 || !smtpConfigured) return;
+    const selectedClients = scanClients.filter((client) =>
+      selectedIds.includes(client.client_id),
+    );
+    const overrides: MailClientOverride[] = [];
+    for (const client of selectedClients) {
+      const edit = editFor(client);
+      const email = edit.email.trim();
+      const cc = edit.cc.trim();
+      const label = client.name || "this client";
+      if (!email) {
+        setSendResult(null);
+        setSendError(`Enter an email address for ${label}.`);
+        return;
+      }
+      if (!validEmail(email)) {
+        setSendResult(null);
+        setSendError(`Enter a valid email address for ${label}.`);
+        return;
+      }
+      const ccParts = splitCc(cc);
+      if (ccParts.some((address) => !validEmail(address))) {
+        setSendResult(null);
+        setSendError(`Enter a valid CC email address for ${label}.`);
+        return;
+      }
+      if (email !== client.email.trim() || cc !== client.cc.trim()) {
+        overrides.push({
+          client_id: client.client_id,
+          email,
+          cc: ccParts.join("; "),
+        });
+      }
+    }
     setSendError(null);
-    sendMutation.mutate({
+    const body: {
+      year_label: string;
+      client_ids: string[];
+      overrides?: MailClientOverride[];
+    } = {
       year_label: scanData.year_label || year,
       client_ids: selectedIds,
-    });
+    };
+    if (overrides.length > 0) body.overrides = overrides;
+    sendMutation.mutate(body);
   }
 
   return (
@@ -160,7 +275,8 @@ export function MailDocsPage() {
                 Email template
               </h2>
               <CardDescription>
-                The server uses the active template for every message.{" "}
+                The server uses the active template for every message and for
+                choosing which documents are attached.{" "}
                 <Link
                   to="/settings?section=email"
                   className="font-medium text-primary underline underline-offset-4 hover:no-underline"
@@ -171,16 +287,44 @@ export function MailDocsPage() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
-              <p className="text-sm">
-                Active template:{" "}
-                <span className="font-medium">
-                  {options.active_template || "None"}
-                </span>
-              </p>
-              {activeTemplate ? (
-                <p className="text-sm text-muted-foreground">
-                  Subject: {activeTemplate.subject}
+              <div className="flex flex-wrap items-center gap-3">
+                <p className="text-sm">
+                  Active template:{" "}
+                  <span className="font-medium">
+                    {options.active_template || "None"}
+                  </span>
                 </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void optionsQuery.refetch()}
+                  disabled={optionsQuery.isFetching}
+                >
+                  {optionsQuery.isFetching ? "Refreshing…" : "Refresh template"}
+                </Button>
+              </div>
+              {activeSubject ? (
+                <p className="text-sm text-muted-foreground">
+                  Subject: {activeSubject}
+                </p>
+              ) : null}
+              {activeBody ? (
+                <div className="space-y-1">
+                  <p className="text-sm font-medium">Message preview</p>
+                  <pre
+                    aria-label="Active email template body"
+                    tabIndex={0}
+                    className="max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-md border bg-muted/40 p-3 font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {activeBody}
+                  </pre>
+                  <p className="text-xs text-muted-foreground">
+                    Placeholders such as {"{client_name}"}, {"{pan}"}, {"{ay}"},{" "}
+                    {"{firm_name}"} and {"{documents}"} are filled in for each
+                    client when sending.
+                  </p>
+                </div>
               ) : null}
               {options.templates.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
@@ -296,7 +440,8 @@ export function MailDocsPage() {
                 <CardDescription>
                   {scanClients.length}{" "}
                   {scanClients.length === 1 ? "client" : "clients"} found for{" "}
-                  {scanData.year_label || year}. {selectableClients.length} with an
+                  {scanData.year_label || year}.{" "}
+                  {scanClients.filter((client) => hasEmail(client)).length} with an
                   email address.
                 </CardDescription>
               </CardHeader>
@@ -308,6 +453,18 @@ export function MailDocsPage() {
                   </p>
                 ) : (
                   <>
+                    <div className="space-y-2 sm:max-w-sm">
+                      <Label htmlFor="mail-filter">Filter clients</Label>
+                      <input
+                        id="mail-filter"
+                        type="search"
+                        value={filter}
+                        onChange={(event) => setFilter(event.target.value)}
+                        placeholder="Search by name, PAN or email"
+                        className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      />
+                    </div>
+
                     <div className="flex flex-wrap items-center gap-2">
                       <Button
                         type="button"
@@ -336,104 +493,132 @@ export function MailDocsPage() {
                       </span>
                     </div>
 
-                    <div className="overflow-x-auto rounded-md border">
-                      <table className="w-full min-w-[760px] text-sm">
-                        <caption className="sr-only">
-                          Clients and documents found for the selected year
-                        </caption>
-                        <thead className="bg-muted/50 text-left text-muted-foreground">
-                          <tr>
-                            <th scope="col" className="px-3 py-2 font-medium">
-                              Select
-                            </th>
-                            <th scope="col" className="px-3 py-2 font-medium">
-                              Name
-                            </th>
-                            <th scope="col" className="px-3 py-2 font-medium">
-                              PAN
-                            </th>
-                            <th scope="col" className="px-3 py-2 font-medium">
-                              Email
-                            </th>
-                            <th scope="col" className="px-3 py-2 font-medium">
-                              CC
-                            </th>
-                            <th scope="col" className="px-3 py-2 font-medium">
-                              Attachments
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {scanClients.map((client) => {
-                            const checkboxId = `mail-client-${client.client_id}`;
-                            return (
-                              <tr
-                                key={client.client_id}
-                                className="border-t align-top"
-                              >
-                                <td className="px-3 py-2">
-                                  <input
-                                    id={checkboxId}
-                                    type="checkbox"
-                                    className="mt-0.5 size-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                    aria-label={`Select ${client.name}`}
-                                    checked={selectedIds.includes(client.client_id)}
-                                    disabled={!client.has_email}
-                                    onChange={() => toggleClient(client.client_id)}
-                                  />
-                                </td>
-                                <td className="px-3 py-2 font-medium">
-                                  {client.name}
-                                </td>
-                                <td className="px-3 py-2 font-mono text-xs">
-                                  {client.pan || "-"}
-                                </td>
-                                <td className="px-3 py-2">
-                                  {client.has_email && client.email ? (
-                                    client.email
-                                  ) : (
-                                    <span className="text-muted-foreground">
-                                      No email address
-                                    </span>
-                                  )}
-                                </td>
-                                <td className="px-3 py-2">
-                                  {client.cc || "-"}
-                                </td>
-                                <td className="px-3 py-2">
-                                  {client.attachments.length === 0 ? (
-                                    <span className="text-muted-foreground">
-                                      No attachments
-                                    </span>
-                                  ) : (
-                                    <div className="space-y-1">
-                                      <p className="text-xs text-muted-foreground">
-                                        {client.attachments.length}{" "}
-                                        {client.attachments.length === 1
-                                          ? "file"
-                                          : "files"}
-                                      </p>
-                                      <ul className="list-disc space-y-1 pl-4 text-xs">
-                                        {client.attachments.map((attachment) => (
-                                          <li key={attachment.name}>
-                                            <span className="break-all font-mono">
-                                              {attachment.name}
-                                            </span>{" "}
-                                            <span className="text-muted-foreground">
-                                              ({attachment.size_label})
-                                            </span>
-                                          </li>
-                                        ))}
-                                      </ul>
-                                    </div>
-                                  )}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
+                    {visibleClients.length === 0 ? (
+                      <p className="text-sm text-muted-foreground">
+                        No clients match your filter.
+                      </p>
+                    ) : (
+                      <div className="overflow-x-auto rounded-md border">
+                        <table className="w-full min-w-[880px] text-sm">
+                          <caption className="sr-only">
+                            Clients and documents found for the selected year
+                          </caption>
+                          <thead className="bg-muted/50 text-left text-muted-foreground">
+                            <tr>
+                              <th scope="col" className="px-3 py-2 font-medium">
+                                Select
+                              </th>
+                              <th scope="col" className="px-3 py-2 font-medium">
+                                Name
+                              </th>
+                              <th scope="col" className="px-3 py-2 font-medium">
+                                PAN
+                              </th>
+                              <th scope="col" className="px-3 py-2 font-medium">
+                                Email
+                              </th>
+                              <th scope="col" className="px-3 py-2 font-medium">
+                                CC
+                              </th>
+                              <th scope="col" className="px-3 py-2 font-medium">
+                                Attachments
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {visibleClients.map((client) => {
+                              const edit = editFor(client);
+                              const checkboxId = `mail-client-${client.client_id}`;
+                              const emailPresent = edit.email.trim() !== "";
+                              return (
+                                <tr
+                                  key={client.client_id}
+                                  className="border-t align-top"
+                                >
+                                  <td className="px-3 py-2">
+                                    <input
+                                      id={checkboxId}
+                                      type="checkbox"
+                                      className="mt-0.5 size-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                      aria-label={`Select ${client.name}`}
+                                      checked={selectedIds.includes(client.client_id)}
+                                      disabled={
+                                        !emailPresent &&
+                                        !selectedIds.includes(client.client_id)
+                                      }
+                                      onChange={() => toggleClient(client)}
+                                    />
+                                  </td>
+                                  <td className="px-3 py-2 font-medium">
+                                    {client.name}
+                                  </td>
+                                  <td className="px-3 py-2 font-mono text-xs">
+                                    {client.pan || "-"}
+                                  </td>
+                                  <td className="px-3 py-2">
+                                    <input
+                                      type="email"
+                                      aria-label={`Email for ${client.name}`}
+                                      value={edit.email}
+                                      onChange={(event) =>
+                                        updateEdit(client, "email", event.target.value)
+                                      }
+                                      placeholder="name@example.com"
+                                      className="h-8 w-full min-w-[180px] rounded-md border border-input bg-background px-2 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                    />
+                                    {!emailPresent ? (
+                                      <span className="mt-1 block text-xs text-muted-foreground">
+                                        No email address
+                                      </span>
+                                    ) : null}
+                                  </td>
+                                  <td className="px-3 py-2">
+                                    <input
+                                      type="text"
+                                      aria-label={`CC for ${client.name}`}
+                                      value={edit.cc}
+                                      onChange={(event) =>
+                                        updateEdit(client, "cc", event.target.value)
+                                      }
+                                      placeholder="optional; separate with ;"
+                                      className="h-8 w-full min-w-[160px] rounded-md border border-input bg-background px-2 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                    />
+                                  </td>
+                                  <td className="px-3 py-2">
+                                    {client.attachments.length === 0 ? (
+                                      <span className="text-muted-foreground">
+                                        No attachments
+                                      </span>
+                                    ) : (
+                                      <div className="space-y-1">
+                                        <p className="text-xs text-muted-foreground">
+                                          {client.attachments.length}{" "}
+                                          {client.attachments.length === 1
+                                            ? "file"
+                                            : "files"}
+                                        </p>
+                                        <ul className="list-disc space-y-1 pl-4 text-xs">
+                                          {client.attachments.map((attachment) => (
+                                            <li key={attachment.name}>
+                                              <span className="break-all font-mono">
+                                                {attachment.name}
+                                              </span>{" "}
+                                              <span className="text-muted-foreground">
+                                                ({attachment.size_label})
+                                              </span>
+                                            </li>
+                                          ))}
+                                        </ul>
+                                      </div>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
 
                     <div className="space-y-3">
                       <div className="flex flex-wrap items-center gap-3">
@@ -457,7 +642,10 @@ export function MailDocsPage() {
                         ) : null}
                       </div>
                       <p className="text-xs text-muted-foreground">
-                        Email activity is recorded in the email log on the{" "}
+                        You can change the email or CC for a client before
+                        sending. Changed addresses are also saved to the client
+                        record. Email activity is recorded in the email log on
+                        the{" "}
                         <Link
                           to="/activity"
                           className="underline underline-offset-4"

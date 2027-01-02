@@ -1,7 +1,6 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
-  Activity,
   AlertTriangle,
   ArrowUpRight,
   CalendarDays,
@@ -9,17 +8,13 @@ import {
   Clock3,
   Copy,
   FilePenLine,
-  HelpCircle,
   Landmark,
   Link2,
   ListChecks,
-  Mail,
   MonitorSmartphone,
-  Percent,
   Receipt,
   Scale,
   Server,
-  Settings,
   Users,
 } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -166,43 +161,6 @@ const QUICK_ACTIONS = [
   { to: "/clients", label: "Manage clients", icon: Users },
 ];
 
-const WORKSPACE_GROUPS = [
-  {
-    title: "Clients & mail",
-    description: "Keep the client vault and outgoing mail in order.",
-    items: [
-      { to: "/clients", label: "Clients", description: "Manage the client vault", icon: Users },
-      { to: "/mail", label: "Mail Docs", description: "Email documents to clients", icon: Mail },
-    ],
-  },
-  {
-    title: "Tax & compliance",
-    description: "Returns, downloads, documents and notices across tax portals.",
-    items: [
-      { to: "/income-tax", label: "Income Tax", description: "Return status, challans, downloads and documents", icon: Landmark },
-      { to: "/gst", label: "GST", description: "Returns, ledgers, downloads and documents", icon: Receipt },
-      { to: "/tds", label: "TDS", description: "Challans, downloads and documents", icon: Percent },
-    ],
-  },
-  {
-    title: "Litigation & drafting",
-    description: "Bring deadlines, matters and documents together.",
-    items: [
-      { to: "/litigation", label: "Litigation", description: "Cases, calendar, matters and fees", icon: Scale },
-      { to: "/litigation/drafting", label: "Litigation drafting", description: "Templates, editor and preview", icon: FilePenLine },
-    ],
-  },
-  {
-    title: "Workspace",
-    description: "Server activity, help and browser preferences.",
-    items: [
-      { to: "/activity", label: "Activity Log", description: "Recent jobs and email log", icon: Activity },
-      { to: "/help", label: "Help", description: "Guides and security notes", icon: HelpCircle },
-      { to: "/settings", label: "Settings", description: "Theme, default page and preferences", icon: Settings },
-    ],
-  },
-];
-
 export function DashboardPage({ profileName }: DashboardPageProps) {
   const overviewQuery = useOverview();
   const registryQuery = useRegistry();
@@ -263,8 +221,8 @@ export function DashboardPage({ profileName }: DashboardPageProps) {
               Welcome, {profileName}
             </p>
             <p className="mt-2 text-pretty text-sm leading-relaxed text-brand-panel-foreground/75">
-              An overview of this AayDocCapio server. Jump into a workspace or
-              pick up the next deadline below.
+              An overview of this AayDocCapio server. Pick up the next deadline
+              or recent activity below.
             </p>
           </div>
           <div className="flex flex-wrap gap-2 lg:justify-end">
@@ -373,58 +331,6 @@ export function DashboardPage({ profileName }: DashboardPageProps) {
           to="/litigation?kpi=fee_outstanding"
         />
       </div>
-
-      <section aria-label="Workspaces" className="space-y-3">
-        <div className="flex flex-wrap items-end justify-between gap-2">
-          <div>
-            <h2 className="text-lg font-semibold tracking-tight">Workspaces</h2>
-            <p className="text-sm text-muted-foreground">
-              Jump straight to a workspace, like the hubs in the desktop app.
-            </p>
-          </div>
-          <Link
-            to="/help"
-            className="inline-flex items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline"
-          >
-            How the web app works
-            <ArrowUpRight className="size-3.5" aria-hidden="true" />
-          </Link>
-        </div>
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-          {WORKSPACE_GROUPS.map((group) => (
-            <Card key={group.title} className="h-full">
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base">{group.title}</CardTitle>
-                <CardDescription className="text-xs leading-relaxed">
-                  {group.description}
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="p-2 pt-0">
-                <ul>
-                  {group.items.map(({ to, label, description, icon: Icon }) => (
-                    <li key={to}>
-                      <Link
-                        to={to}
-                        className="group flex items-start gap-3 rounded-lg px-3 py-2.5 transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md bg-secondary text-secondary-foreground transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
-                          <Icon className="size-4" aria-hidden="true" />
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-sm font-medium">{label}</span>
-                          <span className="block text-xs leading-relaxed text-muted-foreground">
-                            {description}
-                          </span>
-                        </span>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      </section>
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] xl:items-start">
         <Card>

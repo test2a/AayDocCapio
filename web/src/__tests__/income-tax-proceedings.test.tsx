@@ -384,6 +384,156 @@ describe("income tax e-Proceedings page", () => {
     ).toBeGreaterThanOrEqual(2);
   });
 
+  it("shows proceedings sync history tabs, links updates to cases and starts a sync", async () => {
+    const user = userEvent.setup();
+    const syncHistory = {
+      active_job_id: "",
+      runs: [
+        {
+          id: "run-2",
+          job_id: "job-sync-2",
+          module: "it",
+          started_at: "2026-01-02T09:00:00",
+          finished_at: "2026-01-02T09:05:00",
+          status: "completed",
+          year_label: "2025-26",
+          counts: {
+            clients: 2,
+            success: 1,
+            partial: 0,
+            empty: 0,
+            failed: 1,
+            updates: 2,
+            new_cases: 1,
+            updated_cases: 1,
+          },
+          clients: [],
+          updates: [
+            {
+              id: "case-1",
+              label: "Assessment proceeding",
+              change: "new",
+              changes: ["Notice under section 143(2)"],
+            },
+            {
+              id: "case-2",
+              label: "Penalty proceeding",
+              change: "updated",
+              changes: ["Hearing date changed"],
+            },
+          ],
+          errors: [
+            {
+              client_id: "c3",
+              name: "Third Sample Client",
+              message: "Sign-in details could not be verified.",
+            },
+          ],
+          successes: [
+            {
+              client_id: "c1",
+              name: "Sample Client",
+              message: "2 cases checked, 2 updates found.",
+            },
+          ],
+        },
+        {
+          id: "run-1",
+          job_id: "job-sync-1",
+          module: "it",
+          started_at: "2026-01-01T09:00:00",
+          finished_at: "2026-01-01T09:02:00",
+          status: "stopped",
+          year_label: "2024-25",
+          counts: {
+            clients: 2,
+            success: 0,
+            partial: 0,
+            empty: 0,
+            failed: 0,
+            updates: 0,
+            new_cases: 0,
+            updated_cases: 0,
+          },
+          clients: [],
+          updates: [],
+          errors: [],
+          successes: [],
+        },
+      ],
+    };
+
+    await renderPage({
+      "GET /api/income-tax/proceedings/sync/history": {
+        body: syncHistory,
+      },
+    });
+
+    expect(await screen.findByText("Sync e-Proceedings")).toBeInTheDocument();
+    expect(
+      await screen.findByText(/clients in this sync \(2 of 2\)/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("checkbox", { name: /^Sample Client/ }),
+    ).toBeChecked();
+    expect(
+      screen.getByRole("checkbox", { name: /^Third Sample Client/ }),
+    ).toBeChecked();
+    expect(await screen.findByText("1 synced")).toBeInTheDocument();
+    expect(screen.getByText("1 failed")).toBeInTheDocument();
+    expect(screen.getByText("2 updated")).toBeInTheDocument();
+
+    const updateLink = screen.getByRole("link", {
+      name: "Assessment proceeding",
+    });
+    expect(updateLink).toHaveAttribute(
+      "href",
+      "/income-tax/proceedings?case=case-1",
+    );
+    expect(screen.getByText("New")).toBeInTheDocument();
+    expect(screen.getByText("Updated")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Changelog (2)" }));
+    expect(
+      screen.getByText(/2024-25 \| 0 synced \| 0 failed \| 0 updated/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Stopped")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Errors (1)" }));
+    expect(
+      screen.getByText("Sign-in details could not be verified."),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Failures (2)" }));
+    expect(screen.getByText(/status: Stopped/i)).toBeInTheDocument();
+    expect(screen.getByText(/status: Completed/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Success (1)" }));
+    expect(
+      screen.getByText("2 cases checked, 2 updates found."),
+    ).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: /start e-Proceedings sync/i }),
+    );
+
+    await waitFor(() => {
+      expect(
+        callsTo("POST", "/api/income-tax/proceedings/sync"),
+      ).toHaveLength(1);
+    });
+    const call = callsTo("POST", "/api/income-tax/proceedings/sync")[0];
+    expect(call.body).toEqual({
+      client_ids: ["c1", "c3"],
+      year_label: "2025-26",
+    });
+    expect(call.headers["X-Requested-With"]).toBe("AayDocCapioWeb");
+    expect(await screen.findByText("Current sync")).toBeInTheDocument();
+    expect(
+      screen.getByRole("progressbar", { name: /e-Proceedings sync progress/i }),
+    ).toHaveAttribute("aria-valuenow", "0");
+  });
+
   it("shows the empty state with a link to download e-Proceedings", async () => {
     await renderPage({
       "GET /api/income-tax/proceedings": {

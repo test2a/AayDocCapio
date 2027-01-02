@@ -5,10 +5,13 @@ import type {
   BackupRestorePlan,
   BackupRestoreResult,
   BrandingResponse,
+  BulkGroupClientsResponse,
   CaldavCalendarOption,
   ChallanListResponse,
   Client,
+  ClientHistoryDetail,
   ClientInput,
+  ClientsHistoryResponse,
   ClientsMeta,
   ComputationOptionsResponse,
   ComputationResponse,
@@ -22,6 +25,8 @@ import type {
   EprocProceedingsResponse,
   FilesFoldersResponse,
   FilesListResponse,
+  GstFetchBody,
+  GstFetchOptionsResponse,
   GstOverviewResponse,
   GstPreviewResponse,
   GstProceedingsActionResponse,
@@ -31,6 +36,11 @@ import type {
   LitigationHistoryEntry,
   LitigationMatter,
   LitigationOverviewResponse,
+  LitigationTribunalCase,
+  LitigationTribunalFetchResponse,
+  LitigationTribunalModule,
+  LitigationTribunalOptions,
+  MailClientOverride,
   MailOptionsResponse,
   MailScanResponse,
   MailSendResponse,
@@ -42,6 +52,9 @@ import type {
   NavResponse,
   OverviewResponse,
   PreferencesResponse,
+  ProceedingsSyncHistoryResponse,
+  ProceedingsSyncStartBody,
+  ProceedingsSyncStartResponse,
   Profile,
   RegistryResponse,
   ReturnStatusResponse,
@@ -237,6 +250,30 @@ export const api = {
   getClientsMeta(): Promise<ClientsMeta> {
     return request<ClientsMeta>("/api/clients/meta");
   },
+  getClientsHistory(year = ""): Promise<ClientsHistoryResponse> {
+    const query = year ? `?${new URLSearchParams({ year }).toString()}` : "";
+    return request<ClientsHistoryResponse>(`/api/clients/history${query}`);
+  },
+  getClientHistory(id: string): Promise<ClientHistoryDetail> {
+    return request<ClientHistoryDetail>(
+      `/api/clients/${encodeURIComponent(id)}/history`,
+    );
+  },
+  bulkGroupClients(
+    clientIds: string[],
+    group: string,
+  ): Promise<BulkGroupClientsResponse> {
+    return request<BulkGroupClientsResponse>("/api/clients/bulk-group", {
+      method: "POST",
+      body: { client_ids: clientIds, group },
+    });
+  },
+  bulkDeleteClients(clientIds: string[]): Promise<DeleteClientResponse> {
+    return request<DeleteClientResponse>("/api/clients/bulk-delete", {
+      method: "POST",
+      body: { client_ids: clientIds },
+    });
+  },
   importClients(file: File): Promise<ImportClientsResult> {
     const formData = new FormData();
     formData.append("file", file);
@@ -316,6 +353,22 @@ export const api = {
     const query = new URLSearchParams({ client_id: clientId });
     if (fy) query.set("fy", fy);
     return request<GstOverviewResponse>(`/api/gst/overview?${query.toString()}`);
+  },
+  getGstFetchOptions(
+    clientId: string,
+    fy?: string,
+  ): Promise<GstFetchOptionsResponse> {
+    const query = new URLSearchParams({ client_id: clientId });
+    if (fy) query.set("fy", fy);
+    return request<GstFetchOptionsResponse>(
+      `/api/gst/fetch-options?${query.toString()}`,
+    );
+  },
+  fetchGst(body: GstFetchBody): Promise<{ job: Job }> {
+    return request<{ job: Job }>("/api/gst/fetch", {
+      method: "POST",
+      body,
+    });
   },
   getGstPreview(params: {
     clientId: string;
@@ -459,6 +512,55 @@ export const api = {
       { method: "POST", body },
     );
   },
+  removeLitigationHearing(body: {
+    case_uid: string;
+    date_label: string;
+  }): Promise<{ hearings: string[] }> {
+    return request<{ hearings: string[] }>("/api/litigation/hearings", {
+      method: "DELETE",
+      body,
+    });
+  },
+  getLitigationTribunalOptions(): Promise<LitigationTribunalOptions> {
+    return request<LitigationTribunalOptions>("/api/litigation/tribunals/options");
+  },
+  createLitigationTribunalCase(
+    module: LitigationTribunalModule,
+    body: Record<string, string>,
+  ): Promise<{ case: LitigationTribunalCase }> {
+    return request<{ case: LitigationTribunalCase }>(
+      `/api/litigation/tribunals/${module}`,
+      { method: "POST", body },
+    );
+  },
+  updateLitigationTribunalCase(
+    module: LitigationTribunalModule,
+    id: string,
+    body: Record<string, string>,
+  ): Promise<{ case: LitigationTribunalCase }> {
+    return request<{ case: LitigationTribunalCase }>(
+      `/api/litigation/tribunals/${module}/${encodeURIComponent(id)}`,
+      { method: "PUT", body },
+    );
+  },
+  deleteLitigationTribunalCase(
+    module: LitigationTribunalModule,
+    id: string,
+  ): Promise<{ ok: boolean }> {
+    return request<{ ok: boolean }>(
+      `/api/litigation/tribunals/${module}/${encodeURIComponent(id)}`,
+      { method: "DELETE" },
+    );
+  },
+  fetchLitigationTribunalCase(
+    module: LitigationTribunalModule,
+    id: string,
+  ): Promise<LitigationTribunalFetchResponse> {
+    return request<LitigationTribunalFetchResponse>(
+      `/api/litigation/tribunals/${module}/${encodeURIComponent(id)}/fetch`,
+      { method: "POST", body: {} },
+    );
+  },
   getDraftingOverview(): Promise<DraftingOverviewResponse> {
     return request<DraftingOverviewResponse>("/api/drafting/overview");
   },
@@ -536,6 +638,7 @@ export const api = {
   sendMail(body: {
     year_label: string;
     client_ids: string[];
+    overrides?: MailClientOverride[];
   }): Promise<MailSendResponse> {
     return request<MailSendResponse>("/api/mail/send", {
       method: "POST",
@@ -568,6 +671,32 @@ export const api = {
       method: "POST",
       body,
     });
+  },
+  startIncomeTaxProceedingsSync(
+    body: ProceedingsSyncStartBody = {},
+  ): Promise<ProceedingsSyncStartResponse> {
+    return request<ProceedingsSyncStartResponse>(
+      "/api/income-tax/proceedings/sync",
+      { method: "POST", body },
+    );
+  },
+  getIncomeTaxProceedingsSync(): Promise<ProceedingsSyncHistoryResponse> {
+    return request<ProceedingsSyncHistoryResponse>(
+      "/api/income-tax/proceedings/sync/history",
+    );
+  },
+  startGstProceedingsSync(
+    body: ProceedingsSyncStartBody = {},
+  ): Promise<ProceedingsSyncStartResponse> {
+    return request<ProceedingsSyncStartResponse>(
+      "/api/gst/proceedings/sync",
+      { method: "POST", body },
+    );
+  },
+  getGstProceedingsSync(): Promise<ProceedingsSyncHistoryResponse> {
+    return request<ProceedingsSyncHistoryResponse>(
+      "/api/gst/proceedings/sync/history",
+    );
   },
   getGstPreviewYear(params: {
     clientId: string;

@@ -1,5 +1,6 @@
+import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { RefreshCw } from "lucide-react";
+import { Copy, Pause, Play, RefreshCw } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -40,16 +41,58 @@ function progressText(job: JobSummary): string {
   return `${job.progress.done} of ${job.progress.total} (${percent}%)`;
 }
 
+function appLogLineClass(line: string): string {
+  const text = line.toLowerCase();
+  if (text.includes("error") || text.includes("failed") || text.includes("timeout")) {
+    return "text-destructive";
+  }
+  if (text.includes("warn")) return "text-amber-700 dark:text-amber-400";
+  if (text.includes("done") || text.includes("success")) {
+    return "text-emerald-700 dark:text-emerald-400";
+  }
+  return "";
+}
+
 export function ActivityLogPage() {
   const queryClient = useQueryClient();
   const activityQuery = useActivity(200);
+  const refetch = activityQuery.refetch;
+  const [autoRefresh, setAutoRefresh] = useState(true);
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">(
+    "idle",
+  );
+
+  useEffect(() => {
+    if (!autoRefresh) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void refetch();
+      }
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [autoRefresh, refetch]);
 
   const jobs = activityQuery.data?.jobs ?? [];
   const emailLog = activityQuery.data?.email_log ?? [];
+  const appLog = activityQuery.data?.app_log ?? [];
 
   function refresh() {
+    setCopyState("idle");
     void queryClient.invalidateQueries({ queryKey: queryKeys.activity(200) });
     void activityQuery.refetch();
+  }
+
+  async function copyAppLog() {
+    if (appLog.length === 0) return;
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error("Clipboard is not available.");
+      }
+      await navigator.clipboard.writeText(appLog.join("\n"));
+      setCopyState("copied");
+    } catch {
+      setCopyState("failed");
+    }
   }
 
   return (
@@ -58,7 +101,8 @@ export function ActivityLogPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Activity Log</h1>
           <p className="text-sm text-muted-foreground">
-            Recent download jobs and the email activity recorded on this server.
+            Recent download jobs, the live server log and the email activity
+            recorded on this server.
           </p>
         </div>
         <Button
@@ -101,6 +145,75 @@ export function ActivityLogPage() {
         </Alert>
       ) : (
         <>
+          <Card>
+            <CardHeader>
+              <h2 className="text-lg font-semibold leading-none tracking-tight">
+                Live server log
+              </h2>
+              <CardDescription>
+                Recent lines from the app log on this server. The newest line is
+                at the bottom and updates automatically while this page is open.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setAutoRefresh((value) => !value)}
+                  aria-pressed={!autoRefresh}
+                >
+                  {autoRefresh ? (
+                    <Pause aria-hidden="true" />
+                  ) : (
+                    <Play aria-hidden="true" />
+                  )}
+                  {autoRefresh ? "Pause auto-refresh" : "Resume auto-refresh"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void copyAppLog()}
+                  disabled={appLog.length === 0}
+                >
+                  <Copy aria-hidden="true" />
+                  {copyState === "copied"
+                    ? "Copied"
+                    : copyState === "failed"
+                      ? "Could not copy"
+                      : "Copy log"}
+                </Button>
+                <span className="text-sm text-muted-foreground" aria-live="polite">
+                  {appLog.length} {appLog.length === 1 ? "line" : "lines"}
+                  {autoRefresh ? " · Auto-refresh on" : " · Auto-refresh paused"}
+                </span>
+              </div>
+              {appLog.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  No server activity has been logged yet.
+                </p>
+              ) : (
+                <div
+                  role="log"
+                  aria-label="Live server log"
+                  tabIndex={0}
+                  className="max-h-96 overflow-auto rounded-md border bg-muted/40 p-3 font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {appLog.map((line, index) => (
+                    <div
+                      key={`${index}-${line}`}
+                      className={`whitespace-pre-wrap break-words ${appLogLineClass(line)}`}
+                    >
+                      {line || " "}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
           <Card>
             <CardHeader>
               <h2 className="text-lg font-semibold leading-none tracking-tight">

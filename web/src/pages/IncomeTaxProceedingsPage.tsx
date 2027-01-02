@@ -22,6 +22,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ProceedingsSyncPanel } from "@/components/workspace/ProceedingsSyncPanel";
 import { ApiError, api, incomeTaxProceedingsFileUrl } from "@/lib/api";
 import { queryKeys, useIncomeTaxProceedings } from "@/lib/hooks";
 import type { EprocCase, EprocLimitation } from "@/types";
@@ -746,6 +747,13 @@ export function IncomeTaxProceedingsPage() {
           Refresh
         </Button>
       </div>
+
+      <ProceedingsSyncPanel
+        module="it"
+        caseHref={(caseId) =>
+          `/income-tax/proceedings?case=${encodeURIComponent(caseId)}`
+        }
+      />
 
       {proceedingsQuery.isPending ? (
         <div className="space-y-3" aria-label="Loading e-Proceedings">

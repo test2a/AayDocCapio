@@ -12,6 +12,8 @@ export const queryKeys = {
   branding: ["branding"] as const,
   clients: ["clients"] as const,
   clientsMeta: ["clients-meta"] as const,
+  clientsHistory: (year: string) => ["clients-history", year] as const,
+  clientHistory: (id: string) => ["client-history", id] as const,
   jobsOptions: ["jobs-options"] as const,
   jobs: ["jobs"] as const,
   job: (id: string) => ["job", id] as const,
@@ -25,6 +27,8 @@ export const queryKeys = {
     ["tds-challans", clientId, year] as const,
   gstOverview: (clientId: string, fy: string) =>
     ["gst-overview", clientId, fy] as const,
+  gstFetchOptions: (clientId: string, fy: string) =>
+    ["gst-fetch-options", clientId, fy] as const,
   gstPreview: (clientId: string, reportCode: string, period: string, gstin: string, fy: string) =>
     ["gst-preview", clientId, reportCode, period, gstin, fy] as const,
   litigation: ["litigation"] as const,
@@ -32,6 +36,8 @@ export const queryKeys = {
   activity: (limit: number) => ["activity", limit] as const,
   incomeTaxProceedings: ["income-tax-proceedings"] as const,
   gstProceedings: ["gst-proceedings"] as const,
+  incomeTaxProceedingsSync: ["income-tax-proceedings-sync"] as const,
+  gstProceedingsSync: ["gst-proceedings-sync"] as const,
   gstPreviewYear: (clientId: string, reportCode: string, fy: string, gstin: string) =>
     ["gst-preview-year", clientId, reportCode, fy, gstin] as const,
   computationOptions: ["computation-options"] as const,
@@ -130,6 +136,24 @@ export function useClientsMeta(enabled = true) {
   });
 }
 
+export function useClientsHistory(year = "", enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.clientsHistory(year),
+    queryFn: () => api.getClientsHistory(year),
+    enabled,
+    retry: false,
+  });
+}
+
+export function useClientHistory(id: string | null | undefined, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.clientHistory(id ?? ""),
+    queryFn: () => api.getClientHistory(id as string),
+    enabled: Boolean(id) && enabled,
+    retry: false,
+  });
+}
+
 export function useJobsOptions(enabled = true) {
   return useQuery({
     queryKey: queryKeys.jobsOptions,
@@ -220,6 +244,18 @@ export function useGstOverview(clientId: string | null | undefined, fy = "") {
   });
 }
 
+export function useGstFetchOptions(
+  clientId: string | null | undefined,
+  fy = "",
+) {
+  return useQuery({
+    queryKey: queryKeys.gstFetchOptions(clientId ?? "", fy),
+    queryFn: () => api.getGstFetchOptions(clientId as string, fy || undefined),
+    enabled: Boolean(clientId) && Boolean(fy),
+    retry: false,
+  });
+}
+
 export function useGstPreview(
   enabled: boolean,
   params: {
@@ -280,6 +316,22 @@ export function useGstProceedings() {
   return useQuery({
     queryKey: queryKeys.gstProceedings,
     queryFn: () => api.getGstProceedings(),
+    retry: false,
+  });
+}
+
+export function useIncomeTaxProceedingsSync() {
+  return useQuery({
+    queryKey: queryKeys.incomeTaxProceedingsSync,
+    queryFn: () => api.getIncomeTaxProceedingsSync(),
+    retry: false,
+  });
+}
+
+export function useGstProceedingsSync() {
+  return useQuery({
+    queryKey: queryKeys.gstProceedingsSync,
+    queryFn: () => api.getGstProceedingsSync(),
     retry: false,
   });
 }

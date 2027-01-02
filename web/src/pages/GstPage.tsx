@@ -35,6 +35,7 @@ import {
 import type { GstFile, GstPreviewTable, GstReturnRecord } from "@/types";
 import { DownloadsWorkspace } from "@/components/workspace/DownloadsWorkspace";
 import { DocumentsWorkspace } from "@/components/workspace/DocumentsWorkspace";
+import { GstFetchPanel } from "@/components/workspace/GstFetchPanel";
 import { TaxWorkspaceTabs } from "@/components/workspace/TaxWorkspaceTabs";
 import { useWorkspaceTab } from "@/lib/workspace-tabs";
 
@@ -478,6 +479,12 @@ export function GstPage() {
                   {overviewQuery.isFetching ? "Refreshing..." : "Refresh"}
                 </Button>
               </div>
+
+              {(activeTab === "returns" || activeTab === "ledgers") &&
+              clientId &&
+              effectiveFy ? (
+                <GstFetchPanel clientId={clientId} fy={effectiveFy} />
+              ) : null}
 
               {activeTab === "returns" ? (
                 <Card>
