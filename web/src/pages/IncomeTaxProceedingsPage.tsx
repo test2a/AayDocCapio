@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Download, RefreshCw } from "lucide-react";
@@ -22,9 +22,17 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { NoticeActionQueue } from "@/components/workspace/NoticeActionQueue";
 import { ProceedingsSyncPanel } from "@/components/workspace/ProceedingsSyncPanel";
 import { ApiError, api, incomeTaxProceedingsFileUrl } from "@/lib/api";
 import { queryKeys, useIncomeTaxProceedings } from "@/lib/hooks";
+import {
+  buildItActionQueue,
+  isItKpiKey,
+  itCaseDueSummary,
+  itCaseMatchesKpi,
+  type ItKpiKey,
+} from "@/lib/notice-triage";
 import type { EprocCase, EprocLimitation } from "@/types";
 
 type TabId = "overview" | "documents" | "appeals" | "limitations";
@@ -589,8 +597,10 @@ export function IncomeTaxProceedingsPage() {
   const queryClient = useQueryClient();
   const proceedingsQuery = useIncomeTaxProceedings();
 
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const requestedCase = searchParams.get("case") ?? "";
+  const requestedKpi = searchParams.get("kpi");
+  const kpiFilter: ItKpiKey | "" = isItKpiKey(requestedKpi) ? requestedKpi : "";
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [sectionFilter, setSectionFilter] = useState("all");
@@ -598,14 +608,17 @@ export function IncomeTaxProceedingsPage() {
   const [tab, setTab] = useState<TabId>("overview");
   const [feedback, setFeedback] = useState<string | null>(null);
   const [mutationError, setMutationError] = useState<string | null>(null);
+  const appliedRequestedCaseRef = useRef("");
 
   const data = proceedingsQuery.data;
   const allCases = useMemo(() => data?.cases ?? [], [data?.cases]);
   const sections = data?.sections ?? [];
+  const actionQueue = useMemo(() => buildItActionQueue(allCases), [allCases]);
 
   const filteredCases = useMemo(() => {
     const query = search.trim().toLowerCase();
     return allCases.filter((item) => {
+      if (kpiFilter && !itCaseMatchesKpi(item, kpiFilter)) return false;
       if (statusFilter === "open" && !item.case_open) return false;
       if (statusFilter === "closed" && item.case_open) return false;
       if (sectionFilter !== "all") {
@@ -629,23 +642,26 @@ export function IncomeTaxProceedingsPage() {
       }
       return true;
     });
-  }, [allCases, search, statusFilter, sectionFilter]);
+  }, [allCases, kpiFilter, search, statusFilter, sectionFilter]);
 
   useEffect(() => {
-    if (requestedCase && allCases.some((item) => item.id === requestedCase)) {
-      if (selectedId !== requestedCase) {
-        setSearch("");
-        setStatusFilter("all");
-        setSectionFilter("all");
-        setSelectedId(requestedCase);
-      }
+    if (!requestedCase || appliedRequestedCaseRef.current === requestedCase) {
       return;
     }
+    if (!allCases.some((item) => item.id === requestedCase)) return;
+    appliedRequestedCaseRef.current = requestedCase;
+    setSearch("");
+    setStatusFilter("all");
+    setSectionFilter("all");
+    setSelectedId(requestedCase);
+  }, [requestedCase, allCases]);
+
+  useEffect(() => {
     if (filteredCases.length === 0) return;
     if (!filteredCases.some((item) => item.id === selectedId)) {
       setSelectedId(filteredCases[0].id);
     }
-  }, [requestedCase, allCases, filteredCases, selectedId]);
+  }, [filteredCases, selectedId]);
 
   const selectedCase =
     filteredCases.find((item) => item.id === selectedId) ??
@@ -676,6 +692,18 @@ export function IncomeTaxProceedingsPage() {
     setMutationError(null);
   }
 
+  function changeKpiFilter(next: ItKpiKey | "") {
+    setSearchParams(
+      (current) => {
+        const params = new URLSearchParams(current);
+        if (next) params.set("kpi", next);
+        else params.delete("kpi");
+        return params;
+      },
+      { replace: true },
+    );
+  }
+
   function selectRelatedCase(caseId: string) {
     const target = allCases.find((item) => item.id === caseId);
     if (!target) return;
@@ -683,8 +711,22 @@ export function IncomeTaxProceedingsPage() {
       setSearch("");
       setStatusFilter("all");
       setSectionFilter("all");
+      changeKpiFilter("");
     }
     selectCase(caseId);
+  }
+
+  function openCaseFromQueue(caseId: string) {
+    const target = allCases.find((item) => item.id === caseId);
+    if (!target) return;
+    if (!filteredCases.some((item) => item.id === caseId)) {
+      setSearch("");
+      setStatusFilter("all");
+      setSectionFilter("all");
+      changeKpiFilter("");
+    }
+    selectCase(caseId);
+    setTab("documents");
   }
 
   function toggleClosed() {
@@ -707,17 +749,23 @@ export function IncomeTaxProceedingsPage() {
   const radar = data?.radar ?? {};
   const radarRows = RADAR_ROWS.filter((row) => radar[row.key]);
 
-  const kpiCards = kpis
-    ? [
-        { label: "Cases", value: kpis.cases ?? 0 },
-        { label: "Open cases", value: kpis.open_cases ?? 0 },
-        { label: "Fresh notices", value: kpis.fresh_notices ?? 0 },
-        { label: "Due in 7 days", value: kpis.due7 ?? 0 },
-        { label: "Due in 15 days", value: kpis.due15 ?? 0 },
-        { label: "Under appeal", value: kpis.under_appeal ?? 0 },
-        { label: "Overdue limitations", value: kpis.overdue_limitations ?? 0 },
-      ]
-    : [];
+  const kpiCards: Array<{ key: ItKpiKey; label: string; value: number }> =
+    kpis
+      ? [
+          { key: "cases", label: "Cases", value: kpis.cases ?? 0 },
+          { key: "open_cases", label: "Open cases", value: kpis.open_cases ?? 0 },
+          { key: "fresh_notices", label: "Fresh notices", value: kpis.fresh_notices ?? 0 },
+          { key: "due7", label: "Due in 7 days", value: kpis.due7 ?? 0 },
+          { key: "due15", label: "Due in 15 days", value: kpis.due15 ?? 0 },
+          { key: "under_appeal", label: "Under appeal", value: kpis.under_appeal ?? 0 },
+          {
+            key: "overdue_limitations",
+            label: "Overdue limitations",
+            value: kpis.overdue_limitations ?? 0,
+          },
+        ]
+      : [];
+  const activeKpiLabel = kpiCards.find((card) => card.key === kpiFilter)?.label;
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-6">
@@ -804,17 +852,65 @@ export function IncomeTaxProceedingsPage() {
           {kpiCards.length > 0 ? (
             <section aria-label="Summary" className="space-y-2">
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                {kpiCards.map((card) => (
-                  <Card key={card.label} className="p-4" aria-label={card.label}>
-                    <p className="text-sm font-medium text-muted-foreground">
-                      {card.label}
-                    </p>
-                    <p className="mt-1 text-2xl font-semibold">{card.value}</p>
-                  </Card>
-                ))}
+                {kpiCards.map((card) => {
+                  const active = kpiFilter === card.key;
+                  return (
+                    <Card
+                      key={card.key}
+                      role="group"
+                      aria-label={card.label}
+                      className={`overflow-hidden transition-colors ${
+                        active ? "border-primary bg-primary/[0.04] ring-1 ring-primary/20" : ""
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() =>
+                          changeKpiFilter(active ? "" : card.key)
+                        }
+                        className="block w-full p-4 text-left transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                      >
+                        <span className="block text-sm font-medium text-muted-foreground">
+                          {card.label}
+                        </span>
+                        <span className="mt-1 block text-2xl font-semibold tabular-nums">
+                          {card.value}
+                        </span>
+                        <span className="mt-1 block text-xs text-muted-foreground">
+                          {active ? "Filter active" : "Filter cases"}
+                        </span>
+                      </button>
+                    </Card>
+                  );
+                })}
               </div>
+              {kpiFilter ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant="secondary">
+                    Filtered: {activeKpiLabel ?? kpiFilter}
+                  </Badge>
+                  <span className="text-xs text-muted-foreground">
+                    Showing cases with matching notices or appeal status.
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => changeKpiFilter("")}
+                  >
+                    Clear filter
+                  </Button>
+                </div>
+              ) : null}
             </section>
           ) : null}
+
+          <NoticeActionQueue
+            items={actionQueue}
+            emptyText="No unreplied notices need action. You can still review closed cases and limitation dates below."
+            onOpenCase={openCaseFromQueue}
+          />
 
           {radarRows.length > 0 ? (
             <Card>
@@ -965,6 +1061,7 @@ export function IncomeTaxProceedingsPage() {
                     {filteredCases.map((item) => {
                       const isSelected = selectedCase?.id === item.id;
                       const docCount = (item.docs ?? []).length;
+                      const dueSummary = itCaseDueSummary(item);
                       return (
                         <li key={item.id}>
                           <button
@@ -1005,6 +1102,13 @@ export function IncomeTaxProceedingsPage() {
                                 <span>Owner: {item.owner}</span>
                               ) : null}
                             </span>
+                            {dueSummary ? (
+                              <span className="mt-2 block">
+                                <Badge variant={dueSummary.tone}>
+                                  {dueSummary.label}
+                                </Badge>
+                              </span>
+                            ) : null}
                           </button>
                         </li>
                       );

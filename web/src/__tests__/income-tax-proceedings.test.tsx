@@ -181,6 +181,15 @@ function makeFixture(): EprocProceedingsResponse {
   };
 }
 
+function shiftedIso(days: number): string {
+  const value = new Date();
+  value.setDate(value.getDate() + days);
+  const year = value.getFullYear();
+  const month = String(value.getMonth() + 1).padStart(2, "0");
+  const day = String(value.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 type ExtraRoutes = Record<string, MockRoute | MockHandler>;
 
 async function renderPage(extra: ExtraRoutes = {}) {
@@ -274,6 +283,53 @@ describe("income tax e-Proceedings page", () => {
     expect(
       within(detail).queryByRole("button", { name: "Close case" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("shows a deadline-sorted action queue, filters cases by KPI and opens a notice from the queue", async () => {
+    const user = userEvent.setup();
+    const fixture = makeFixture();
+    fixture.cases[0].docs[0].status = "Open";
+    fixture.cases[0].docs[0].reply_deadline = shiftedIso(3);
+    fixture.cases[0].limitations[0].status = "Overdue";
+    await renderPage({
+      "GET /api/income-tax/proceedings": { body: fixture },
+    });
+
+    const queue = await screen.findByRole("region", { name: "Action queue" });
+    expect(within(queue).getByText("Due in 3d")).toBeInTheDocument();
+    expect(
+      within(queue).getByText(/Assessment proceeding · Section 143\(2\)/),
+    ).toBeInTheDocument();
+    expect(within(queue).getByText(/Deadline:/)).toBeInTheDocument();
+
+    const due7Card = screen.getByLabelText("Due in 7 days");
+    await user.click(within(due7Card).getByRole("button"));
+    expect(await screen.findByText("Filtered: Due in 7 days")).toBeInTheDocument();
+    expect(screen.getByText(/1 of 2 cases/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /penalty proceeding/i }),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Clear filter" }));
+    expect(await screen.findByText(/2 of 2 cases/)).toBeInTheDocument();
+
+    const overdueCard = screen.getByLabelText("Overdue limitations");
+    await user.click(within(overdueCard).getByRole("button"));
+    expect(await screen.findByText("Filtered: Overdue limitations")).toBeInTheDocument();
+    expect(screen.getByText(/1 of 2 cases/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Clear filter" }));
+
+    await user.click(
+      within(queue).getByRole("button", {
+        name: /open case for sample client - assessment proceeding/i,
+      }),
+    );
+    expect(
+      await screen.findByRole("button", { name: "Documents" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      await screen.findByText("Notice under section 143(2)"),
+    ).toBeInTheDocument();
   });
 
   it("shows document details and encoded download links", async () => {

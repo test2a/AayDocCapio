@@ -335,6 +335,42 @@ describe("litigation workbench", () => {
     expect(clientHeader).toHaveAttribute("aria-sort", "descending");
   });
 
+  it("puts the next hearing in focus with relative deadline cues and opens its case", async () => {
+    const user = userEvent.setup();
+    const overview = makeOverview();
+    overview.events = overview.events.map((event) =>
+      event.kind === "hearing"
+        ? {
+            ...event,
+            case_uid: "itat:case-2",
+            module: "itat",
+            module_label: "ITAT",
+            title: "Second hearing",
+          }
+        : event,
+    );
+    mockFetch(routes(overview));
+    const { element } = wrapWithProviders(<LitigationPage />);
+    render(element);
+
+    expect((await screen.findAllByText("Sample Notice")).length).toBeGreaterThan(0);
+    const nextHearing = screen.getByLabelText("Next hearing");
+    expect(within(nextHearing).getByText("Second hearing")).toBeInTheDocument();
+    expect(within(nextHearing).getByText("In 5d")).toBeInTheDocument();
+    expect(within(nextHearing).getByText(/Second Sample Client/)).toBeInTheDocument();
+    expect(
+      within(screen.getByLabelText("Next 7 days")).getByText(/In 3d/),
+    ).toBeInTheDocument();
+
+    await user.click(
+      within(nextHearing).getByRole("button", { name: "Open case" }),
+    );
+    const detail = screen.getByLabelText("Case detail");
+    expect(
+      within(detail).getByRole("heading", { name: "Second Appeal" }),
+    ).toBeInTheDocument();
+  });
+
   it("closes, reopens, marks replied, and links a case to a matter", async () => {
     const user = userEvent.setup();
     mockFetch(routes());

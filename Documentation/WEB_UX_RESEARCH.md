@@ -7,50 +7,38 @@ their pages, tables, client records and split-screen editors, and to bring the
 useful ideas into the browser interface without the constraints of the PyQt6
 desktop screens.
 
-## Sources reviewed
+## Patterns reviewed
 
 ### Tax practice and notice management
 
-- TaxDome (practice management, client portal, workflow boards, document
-  checklists) - https://www.taxdome.com/
-- Canopy (tax practice management, client tasks, document requests, notices) -
-  https://www.canopy.co/
-- Karbon (workflow and matter tracking) - https://karbonhq.com/
-- Clio (matter-centric dashboard, tasks, calendars and fee tracking) -
-  https://www.clio.com/
-- PracticePanther and MyCase (matter dashboards, trust/fee balances, calendar
-  views) - https://www.practicepanther.com/ and https://www.mycasesite.com/
-- ClearTax / Zoho Books GST notice trackers and Indian tax utility portals
-  (notice status views, reply deadlines, document lists) -
-  https://cleartax.in/ and https://www.zoho.com/books/
+Reviewed public product tours and help pages across tax practice management,
+GST notice tracking and general matter-management tools. The notes below keep
+only the reusable interface patterns, without naming or linking any product.
 
-Common patterns across these products:
+Common patterns observed:
 
 1. **One clickable summary row** at the top (open work, overdue, due this
    week, hearings, fees outstanding) that filters the main list instead of
    opening separate reports.
-2. **Master-detail tables** with sortable column headers, a persistent side
+2. **Action-first queues** that sort open notices by deadline and show an
+   overdue/due-soon/fresh label before the full record.
+3. **Master-detail tables** with sortable column headers, a persistent side
    panel for the selected row, and a timeline/history underneath the summary.
-3. **Month calendar** for deadlines with colour by event type, a selected-day
+4. **Month calendar** for deadlines with colour by event type, a selected-day
    list and an export to the user's own calendar.
-4. **Matter-centric fee tracking** showing agreed, billed, received and
+5. **Matter-centric fee tracking** showing agreed, billed, received and
    outstanding amounts in the same place as linked cases.
-5. **Client search and filters** that stay visible above the table, with clear
+6. **Client search and filters** that stay visible above the table, with clear
    empty states and plain-language validation.
 
 ### Litigation drafting and review
 
-- CourtAid and Indian litigation drafting tools (template-driven petitions,
-  matter context and prayer/grounds clauses) - https://courtaid.in/
-- Arbiter, Libra and Definely (split document workspace, clause library,
-  document preview beside the editor, version history) -
-  https://www.arbiter.in/, https://www.libratech.ai/,
-  https://www.definely.com/
-- Microsoft Word / Google Docs review conventions (outline navigation, comments,
-  find and replace, tracked versions) as baseline expectations for any web
-  editor - https://support.microsoft.com/ and https://support.google.com/docs/
+Reviewed public feature pages and help content for Indian litigation drafting,
+document workspace and review tools, along with long-standing word-processor
+review conventions, as baseline expectations for any web editor. Product names
+and links are deliberately omitted.
 
-Common patterns across drafting products:
+Common patterns observed:
 
 1. **Three-pane split view**: document navigator on the left, editor in the
    centre with a live preview beside it, and a context panel on the right.
@@ -61,9 +49,11 @@ Common patterns across drafting products:
 4. **Template gallery and standard clause library** (prayers, grounds,
    verifications) with merge fields such as `{{client_name}}` and `{{pan}}`.
 5. **Autosave, snapshots and restore**, plus export to Markdown/HTML/print.
-6. **Deterministic local checks** (unresolved merge fields, empty title,
-   missing case link) rather than claiming legal advice or unverifiable AI
-   output.
+6. **Pre-filing checks and quick fixes**: unresolved merge fields, bracketed
+   placeholders, missing verification/date, linked-case deadline warnings, and
+   one-click jump to the field or insertion of a missing clause.
+7. **Deterministic local checks** rather than claiming legal advice or
+   unverifiable AI output.
 
 ## GitHub issue research
 
@@ -103,8 +93,9 @@ Common patterns across drafting products:
   due, Status, Urgency, Case), with a side panel showing case detail, next
   milestone, actions (open case in e-Proceedings/GST/Litigation, close/reopen,
   ignore/unignore, mark replied, link to matter, add hearing date, add note),
-  timeline and history. Below/next to it are Next 7 days, Portfolio mix and
-  Matters with fee exposure.
+  timeline and history. Below/next to it are a **Next hearing** focus card
+  with a relative countdown and case shortcut, Next 7 days with
+  Today/Tomorrow/In Nd labels, Portfolio mix and Matters with fee exposure.
 - Calendar: Monday-first month grid with reply, hearing and limitation colours,
   previous/today/next controls, selected-day event list, ignore/restore deadline
   actions, summary counts and a `.ics` download. The ICS export masks client
@@ -136,7 +127,11 @@ Common patterns across drafting products:
   from the linked case/matter (`{{client_name}}`, `{{pan}}`, `{{ay}}`, etc.).
 - Sources: linked case/matter summary, open events, history, hearings, quick add
   hearing/note and a link to open the case in the matching proceedings page.
-- Checklist: unresolved merge fields, empty content, missing title or case link,
+- Checklist: pre-filing readiness summary with warning count on the tab,
+  unresolved `{{merge}}` fields and `[bracket]` fields with jump-to-field
+  buttons that focus and select the text in the editor, verification and
+  filing-date checks with one-click standard verification insert, linked-case
+  deadline warning, empty content/title/case-link checks, save-state warning,
   and local deterministic helpers to insert a list of dates or case summary.
   These are described as local helpers, not AI or legal advice.
 - Backend additions in `server/routers/drafting.py` store drafts and snapshots
@@ -146,12 +141,16 @@ Common patterns across drafting products:
 
 ### Related gap-fix pages delivered in the same pass
 
-- `/income-tax/proceedings` - Income Tax e-Proceedings workspace with KPIs,
-  case search/filter, documents with safe download links, appeals, limitations
-  and close/reopen. Supports `?case=` preselection from the Litigation hub.
-- `/gst/proceedings` - GST notices and orders workspace with KPIs, notice types,
-  linked chains, documents, timeline, limitations and close/reopen/mark replied.
-  Supports `?case=` preselection.
+- `/income-tax/proceedings` - Income Tax e-Proceedings workspace with
+  clickable KPIs (`?kpi=`), a deadline-sorted action queue of unreplied notices,
+  case due badges, case search/filter, documents with safe download links,
+  appeals, limitations and close/reopen. Supports `?case=` preselection from
+  the Litigation hub; the deep link is applied once so selecting another case
+  afterwards works normally.
+- `/gst/proceedings` - GST notices and orders workspace with clickable KPIs
+  (`?kpi=`), a deadline-sorted action queue of unreplied notices, case due
+  badges, notice types, linked chains, documents, timeline, limitations and
+  close/reopen/mark replied. Supports `?case=` preselection.
 - `/income-tax/computation` - Computation of Income from saved ITR JSON, 26AS
   and AIS with Parts A/B/C, gaps and Excel download.
 - GST full-year preview combines saved periods for one return type.

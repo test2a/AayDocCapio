@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Download, RefreshCw } from "lucide-react";
@@ -15,9 +15,17 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { NoticeActionQueue } from "@/components/workspace/NoticeActionQueue";
 import { ProceedingsSyncPanel } from "@/components/workspace/ProceedingsSyncPanel";
 import { ApiError, api, gstProceedingsFileUrl } from "@/lib/api";
 import { queryKeys, useGstProceedings } from "@/lib/hooks";
+import {
+  buildGstActionQueue,
+  gstCaseDueSummary,
+  gstCaseMatchesKpi,
+  isGstKpiKey,
+  type GstKpiKey,
+} from "@/lib/notice-triage";
 import { cn } from "@/lib/utils";
 import type { GstProceedingCase } from "@/types";
 
@@ -449,8 +457,10 @@ export function GstProceedingsPage() {
   const noticeTypes = useMemo(() => data?.notice_types ?? [], [data?.notice_types]);
   const kpis = data?.kpis;
 
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const requestedCase = searchParams.get("case") ?? "";
+  const requestedKpi = searchParams.get("kpi");
+  const kpiFilter: GstKpiKey | "" = isGstKpiKey(requestedKpi) ? requestedKpi : "";
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
@@ -460,6 +470,8 @@ export function GstProceedingsPage() {
     kind: "success" | "error";
     message: string;
   } | null>(null);
+  const appliedRequestedCaseRef = useRef("");
+  const actionQueue = useMemo(() => buildGstActionQueue(cases), [cases]);
 
   const statusOptions = useMemo(() => {
     const seen = new Set<string>();
@@ -478,6 +490,7 @@ export function GstProceedingsPage() {
   const filteredCases = useMemo(() => {
     const term = search.trim().toLowerCase();
     return cases.filter((item) => {
+      if (kpiFilter && !gstCaseMatchesKpi(item, kpiFilter)) return false;
       if (
         statusFilter &&
         item.status.trim().toLowerCase() !== statusFilter.trim().toLowerCase()
@@ -504,18 +517,21 @@ export function GstProceedingsPage() {
         .toLowerCase();
       return haystack.includes(term);
     });
-  }, [cases, search, statusFilter, typeFilter]);
+  }, [cases, kpiFilter, search, statusFilter, typeFilter]);
 
   useEffect(() => {
-    if (requestedCase && cases.some((item) => item.id === requestedCase)) {
-      if (selectedId !== requestedCase) {
-        setSearch("");
-        setStatusFilter("");
-        setTypeFilter("");
-        setSelectedId(requestedCase);
-      }
+    if (!requestedCase || appliedRequestedCaseRef.current === requestedCase) {
       return;
     }
+    if (!cases.some((item) => item.id === requestedCase)) return;
+    appliedRequestedCaseRef.current = requestedCase;
+    setSearch("");
+    setStatusFilter("");
+    setTypeFilter("");
+    setSelectedId(requestedCase);
+  }, [requestedCase, cases]);
+
+  useEffect(() => {
     if (filteredCases.length === 0) {
       if (selectedId !== null) setSelectedId(null);
       return;
@@ -523,7 +539,7 @@ export function GstProceedingsPage() {
     if (!selectedId || !filteredCases.some((item) => item.id === selectedId)) {
       setSelectedId(filteredCases[0].id);
     }
-  }, [requestedCase, cases, filteredCases, selectedId]);
+  }, [filteredCases, selectedId]);
 
   const selectedCase =
     filteredCases.find((item) => item.id === selectedId) ?? null;
@@ -556,11 +572,37 @@ export function GstProceedingsPage() {
     setFeedback(null);
   }
 
+  function changeKpiFilter(next: GstKpiKey | "") {
+    setSearchParams(
+      (current) => {
+        const params = new URLSearchParams(current);
+        if (next) params.set("kpi", next);
+        else params.delete("kpi");
+        return params;
+      },
+      { replace: true },
+    );
+  }
+
   function openChainCase(id: string) {
     if (!availableCaseIds.has(id)) return;
     setSearch("");
     setStatusFilter("");
     setTypeFilter("");
+    changeKpiFilter("");
+    setSelectedId(id);
+    setActiveTab("overview");
+    setFeedback(null);
+  }
+
+  function openCaseFromQueue(id: string) {
+    if (!availableCaseIds.has(id)) return;
+    if (!filteredCases.some((item) => item.id === id)) {
+      setSearch("");
+      setStatusFilter("");
+      setTypeFilter("");
+      changeKpiFilter("");
+    }
     setSelectedId(id);
     setActiveTab("overview");
     setFeedback(null);
@@ -575,20 +617,39 @@ export function GstProceedingsPage() {
     void queryClient.invalidateQueries({ queryKey: queryKeys.gstProceedings });
   }
 
-  const kpiCards = kpis
+  const filterableKpiCards: Array<{
+    key: GstKpiKey;
+    label: string;
+    value: string;
+  }> = kpis
     ? [
-        { label: "Total", value: String(kpis.total ?? cases.length) },
-        { label: "Open cases", value: String(kpis.open ?? kpis.open_cases ?? 0) },
-        { label: "Fresh notices", value: String(kpis.fresh_notices ?? 0) },
-        { label: "Due in 7 days", value: String(kpis.due7 ?? 0) },
-        { label: "Due in 15 days", value: String(kpis.due15 ?? 0) },
-        { label: "Overdue", value: String(kpis.overdue ?? 0) },
-        { label: "Orders", value: String(kpis.orders ?? 0) },
+        { key: "total", label: "Total", value: String(kpis.total ?? cases.length) },
+        {
+          key: "open_cases",
+          label: "Open cases",
+          value: String(kpis.open ?? kpis.open_cases ?? 0),
+        },
+        {
+          key: "fresh_notices",
+          label: "Fresh notices",
+          value: String(kpis.fresh_notices ?? 0),
+        },
+        { key: "due7", label: "Due in 7 days", value: String(kpis.due7 ?? 0) },
+        { key: "due15", label: "Due in 15 days", value: String(kpis.due15 ?? 0) },
+        { key: "overdue", label: "Overdue", value: String(kpis.overdue ?? 0) },
+        { key: "orders", label: "Orders", value: String(kpis.orders ?? 0) },
+      ]
+    : [];
+  const staticKpiCards: Array<{ label: string; value: string }> = kpis
+    ? [
         { label: "Demand", value: formatAmount(kpis.demand ?? 0) },
         { label: "Attachments", value: String(kpis.files ?? 0) },
         { label: "Limitations", value: String(kpis.limitations ?? 0) },
       ]
     : [];
+  const activeKpiLabel = filterableKpiCards.find(
+    (card) => card.key === kpiFilter,
+  )?.label;
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-6">
@@ -681,27 +742,80 @@ export function GstProceedingsPage() {
         </Card>
       ) : (
         <>
-          <section
-            aria-label="Summary"
-            className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5"
-          >
-            {kpiCards.map((card) => (
-              <Card
-                key={card.label}
-                role="group"
-                aria-label={`${card.label}: ${card.value}`}
-              >
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm font-medium text-muted-foreground">
+          <section aria-label="Summary" className="space-y-2">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              {filterableKpiCards.map((card) => {
+                const active = kpiFilter === card.key;
+                return (
+                  <Card
+                    key={card.key}
+                    role="group"
+                    aria-label={`${card.label}: ${card.value}`}
+                    className={`overflow-hidden transition-colors ${
+                      active ? "border-primary bg-primary/[0.04] ring-1 ring-primary/20" : ""
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => changeKpiFilter(active ? "" : card.key)}
+                      className="block h-full w-full p-4 text-left transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                    >
+                      <span className="block text-sm font-medium text-muted-foreground">
+                        {card.label}
+                      </span>
+                      <span className="mt-2 block break-words text-2xl font-semibold tabular-nums">
+                        {card.value}
+                      </span>
+                      <span className="mt-1 block text-xs text-muted-foreground">
+                        {active ? "Filter active" : "Filter cases"}
+                      </span>
+                    </button>
+                  </Card>
+                );
+              })}
+              {staticKpiCards.map((card) => (
+                <Card
+                  key={card.label}
+                  role="group"
+                  aria-label={`${card.label}: ${card.value}`}
+                  className="p-4"
+                >
+                  <p className="text-sm font-medium text-muted-foreground">
                     {card.label}
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <p className="break-words text-2xl font-semibold">{card.value}</p>
-                </CardContent>
-              </Card>
-            ))}
+                  </p>
+                  <p className="mt-2 break-words text-2xl font-semibold tabular-nums">
+                    {card.value}
+                  </p>
+                </Card>
+              ))}
+            </div>
+            {kpiFilter ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="secondary">
+                  Filtered: {activeKpiLabel ?? kpiFilter}
+                </Badge>
+                <span className="text-xs text-muted-foreground">
+                  Showing cases that match this summary count.
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => changeKpiFilter("")}
+                >
+                  Clear filter
+                </Button>
+              </div>
+            ) : null}
           </section>
+
+          <NoticeActionQueue
+            items={actionQueue}
+            emptyText="No unreplied GST notices need action. Orders and closed cases remain available below."
+            description="Unreplied GST notices ordered by reply or payment deadline. Open a case to review the notice and its documents."
+            onOpenCase={openCaseFromQueue}
+          />
 
           <Card>
             <CardHeader>
@@ -776,6 +890,7 @@ export function GstProceedingsPage() {
                 <ul className="space-y-2">
                   {filteredCases.map((item) => {
                     const selected = item.id === selectedId;
+                    const dueSummary = gstCaseDueSummary(item);
                     return (
                       <li key={item.id}>
                         <button
@@ -801,13 +916,18 @@ export function GstProceedingsPage() {
                                 {item.gstin}
                               </p>
                             </div>
-                            <div className="flex flex-wrap gap-1">
+                            <div className="flex flex-wrap items-center gap-1">
                               <Badge variant={statusVariant(item.status)}>
                                 {item.status || "Unknown"}
                               </Badge>
                               <Badge variant={item.case_open ? "success" : "secondary"}>
                                 {item.case_open ? "Open" : "Closed"}
                               </Badge>
+                              {dueSummary ? (
+                                <Badge variant={dueSummary.tone}>
+                                  {dueSummary.label}
+                                </Badge>
+                              ) : null}
                             </div>
                           </div>
                           <div className="grid gap-1 text-xs text-muted-foreground sm:grid-cols-2">

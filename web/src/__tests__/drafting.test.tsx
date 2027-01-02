@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { DraftingPage } from "@/pages/DraftingPage";
@@ -609,6 +609,76 @@ describe("drafting page", () => {
     await waitFor(() => {
       expect(callsTo("PUT", "/api/drafting/drafts/d1")).toHaveLength(1);
     });
+  });
+
+  it("runs pre-filing checks, jumps to placeholders and inserts a verification clause", async () => {
+    const user = userEvent.setup();
+    await renderDrafting();
+    await waitForDraftLoaded();
+
+    await user.click(screen.getByRole("button", { name: "Checklist" }));
+    expect(
+      screen.getByText(/items need attention before filing|item needs attention before filing/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Add a verification or declaration clause before filing."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Add the date of filing to the draft.")).toBeInTheDocument();
+
+    const contentBox = screen.getByLabelText("Draft content") as HTMLTextAreaElement;
+    await user.click(
+      screen.getByRole("button", { name: "Go to placeholder {{client_name}}" }),
+    );
+    await waitFor(() => expect(contentBox).toHaveFocus());
+    const placeholderStart = SAMPLE_CONTENT.indexOf("{{client_name}}");
+    expect(contentBox.selectionStart).toBe(placeholderStart);
+    expect(contentBox.selectionEnd).toBe(placeholderStart + "{{client_name}}".length);
+
+    await user.click(
+      screen.getByRole("button", { name: "Insert verification clause" }),
+    );
+    await waitFor(() => {
+      expect(
+        (screen.getByLabelText("Draft content") as HTMLTextAreaElement).value,
+      ).toContain("I declare that the above is true");
+    });
+    expect(
+      screen.getByText("Verification or declaration clause found."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Inserted verification clause.")).toBeInTheDocument();
+  });
+
+  it("flags bracket fields and recognises a filing date and verification words", async () => {
+    const user = userEvent.setup();
+    await renderDrafting();
+    await waitForDraftLoaded();
+
+    const contentBox = screen.getByLabelText("Draft content");
+    fireEvent.change(contentBox, {
+      target: {
+        value:
+          "Reply for [Client name] dated 02-Jan-2027. Verification: I declare the facts are true.",
+      },
+    });
+    await waitFor(() => {
+      expect(
+        (screen.getByLabelText("Draft content") as HTMLTextAreaElement).value,
+      ).toContain("[Client name]");
+    });
+
+    await user.click(screen.getByRole("button", { name: "Checklist" }));
+    expect(
+      screen.getByText(/Unresolved bracket fields \(1\): \[Client name\]/),
+    ).toBeInTheDocument();
+    expect(screen.getByText("A filing date appears in the draft.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Verification or declaration clause found."),
+    ).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "Go to bracket field [Client name]" }),
+    );
+    await waitFor(() => expect(screen.getByLabelText("Draft content")).toHaveFocus());
   });
 
   it("switches between Split, Editor and Preview modes and renders markdown safely", async () => {

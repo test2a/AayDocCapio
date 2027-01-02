@@ -368,6 +368,15 @@ function formatDateIso(value: string): string {
   });
 }
 
+function relativeDayLabel(fromIso: string, toIso: string): string {
+  const days = daysBetweenIso(fromIso, toIso);
+  if (days === null) return "";
+  if (days === 0) return "Today";
+  if (days === 1) return "Tomorrow";
+  if (days < 0) return `Overdue ${Math.abs(days)}d`;
+  return `In ${days}d`;
+}
+
 function formatHistoryEntry(entry: LitigationHistoryEntry): string {
   const label =
     HISTORY_LABELS[entry.action] ??
@@ -1440,6 +1449,17 @@ export function LitigationPage() {
     [visibleEvents, today, horizon],
   );
 
+  const nextHearing = useMemo(
+    () =>
+      visibleEvents
+        .filter((event) => event.kind === "hearing" && event.date >= today)
+        .sort((a, b) => a.date.localeCompare(b.date))[0] ?? null,
+    [visibleEvents, today],
+  );
+  const nextHearingCase = nextHearing
+    ? cases.find((entry) => entry.uid === nextHearing.case_uid) ?? null
+    : null;
+
   const portfolioRows = useMemo(() => {
     const total = Math.max(1, kpis.total);
     const rows = MODULE_ORDER.filter(
@@ -2017,9 +2037,66 @@ export function LitigationPage() {
         <aside className="space-y-4">
           {renderCaseDetail(selectedCase)}
 
+          <Card aria-label="Next hearing">
+            <CardHeader className="pb-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <CardTitle className="flex items-center gap-2 text-sm">
+                  <Calendar className="size-4 text-primary" aria-hidden="true" />
+                  Next hearing
+                </CardTitle>
+                {nextHearing ? (
+                  <Badge
+                    variant={
+                      daysBetweenIso(today, nextHearing.date) === 0 ||
+                      daysBetweenIso(today, nextHearing.date) === 1
+                        ? "destructive"
+                        : "warning"
+                    }
+                  >
+                    {relativeDayLabel(today, nextHearing.date)}
+                  </Badge>
+                ) : null}
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {nextHearing ? (
+                <>
+                  <p className="text-sm font-medium">{nextHearing.title}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {nextHearingCase?.client_name ||
+                      nextHearingCase?.client_pan ||
+                      "Case"}{" "}
+                    - {nextHearing.module_label} -{" "}
+                    {formatDateIso(nextHearing.date)}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => openCaseInDashboard(nextHearing.case_uid)}
+                    >
+                      Open case
+                    </Button>
+                    <span className="text-[11px] text-muted-foreground">
+                      Check the cause list and keep documents ready.
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  No upcoming hearing scheduled.
+                </p>
+              )}
+            </CardContent>
+          </Card>
+
           <Card aria-label="Next 7 days">
             <CardHeader className="pb-2">
-              <CardTitle className="text-sm">Next 7 days</CardTitle>
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle className="text-sm">Next 7 days</CardTitle>
+                <Badge variant="outline">{nextSevenDays.length} due</Badge>
+              </div>
               <CardDescription className="text-xs">
                 {formatDateIso(today)} to {formatDateIso(horizon)}
               </CardDescription>
@@ -2054,7 +2131,8 @@ export function LitigationPage() {
                         <span className="block font-medium">{event.title}</span>
                         <span className="block text-muted-foreground">
                           {item?.client_name || item?.client_pan || "Case"} -{" "}
-                          {event.module_label}
+                          {event.module_label} -{" "}
+                          {relativeDayLabel(today, event.date)}
                         </span>
                       </span>
                       <Badge variant={eventVariant(event.kind)}>

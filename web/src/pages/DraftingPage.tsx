@@ -40,6 +40,12 @@ import {
   useDraftingOverview,
   useLitigation,
 } from "@/lib/hooks";
+import {
+  daysBetweenIso,
+  formatDisplayDate,
+  parsePortalDate,
+  todayIso,
+} from "@/lib/notice-triage";
 import type {
   DraftingDraft,
   DraftingStandard,
@@ -75,6 +81,30 @@ function countWords(text: string): number {
   const trimmed = text.trim();
   if (!trimmed) return 0;
   return trimmed.split(/\s+/).length;
+}
+
+function bracketPlaceholders(text: string): string[] {
+  const matches = text.match(/\[[^\[\]\n]*[A-Za-z][^\[\]\n]*\]/g) ?? [];
+  return Array.from(new Set(matches)).filter((token) => {
+    const index = text.indexOf(token);
+    return text[index + token.length] !== "(";
+  });
+}
+
+function hasVerificationClause(text: string): boolean {
+  return /\b(verification|verified|solemnly|declare|declaration|true to the best|signature|signed)\b/i.test(
+    text,
+  );
+}
+
+function hasFilingDate(text: string): boolean {
+  return (
+    /\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b/.test(text) ||
+    /\b\d{1,2}[-/ ](?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*[-/ ]\d{2,4}\b/i.test(
+      text,
+    ) ||
+    /\b\d{1,2}[-/]\d{1,2}[-/]\d{2,4}\b/.test(text)
+  );
 }
 
 function escapeHtml(value: string): string {
@@ -609,6 +639,40 @@ export function DraftingPage() {
     const matches = content.match(/\{\{[^{}]+\}\}/g) ?? [];
     return Array.from(new Set(matches));
   }, [content]);
+  const bracketFields = useMemo(() => bracketPlaceholders(content), [content]);
+  const verificationOk = useMemo(() => hasVerificationClause(content), [content]);
+  const filingDateOk = useMemo(() => hasFilingDate(content), [content]);
+  const verificationStandard = useMemo(
+    () =>
+      (overview?.standards ?? []).find((standard) =>
+        /verif|declar|signature/i.test(
+          `${standard.title} ${standard.kind} ${standard.text}`,
+        ),
+      ) ?? null,
+    [overview?.standards],
+  );
+  const selectedCaseDeadline = useMemo(() => {
+    const iso = parsePortalDate(
+      selectedCase?.due_date || selectedCase?.due || "",
+    );
+    if (!iso) return null;
+    const days = daysBetweenIso(todayIso(), iso);
+    return { iso, days, label: formatDisplayDate(iso) };
+  }, [selectedCase]);
+  const linkedCaseAtRisk =
+    selectedCaseDeadline !== null &&
+    selectedCaseDeadline.days !== null &&
+    selectedCaseDeadline.days <= 7;
+  const checklistWarnings =
+    (placeholders.length > 0 ? 1 : 0) +
+    (bracketFields.length > 0 ? 1 : 0) +
+    (!content.trim() ? 1 : 0) +
+    (!title.trim() ? 1 : 0) +
+    (!linkCaseUid && !linkMatterId ? 1 : 0) +
+    (!verificationOk ? 1 : 0) +
+    (!filingDateOk ? 1 : 0) +
+    (linkedCaseAtRisk ? 1 : 0) +
+    (dirty || saveState === "error" ? 1 : 0);
 
   const markDirty = () => {
     setDirty(true);
@@ -672,6 +736,24 @@ export function DraftingPage() {
       setContent(content + text);
       markDirty();
     }
+  };
+
+  const jumpToPlaceholder = (token: string) => {
+    const index = content.indexOf(token);
+    if (index < 0) return;
+    if (viewMode === "preview") setViewMode("split");
+    setHelperMessage(null);
+    window.setTimeout(() => {
+      const node = editorRef.current;
+      if (!node) return;
+      node.focus();
+      try {
+        node.setSelectionRange(index, index + token.length);
+      } catch {
+        // Selection is not supported in some environments.
+      }
+      node.scrollIntoView?.({ block: "center" });
+    }, 0);
   };
 
   const appendBlock = (block: string) => {
@@ -1602,6 +1684,14 @@ export function DraftingPage() {
                       onClick={() => setRightTab("checklist")}
                     >
                       Checklist
+                      {checklistWarnings > 0 ? (
+                        <span
+                          aria-hidden="true"
+                          className="ml-1 inline-flex min-w-4 items-center justify-center rounded-full bg-amber-500/20 px-1 text-[10px] font-semibold text-amber-900 dark:text-amber-100"
+                        >
+                          {checklistWarnings}
+                        </span>
+                      ) : null}
                     </Button>
                   </div>
 
@@ -1834,6 +1924,25 @@ export function DraftingPage() {
 
                     {rightTab === "checklist" ? (
                       <div className="space-y-3">
+                        <div
+                          role="status"
+                          className={`rounded-md border p-2 ${
+                            checklistWarnings === 0
+                              ? "border-emerald-600/30 bg-emerald-50/60 dark:border-emerald-400/20 dark:bg-emerald-950/20"
+                              : "border-amber-600/30 bg-amber-50/60 dark:border-amber-400/20 dark:bg-amber-950/20"
+                          }`}
+                        >
+                          <p className="text-sm font-medium">
+                            {checklistWarnings === 0
+                              ? "Ready to file"
+                              : `${checklistWarnings} ${
+                                  checklistWarnings === 1 ? "item needs" : "items need"
+                                } attention before filing`}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            Checks run locally as you edit.
+                          </p>
+                        </div>
                         <ul className="space-y-1 text-sm">
                           <li className="flex items-start gap-2">
                             {placeholders.length === 0 ? (
@@ -1847,6 +1956,117 @@ export function DraftingPage() {
                                 : `Unresolved placeholders (${placeholders.length}): ${placeholders.join(", ")}`}
                             </span>
                           </li>
+                          {placeholders.length > 0 ? (
+                            <li className="pl-6">
+                              <div className="flex flex-wrap gap-1">
+                                {placeholders.map((token) => (
+                                  <Button
+                                    key={token}
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-7 px-2 text-xs"
+                                    aria-label={`Go to placeholder ${token}`}
+                                    onClick={() => jumpToPlaceholder(token)}
+                                  >
+                                    Go to {token}
+                                  </Button>
+                                ))}
+                              </div>
+                            </li>
+                          ) : null}
+                          <li className="flex items-start gap-2">
+                            {bracketFields.length === 0 ? (
+                              <CheckCircle2 aria-hidden="true" className="mt-0.5 size-4 text-emerald-600" />
+                            ) : (
+                              <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 text-amber-600" />
+                            )}
+                            <span>
+                              {bracketFields.length === 0
+                                ? "No unresolved bracket fields."
+                                : `Unresolved bracket fields (${bracketFields.length}): ${bracketFields.join(", ")}`}
+                            </span>
+                          </li>
+                          {bracketFields.length > 0 ? (
+                            <li className="pl-6">
+                              <div className="flex flex-wrap gap-1">
+                                {bracketFields.map((token) => (
+                                  <Button
+                                    key={token}
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-7 px-2 text-xs"
+                                    aria-label={`Go to bracket field ${token}`}
+                                    onClick={() => jumpToPlaceholder(token)}
+                                  >
+                                    Go to {token}
+                                  </Button>
+                                ))}
+                              </div>
+                            </li>
+                          ) : null}
+                          <li className="flex items-start gap-2">
+                            {verificationOk ? (
+                              <CheckCircle2 aria-hidden="true" className="mt-0.5 size-4 text-emerald-600" />
+                            ) : (
+                              <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 text-amber-600" />
+                            )}
+                            <div className="min-w-0 space-y-1">
+                              <span>
+                                {verificationOk
+                                  ? "Verification or declaration clause found."
+                                  : "Add a verification or declaration clause before filing."}
+                              </span>
+                              {!verificationOk && verificationStandard ? (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 px-2 text-xs"
+                                  onClick={() => {
+                                    appendBlock(verificationStandard.text);
+                                    setHelperMessage("Inserted verification clause.");
+                                  }}
+                                >
+                                  Insert verification clause
+                                </Button>
+                              ) : null}
+                            </div>
+                          </li>
+                          <li className="flex items-start gap-2">
+                            {filingDateOk ? (
+                              <CheckCircle2 aria-hidden="true" className="mt-0.5 size-4 text-emerald-600" />
+                            ) : (
+                              <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 text-amber-600" />
+                            )}
+                            <span>
+                              {filingDateOk
+                                ? "A filing date appears in the draft."
+                                : "Add the date of filing to the draft."}
+                            </span>
+                          </li>
+                          {selectedCaseDeadline ? (
+                            <li className="flex items-start gap-2">
+                              {linkedCaseAtRisk ? (
+                                <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 text-amber-600" />
+                              ) : (
+                                <CheckCircle2 aria-hidden="true" className="mt-0.5 size-4 text-emerald-600" />
+                              )}
+                              <span>
+                                Linked case due {selectedCaseDeadline.label}
+                                {selectedCaseDeadline.days !== null
+                                  ? selectedCaseDeadline.days < 0
+                                    ? ` (overdue by ${Math.abs(selectedCaseDeadline.days)}d).`
+                                    : selectedCaseDeadline.days === 0
+                                      ? " (today)."
+                                      : selectedCaseDeadline.days === 1
+                                        ? " (tomorrow)."
+                                        : ` (in ${selectedCaseDeadline.days}d).`
+                                  : "."}
+                              </span>
+                            </li>
+                          ) : null}
                           <li className="flex items-start gap-2">
                             <CheckCircle2 aria-hidden="true" className="mt-0.5 size-4 text-emerald-600" />
                             <span>Word count: {words} words.</span>
@@ -1885,6 +2105,20 @@ export function DraftingPage() {
                               {linkCaseUid || linkMatterId
                                 ? "Linked to a case or matter."
                                 : "Link this draft to a case or matter."}
+                            </span>
+                          </li>
+                          <li className="flex items-start gap-2">
+                            {dirty || saveState === "error" ? (
+                              <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 text-amber-600" />
+                            ) : (
+                              <CheckCircle2 aria-hidden="true" className="mt-0.5 size-4 text-emerald-600" />
+                            )}
+                            <span>
+                              {saveState === "error"
+                                ? "Last save failed. Save again before exporting."
+                                : dirty
+                                  ? "Save changes before exporting."
+                                  : "Draft is saved."}
                             </span>
                           </li>
                         </ul>

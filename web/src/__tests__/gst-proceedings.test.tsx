@@ -225,6 +225,15 @@ const emptyProceedings: GstProceedingsResponse = {
   notice_types: [],
 };
 
+function shiftedIso(days: number): string {
+  const value = new Date();
+  value.setDate(value.getDate() + days);
+  const year = value.getFullYear();
+  const month = String(value.getMonth() + 1).padStart(2, "0");
+  const day = String(value.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 type ExtraRoutes = Record<string, MockRoute | MockHandler>;
 
 async function renderPage(extra: ExtraRoutes = {}) {
@@ -324,6 +333,56 @@ describe("gst proceedings page", () => {
     expect(within(detail).getByText("ORD-2002")).toBeInTheDocument();
     expect(within(detail).getByText("PORTAL CLOSED")).toBeInTheDocument();
     expect(within(detail).getByText("CASE CLOSED")).toBeInTheDocument();
+  });
+
+  it("shows a deadline-sorted action queue, filters by KPI and opens the notice from the queue", async () => {
+    const user = userEvent.setup();
+    const fixture = structuredClone(sampleProceedings);
+    fixture.cases[0].due = shiftedIso(3);
+    fixture.cases[0].reply_due_date = "";
+    fixture.cases[0].payment_due_date = "";
+    await renderPage({
+      "GET /api/gst/proceedings": { body: fixture },
+    });
+
+    const queue = await screen.findByRole("region", { name: "Action queue" });
+    expect(within(queue).getByText("Due in 3d")).toBeInTheDocument();
+    expect(within(queue).getByText(/DRC-01 · Section 73/)).toBeInTheDocument();
+    expect(within(queue).getByText(/Sample Client/)).toBeInTheDocument();
+
+    const summary = screen.getByRole("region", { name: "Summary" });
+    const due7Card = within(summary).getByRole("group", {
+      name: "Due in 7 days: 1",
+    });
+    await user.click(within(due7Card).getByRole("button"));
+    expect(await screen.findByText("Filtered: Due in 7 days")).toBeInTheDocument();
+    expect(screen.getByText(/Showing 1 of 2 cases/)).toBeInTheDocument();
+    const list = screen.getByRole("region", { name: "Case list" });
+    expect(
+      within(list).queryByRole("button", { name: /DRC-07 Demand order/i }),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Clear filter" }));
+    expect(await screen.findByText(/Showing 2 of 2 cases/)).toBeInTheDocument();
+
+    const detail = screen.getByRole("region", { name: "Case detail" });
+    await user.click(
+      within(list).getByRole("button", { name: /DRC-07 Demand order/i }),
+    );
+    expect(
+      within(detail).getByRole("heading", { name: "DRC-07 Demand order" }),
+    ).toBeInTheDocument();
+
+    await user.click(
+      within(queue).getByRole("button", {
+        name: /open case for sample client - DRC-01/i,
+      }),
+    );
+    expect(
+      await within(detail).findByRole("heading", {
+        name: "DRC-01 Show cause notice",
+      }),
+    ).toBeInTheDocument();
   });
 
   it("shows notice fields and status badges on the Overview tab and follows a chain link", async () => {

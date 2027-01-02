@@ -405,6 +405,31 @@ with a bounded wait. The web Help page links the manual, the GitHub issue
 templates and the update check. The SMTP help page still imports desktop-only
 Qt modules, so it remains a desktop page for now.
 
+### D15 - Triage-first proceedings and pre-filing drafting pass
+
+A focused UX pass applies generic notice-management, hearing-tracking and
+drafting patterns without tying the UI to any third-party product:
+
+- **Notice triage** — `web/src/lib/notice-triage.ts` holds pure date parsing,
+  KPI predicates matching the backend definitions and deadline-sorted action
+  queue builders for Income Tax e-Proceedings and GST notices. Both pages make
+  their KPI cards clickable (URL-backed `?kpi=`), show an **Action queue** of
+  unreplied notices (shared `NoticeActionQueue` component, five visible rows
+  with show-all), add due/overdue badges to case rows and open a queued case
+  directly in its detail workspace. `?case=` deep links are applied once so
+  the user can still select other cases after arriving from the hub.
+- **Hearing focus** — the Litigation dashboard adds a **Next hearing** card
+  with relative countdown and an Open case shortcut, and Next 7 days rows show
+  Today/Tomorrow/In Nd cues.
+- **Pre-filing checks** — the Drafting Checklist shows a local readiness
+  summary with warning count, unresolved `{{merge}}` and `[bracket]` fields
+  with jump-to-field buttons (focus + select in the editor), verification and
+  filing-date checks with one-click verification clause insert, linked-case
+  deadline warning and save-state check. Placeholders/brackets remain
+  deterministic local checks, not legal advice or AI.
+- **Privacy of research notes** — `Documentation/WEB_UX_RESEARCH.md` keeps only
+  generic patterns and deliberately omits third-party product names and links.
+
 ### Backend and runtime model
 
 - **FastAPI + Uvicorn + Pydantic**, run in-process on a dedicated background

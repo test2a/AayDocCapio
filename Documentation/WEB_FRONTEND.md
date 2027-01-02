@@ -136,9 +136,11 @@ search already applied.
   (`filed_returns`), AIS/TIS (`ais_tis`), e-Proceedings (`e_proceedings`), tax
   challans (`challans`) and filed IT forms (`filed_forms`). **Workspaces** links
   to **e-Proceedings** (`/income-tax/proceedings`) and **Computation of
-  Income** (`/income-tax/computation`). The e-Proceedings page has KPIs, case
-  search and filters, overview/documents/appeals/limitations tabs, safe document
-  downloads and close/reopen; it accepts `?case=` preselection. Computation
+  Income** (`/income-tax/computation`). The e-Proceedings page has clickable
+  KPI cards (also deep-linkable with `?kpi=`), a deadline-sorted **Action
+  queue** of unreplied notices, case due badges, search and filters,
+  overview/documents/appeals/limitations tabs, safe document downloads and
+  close/reopen; it accepts `?case=` preselection. Computation
   builds Parts A, B and C from saved ITR JSON, 26AS/Form 168 and AIS files,
   lists coverage gaps and downloads an Excel workbook.
 - **GST** - tabs are **Returns**, **Ledgers**, **Reconciliation**, **Downloads**
@@ -155,9 +157,10 @@ search already applied.
   with the client's GST credentials and save under the client's PAN or GST
   username folder. The Documents tab browses saved files. **GST Notices &
   Orders** (`/gst/proceedings`) lists saved notices and
-  orders with KPIs, notice-type/status/search filters, linked chains, documents,
-  timeline, limitations and mark replied / close / reopen actions; it accepts
-  `?case=` preselection.
+  orders with clickable KPI cards (`?kpi=`), a deadline-sorted **Action queue**
+  of unreplied notices, notice-type/status/search filters, linked chains,
+  documents, timeline, limitations and mark replied / close / reopen actions;
+  it accepts `?case=` preselection.
 - **TDS** - tabs are **Overview**, **Downloads** and **Documents**. Overview
   shows saved TDS/TCS challans found on the server, filtered by year or client,
   with a download link for each file. The Downloads tab lists TDS/TCS challans
@@ -170,8 +173,9 @@ search already applied.
   **Calendar**, **Matters** and **Tribunals**. Dashboard is a sortable
   master-detail table with a side panel for case detail, timeline, history and
   actions (open case, close/reopen, ignore, mark replied, link to matter, add
-  hearing, add note), plus Next 7 days, Portfolio mix and Matters with fee
-  exposure. Calendar is a Monday-first month grid with reply/hearing/limitation
+  hearing, add note), plus a **Next hearing** card with relative countdown,
+  Next 7 days with Today/Tomorrow/In Nd cues, Portfolio mix and Matters with
+  fee exposure. Calendar is a Monday-first month grid with reply/hearing/limitation
   colours, selected-day details, ignore/restore deadline and `.ics` export
   (client names masked by default). `/litigation?tab=calendar` opens the
   calendar directly and `/litigation?new=matter` opens the new matter form.
@@ -185,7 +189,9 @@ search already applied.
   Split / Editor / Preview modes in the centre; and a right panel with Sources
   (linked case/matter, events, history, hearings, add note/hearing), Standards
   (prayer, grounds and verification clauses to insert) and Checklist
-  (unresolved merge fields and local helpers). Templates include reply to show
+  (pre-filing readiness summary, unresolved `{{merge}}` and `[bracket]` fields
+  with jump-to-field buttons, verification/date checks, linked-case deadline
+  warning, save-state check and local helpers). Templates include reply to show
   cause notice, grounds for CIT(A) and ITAT, stay application, written
   submissions, synopsis and list of dates, condonation of delay and
   rectification. Drafts can be linked to a case and matter, duplicated, deleted
@@ -991,7 +997,10 @@ open the Downloads tab with the matching document type selected and saved
 return status/challans load; TDS shows saved challans and downloads a copy; GST
 overview/preview/reconciliation work for a synthetic client with stored returns
 and traversal paths are refused; the Dashboard KPI cards open Clients, Activity
-Log and filtered Litigation views; Litigation adds a
+Log and filtered Litigation views; e-Proceedings and GST Notices & Orders show
+the deadline-sorted action queue, KPI filters and case due badges; Litigation
+shows the next hearing focus card and opens its case; Drafting checklist flags
+placeholders/verification/date and jumps to a field; Litigation adds a
 matter, hearing and note; Mail Docs warns when SMTP is not configured, scans
 clients, and sends a test email only when SMTP is configured; Activity Log
 shows jobs and masked email log lines; Help shows version and sign-in mode.
