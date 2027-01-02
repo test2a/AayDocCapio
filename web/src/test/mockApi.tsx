@@ -391,12 +391,14 @@ export const sampleSettings = {
     port: 8766,
     write_enabled: false,
     full_data_enabled: false,
+    allow_credentials: false,
     running: false,
     host: "127.0.0.1",
     url: "http://127.0.0.1:8766/mcp",
     connected_clients: 0,
     effective_write_enabled: false,
     effective_full_data_enabled: false,
+    effective_credentials_enabled: false,
     token_configured: false,
     managed: true,
     error: "",
@@ -756,6 +758,9 @@ export interface AppMockOverrides {
   clientUpdate?: MockRoute | MockHandler;
   clientDelete?: MockRoute | MockHandler;
   clientImport?: MockRoute | MockHandler;
+  wrongCredentials?: MockRoute | MockHandler;
+  wrongCredentialsClear?: MockRoute | MockHandler;
+  wrongCredentialsImport?: MockRoute | MockHandler;
   jobsOptions?: MockRoute | MockHandler;
   jobs?: MockRoute | MockHandler;
   job?: MockRoute | MockHandler;
@@ -1236,6 +1241,20 @@ export function defaultAuthenticatedRoutes(
     "POST /api/clients/import": overrides.clientImport ?? {
       body: { added: 1, updated: 0, errors: [] },
     },
+    "GET /api/credentials/wrong": overrides.wrongCredentials ?? {
+      body: { items: [], count: 0, client_count: 0 },
+    },
+    "POST /api/credentials/wrong/clear": overrides.wrongCredentialsClear ?? {
+      body: { ok: true, cleared: 0, skipped: [] },
+    },
+    "POST /api/credentials/wrong/import": overrides.wrongCredentialsImport ?? {
+      body: {
+        updated: [],
+        unmatched: [],
+        invalid: [],
+        counts: { updated: 0, unmatched: 0, invalid: 0 },
+      },
+    },
     "GET /api/income-tax/proceedings/sync/history":
       overrides.itSyncHistory ?? { body: { runs: [], active_job_id: "" } },
     "POST /api/income-tax/proceedings/sync": createProceedingsSyncRoute("it"),
@@ -1319,10 +1338,15 @@ export function defaultAuthenticatedRoutes(
       if (typeof body.full_data_enabled === "boolean") {
         mcp.full_data_enabled = body.full_data_enabled;
       }
+      if (typeof body.allow_credentials === "boolean") {
+        mcp.allow_credentials = body.allow_credentials;
+      }
       mcp.running = mcp.enabled;
       mcp.url = `http://127.0.0.1:${mcp.port}/mcp`;
       mcp.effective_write_enabled = mcp.enabled && mcp.write_enabled;
       mcp.effective_full_data_enabled = mcp.enabled && mcp.full_data_enabled;
+      mcp.effective_credentials_enabled =
+        mcp.enabled && mcp.allow_credentials;
       mcp.restart_required = false;
       return { body: structuredClone(settingsState) };
     },

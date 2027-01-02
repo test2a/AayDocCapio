@@ -108,7 +108,24 @@ search already applied.
   files using the same columns as the desktop import. **Template** downloads a
   blank `.xlsx`; **Export** downloads `AayDocCapio-clients.xlsx` containing the
   current clients, including passwords in plain text — handle that file like
-  the desktop export.
+  the desktop export. Clients whose saved portal password was rejected show a
+  warning badge, a **Wrong credentials** counter/link and the global banner
+  described below; automatic sync keeps skipping them until corrected.
+- **Wrong credentials** (`/clients/wrong-credentials`) — the consolidated list
+  of rejected portal logins: client, portal, username, first flagged time, last
+  failed attempt and failure reason, without any password. Select rows to
+  **Clear flags** (or bulk clear) after reviewing, or **Edit** a row to open the
+  client form with that portal enabled and its password field focused. **Export
+  CSV** / **Export XLSX** downloads the list with an empty `New Password`
+  column (saved passwords are never exported); fill in corrected passwords and
+  **Import updated list** to update matching credentials, clear their flags and
+  let automatic sync resume. The import report shows updated, unmatched and
+  invalid rows with row numbers and safe reasons, never echoing passwords. A
+  persistent warning banner appears above the workspace whenever any flag
+  exists, and a non-modal notification with **Update password** appears right
+  after a portal rejects a login. Both update live through the authenticated
+  `/api/credentials/events` stream; the Clients list also links to this page.
+  The route is also reachable from the command palette and by direct link.
 - **Tax Downloads tabs** - each of Income Tax, GST and TDS has a **Downloads**
   tab. Pick clients, years and the document types for that tax type, start a
   job and watch each client/year row update live with the log pane. Jobs run one
@@ -302,7 +319,11 @@ in desktop Settings or under Settings → Web & plugins; see
   boolean flags (`has_it_credential`, `has_birth_date`, `has_gst_credential`,
   `has_tds_credential`) so the UI can show whether a secret is stored without
   receiving it. The access token, passwords, GST/TDS passwords, DOB and
-  encrypted fields are never written to job records or SSE events.
+  encrypted fields are never written to job records or SSE events. The
+  wrong-credentials list, export and SSE endpoints never return saved passwords:
+  exports carry a blank `New Password` column, import reports identify rows by
+  number and safe reason without echoing submitted passwords, and credential SSE
+  events contain only client/portal metadata.
 - **Client export contains passwords in plain text.** `GET
   /api/clients/export` writes `AayDocCapio-clients.xlsx` with the same columns
   as the desktop export, including decrypted passwords; store and share it
@@ -370,7 +391,10 @@ in desktop Settings or under Settings → Web & plugins; see
   counts and sanitized/full-data mode flags, but never the MCP access token.
   The **MCP server** web section exposes the opt-in **Trusted agent full data
   access** toggle (`full_data_enabled`, saved as `mcp_allow_full_data`, off by
-  default); see [MCP_SERVER.md](MCP_SERVER.md).
+  default) and the separate **Allow credential tools** toggle
+  (`allow_credentials`, saved as `mcp_allow_credentials`, off by default, with
+  `effective_credentials_enabled` reflecting the running server); see
+  [MCP_SERVER.md](MCP_SERVER.md).
 
 ## Firewall
 
@@ -449,6 +473,33 @@ fields. Unknown client ids return `404`; validation failures return `400`.
 
 `/api/clients/meta` returns `{"groups":[...], "doc_types":[{"id","label"}],
 "years":[...]}`.
+
+### Wrong credentials (`/api/credentials`)
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| GET | `/api/credentials/wrong` | session | Consolidated list of rejected portal logins (`items`, `count`, `client_count`); never includes passwords |
+| POST | `/api/credentials/wrong/clear` | session + CSRF | Clear flags for selected `entries` (`client_id`/`client_key` + optional `portal`); returns `cleared` and `skipped` |
+| GET | `/api/credentials/wrong/export?format=csv\|xlsx` | session | Download the wrong-credentials list with a blank `New Password` column (saved passwords are never exported) |
+| POST | `/api/credentials/wrong/import` | session + CSRF | Upload multipart field `file` (`.csv` or `.xlsx`) to update matching credentials and clear their flags; returns `updated`, `unmatched`, `invalid` row reports and `counts` |
+| GET | `/api/credentials/events` | session | Server-Sent Events stream of credential failures, clears and imports |
+
+Each wrong-credentials item has `client_id`, `client_key`, `name`, `portal`,
+`portal_label`, `username`, `flagged_at`, `last_attempt`, `reason` and `legacy`.
+Clearing flags does not change stored credentials; it only allows the client to
+join automatic sync again. Import matching uses `Client ID` when present
+(otherwise Income Tax by PAN, GST by GST username, TDS by TDS username); a
+blank or shorter-than-4-character `New Password` is reported invalid, duplicate
+or conflicting rows are rejected, and reports contain only row numbers, client
+labels, portals and safe reasons — never password values.
+
+`GET /api/credentials/events` streams `text/event-stream` with
+`Cache-Control: no-cache` and `X-Accel-Buffering: no`. It starts with a `hello`
+event carrying the current `revision`; live events are `credential_failure`,
+`credential_cleared` and `credentials_imported`, each with an SSE `id` equal to
+its revision and no passwords. Reconnecting with `Last-Event-ID` replays recent
+events after that revision, and idle connections receive `: keep-alive`
+comments.
 
 ### Download jobs (`/api/jobs`)
 
@@ -759,7 +810,7 @@ is running, `jobs` is empty.
 | POST | `/api/settings/calendar/google/disconnect` | session + CSRF | Revoke and clear Google tokens while leaving the calendar in place |
 | POST | `/api/settings/calendar/google/ensure-calendar` | session + CSRF | Check or create the app Google calendar; returns `google_connect` status |
 | POST | `/api/settings/web/restart` | session + CSRF | Restart the in-process web server after a short delay so saved web settings/plugins apply; returns `503` when no restart callback exists |
-| PUT | `/api/settings/mcp` | session + CSRF | Save MCP `enabled`, `port`, `write_enabled`, `full_data_enabled`, apply/restart the in-process MCP server and return the public `mcp` status block (token never returned) |
+| PUT | `/api/settings/mcp` | session + CSRF | Save MCP `enabled`, `port`, `write_enabled`, `full_data_enabled`, `allow_credentials`, apply/restart the in-process MCP server and return the public `mcp` status block (token never returned) |
 | POST | `/api/settings/mcp/rotate-token` | session + CSRF | Replace the MCP access token; returns only `{ok, message}`, never the token |
 | POST | `/api/settings/mcp/restart` | session + CSRF | Restart the in-process MCP server with saved settings; `503` when no MCP controller is attached |
 | POST | `/api/settings/backup/run` | session + CSRF | Run an incremental or forced full backup (`forced_full`), record `last_result` and return `backup_result`; blocked for encrypted repositories or active jobs |

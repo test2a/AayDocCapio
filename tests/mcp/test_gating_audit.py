@@ -31,16 +31,20 @@ READ_TOOLS = {
     "activity_get", "jobs_list", "jobs_get", "audit_list", "gst_overview",
     "gst_return_preview", "gst_report", "litigation_overview",
     "litigation_matters", "computation_get", "income_tax_return_status",
-    "challans_list", "proceedings_list",
+    "challans_list", "proceedings_list", "credentials_get",
+    "credentials_wrong_list",
 }
-WRITE_TOOLS = {"jobs_start", "jobs_stop", "drafts_create", "clients_upsert"}
+WRITE_TOOLS = {
+    "jobs_start", "jobs_stop", "drafts_create", "clients_upsert",
+    "credentials_upsert",
+}
 DESTRUCTIVE_TOOLS = {"clients_delete", "drafts_delete"}
 
 
 def test_tool_catalogue_tiers_and_annotations(ctx):
     specs = tool_catalogue(ctx)
     by_name = {spec.name: spec for spec in specs}
-    assert len(specs) == 27
+    assert len(specs) == 30
     assert set(by_name) == READ_TOOLS | WRITE_TOOLS | DESTRUCTIVE_TOOLS
     for name in READ_TOOLS:
         spec = by_name[name]

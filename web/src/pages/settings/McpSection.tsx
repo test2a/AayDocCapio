@@ -20,6 +20,9 @@ export function McpSection({ mcp }: { mcp: SettingsMcp }) {
   const [port, setPort] = useState(mcp.port);
   const [writeEnabled, setWriteEnabled] = useState(mcp.write_enabled);
   const [fullDataEnabled, setFullDataEnabled] = useState(mcp.full_data_enabled);
+  const [allowCredentials, setAllowCredentials] = useState(
+    mcp.allow_credentials,
+  );
   const [feedback, setFeedback] = useState<string | null>(null);
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
 
@@ -28,6 +31,7 @@ export function McpSection({ mcp }: { mcp: SettingsMcp }) {
     setPort(mcp.port);
     setWriteEnabled(mcp.write_enabled);
     setFullDataEnabled(mcp.full_data_enabled);
+    setAllowCredentials(mcp.allow_credentials);
   }, [mcp]);
 
   const mutation = useSettingsMutation(
@@ -36,6 +40,7 @@ export function McpSection({ mcp }: { mcp: SettingsMcp }) {
       port?: number;
       write_enabled?: boolean;
       full_data_enabled?: boolean;
+      allow_credentials?: boolean;
     }) => api.updateSettingsMcp(body),
   );
 
@@ -87,6 +92,11 @@ export function McpSection({ mcp }: { mcp: SettingsMcp }) {
               <Badge variant="warning">Raw data (full access)</Badge>
             ) : (
               <Badge variant="outline">PII sanitized</Badge>
+            )}
+            {mcp.effective_credentials_enabled ? (
+              <Badge variant="destructive">Credential tools enabled</Badge>
+            ) : (
+              <Badge variant="outline">Credentials blocked</Badge>
             )}
             {mcp.token_configured ? (
               <Badge variant="success">Access token ready</Badge>
@@ -162,7 +172,29 @@ export function McpSection({ mcp }: { mcp: SettingsMcp }) {
                 setFeedback(null);
               }}
             />
+            <CheckboxField
+              id="mcp-allow-credentials"
+              label="Allow credential tools"
+              description="Let AI clients read, list wrong, and update saved portal credentials. This is an explicit opt-in exception to password redaction. Off by default."
+              checked={allowCredentials}
+              onChange={(checked) => {
+                setAllowCredentials(checked);
+                setFeedback(null);
+              }}
+            />
           </div>
+          {allowCredentials ? (
+            <Alert variant="destructive">
+              <AlertTitle>Credential access enabled for MCP clients</AlertTitle>
+              <AlertDescription>
+                Tools can return saved portal passwords and update client
+                credentials. Updates require write actions to be allowed and
+                confirm: true. Keep this off unless you need an AI agent to fix
+                wrong credentials or onboard clients. The MCP audit log stays
+                redacted.
+              </AlertDescription>
+            </Alert>
+          ) : null}
           {fullDataEnabled ? (
             <Alert variant="warning">
               <AlertTitle>Raw data returned to MCP clients</AlertTitle>
@@ -197,6 +229,7 @@ export function McpSection({ mcp }: { mcp: SettingsMcp }) {
                   port,
                   write_enabled: writeEnabled,
                   full_data_enabled: fullDataEnabled,
+                  allow_credentials: allowCredentials,
                 },
                 {
                   onSuccess: (data) => {

@@ -12,6 +12,7 @@ export const queryKeys = {
   branding: ["branding"] as const,
   clients: ["clients"] as const,
   clientsMeta: ["clients-meta"] as const,
+  wrongCredentials: ["wrong-credentials"] as const,
   clientsHistory: (year: string) => ["clients-history", year] as const,
   clientHistory: (id: string) => ["client-history", id] as const,
   jobsOptions: ["jobs-options"] as const,
@@ -131,6 +132,15 @@ export function useClientsMeta(enabled = true) {
   return useQuery({
     queryKey: queryKeys.clientsMeta,
     queryFn: () => api.getClientsMeta(),
+    enabled,
+    retry: false,
+  });
+}
+
+export function useWrongCredentials(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.wrongCredentials,
+    queryFn: () => api.getWrongCredentials(),
     enabled,
     retry: false,
   });

@@ -52,8 +52,13 @@ INSTRUCTIONS = (
     "CLI with --full-data), tool results return raw data without sanitization. "
     "Write and destructive tools need write mode turned on in Settings > MCP "
     "Server and must be called with confirm: true after the user has agreed. "
-    "Errors are returned as structured JSON with an error code. Long downloads "
-    "run as jobs that can be monitored with jobs_get and stopped with jobs_stop."
+    "Stored portal passwords are returned only by the dedicated credentials_get, "
+    "credentials_wrong_list and credentials_upsert tools, and only while the "
+    "separate 'Allow credential tools' setting is explicitly enabled; every "
+    "other tool stays sanitized unless full data access is on. Error details "
+    "and the audit log never contain passwords. Errors are returned as "
+    "structured JSON with an error code. Long downloads run as jobs that can "
+    "be monitored with jobs_get and stopped with jobs_stop."
 )
 
 
@@ -140,6 +145,7 @@ def build_mcp_server(ctx) -> Server:
                     "version": ctx.version,
                     "write_actions_enabled": bool(ctx.write_enabled),
                     "full_data_enabled": bool(ctx.full_data_enabled),
+                    "credentials_enabled": bool(ctx.credentials_enabled),
                     "tools": [
                         {
                             "name": spec.name,

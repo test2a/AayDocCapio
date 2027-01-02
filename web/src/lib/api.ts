@@ -8,12 +8,14 @@ import type {
   BulkGroupClientsResponse,
   CaldavCalendarOption,
   ChallanListResponse,
+  ClearWrongCredentialsResponse,
   Client,
   ClientHistoryDetail,
   ClientInput,
   ClientsHistoryResponse,
   ClientsMeta,
   ComputationOptionsResponse,
+  CredentialImportResponse,
   ComputationResponse,
   ConvertFileBody,
   ConvertFileResponse,
@@ -63,6 +65,8 @@ import type {
   SettingsYearEntry,
   ThemePreference,
   UpdateCheckResponse,
+  WrongCredentialEntry,
+  WrongCredentialsResponse,
 } from "@/types";
 
 export class ApiError extends Error {
@@ -278,6 +282,25 @@ export const api = {
     const formData = new FormData();
     formData.append("file", file);
     return request<ImportClientsResult>("/api/clients/import", {
+      method: "POST",
+      formData,
+    });
+  },
+  getWrongCredentials(): Promise<WrongCredentialsResponse> {
+    return request<WrongCredentialsResponse>("/api/credentials/wrong");
+  },
+  clearWrongCredentials(
+    entries: WrongCredentialEntry[],
+  ): Promise<ClearWrongCredentialsResponse> {
+    return request<ClearWrongCredentialsResponse>("/api/credentials/wrong/clear", {
+      method: "POST",
+      body: { entries },
+    });
+  },
+  importWrongCredentials(file: File): Promise<CredentialImportResponse> {
+    const formData = new FormData();
+    formData.append("file", file);
+    return request<CredentialImportResponse>("/api/credentials/wrong/import", {
       method: "POST",
       formData,
     });
@@ -792,6 +815,7 @@ export const api = {
     port?: number;
     write_enabled?: boolean;
     full_data_enabled?: boolean;
+    allow_credentials?: boolean;
   }): Promise<SettingsResponse> {
     return request<SettingsResponse>("/api/settings/mcp", {
       method: "PUT",
@@ -1072,4 +1096,9 @@ export function computationDownloadUrl(
 export function fileZipUrl(clientId: string, folder: string): string {
   const query = new URLSearchParams({ client_id: clientId, folder });
   return `/api/files/zip?${query.toString()}`;
+}
+
+export function wrongCredentialsExportUrl(format: "csv" | "xlsx"): string {
+  const query = new URLSearchParams({ format });
+  return `/api/credentials/wrong/export?${query.toString()}`;
 }

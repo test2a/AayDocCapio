@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -191,21 +191,49 @@ function useInvalidateClientData() {
       queryClient.invalidateQueries({ queryKey: ["clients-history"] }),
       queryClient.invalidateQueries({ queryKey: ["client-history"] }),
       queryClient.invalidateQueries({ queryKey: queryKeys.overview }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.wrongCredentials }),
     ]);
   };
 }
+
+const PORTAL_FOCUS_FIELDS: Record<string, string> = {
+  income_tax: "client-password",
+  gst: "client-gst-password",
+  tds: "client-tds-password",
+};
 
 interface ClientFormDialogProps {
   open: boolean;
   client: Client | null;
   groups: string[];
   onOpenChange: (open: boolean) => void;
+  focusPortal?: string | null;
 }
 
-function ClientFormDialog({ open, client, groups, onOpenChange }: ClientFormDialogProps) {
+export function ClientFormDialog({
+  open,
+  client,
+  groups,
+  onOpenChange,
+  focusPortal,
+}: ClientFormDialogProps) {
   const invalidate = useInvalidateClientData();
   const [form, setForm] = useState<ClientFormState>(() => initialForm(client));
   const isEdit = client !== null;
+
+  useEffect(() => {
+    if (!open || !focusPortal) return;
+    const fieldId = PORTAL_FOCUS_FIELDS[focusPortal];
+    if (!fieldId) return;
+    const timer = window.setTimeout(() => {
+      const field = document.getElementById(fieldId);
+      if (field instanceof HTMLElement) {
+        field.focus();
+        field.scrollIntoView?.({ block: "center" });
+      }
+    }, 50);
+    return () => window.clearTimeout(timer);
+  }, [open, focusPortal, client?.id]);
 
   const update = (patch: Partial<ClientFormState>) =>
     setForm((prev) => ({ ...prev, ...patch }));
@@ -774,7 +802,7 @@ export function ClientsPage() {
   const metaQuery = useClientsMeta();
   const invalidate = useInvalidateClientData();
 
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const querySearch = searchParams.get("q") ?? "";
   const [search, setSearch] = useState(querySearch);
   const [groupFilter, setGroupFilter] = useState<string>(ALL_GROUPS);
@@ -786,6 +814,7 @@ export function ClientsPage() {
   const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
   const [formOpen, setFormOpen] = useState(false);
   const [editingClient, setEditingClient] = useState<Client | null>(null);
+  const [focusPortal, setFocusPortal] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Client | null>(null);
   const [historyClient, setHistoryClient] = useState<Client | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -800,6 +829,23 @@ export function ClientsPage() {
   }, [querySearch]);
 
   const clients = clientsQuery.data?.clients ?? [];
+  const editId = searchParams.get("edit");
+  const editPortal = searchParams.get("portal");
+  const invalidClientCount = clients.filter((client) => client.credential_invalid).length;
+
+  useEffect(() => {
+    if (!editId || clients.length === 0) return;
+    const target = clients.find((client) => client.id === editId);
+    if (!target) return;
+    setEditingClient(target);
+    setFocusPortal(editPortal);
+    setFormOpen(true);
+    const next = new URLSearchParams(searchParams);
+    next.delete("edit");
+    next.delete("portal");
+    setSearchParams(next, { replace: true });
+  }, [editId, editPortal, clients, searchParams, setSearchParams]);
+
   const historyQuery = useClientsHistory(historyYear);
   const historyYears = historyQuery.data?.years ?? [];
   const selectedYear = historyYear || historyQuery.data?.year || "";
@@ -910,11 +956,13 @@ export function ClientsPage() {
 
   function openAdd() {
     setEditingClient(null);
+    setFocusPortal(null);
     setFormOpen(true);
   }
 
   function openEdit(client: Client) {
     setEditingClient(client);
+    setFocusPortal(null);
     setFormOpen(true);
   }
 
@@ -942,6 +990,14 @@ export function ClientsPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {invalidClientCount > 0 ? (
+            <Button asChild variant="outline">
+              <Link to="/clients/wrong-credentials">
+                <AlertTriangle aria-hidden="true" />
+                Wrong credentials ({invalidClientCount})
+              </Link>
+            </Button>
+          ) : null}
           <Button type="button" onClick={openAdd}>
             <Plus aria-hidden="true" />
             Add client
@@ -993,6 +1049,28 @@ export function ClientsPage() {
           somewhere safe.
         </AlertDescription>
       </Alert>
+
+      {invalidClientCount > 0 ? (
+        <Alert variant="warning">
+          <AlertTriangle aria-hidden="true" />
+          <AlertTitle>
+            {invalidClientCount}{" "}
+            {invalidClientCount === 1 ? "client needs" : "clients need"} updated
+            sign-in details
+          </AlertTitle>
+          <AlertDescription className="space-y-2">
+            <p>
+              Portal sign-in was rejected. Those clients are skipped by
+              automatic sync until the password is updated.
+            </p>
+            <Button asChild variant="outline" size="sm">
+              <Link to="/clients/wrong-credentials">
+                Open wrong credentials
+              </Link>
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
 
       {notice ? (
         <Alert variant="success">
@@ -1438,13 +1516,17 @@ export function ClientsPage() {
 
       <ClientFormDialog
         // Remount per client so editing a different row starts from scratch.
-        key={editingClient?.id ?? "new-client"}
+        key={`${editingClient?.id ?? "new-client"}-${focusPortal ?? ""}`}
         open={formOpen}
         client={editingClient}
         groups={groups}
+        focusPortal={focusPortal}
         onOpenChange={(open) => {
           setFormOpen(open);
-          if (!open) setEditingClient(null);
+          if (!open) {
+            setEditingClient(null);
+            setFocusPortal(null);
+          }
         }}
       />
       <DeleteClientDialog

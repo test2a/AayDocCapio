@@ -129,18 +129,21 @@ def _login_failure_message(reason: str) -> str:
 
 
 def flag_credential_invalid(vault, client: dict, reason: str) -> None:
-    """Flag a client whose GST credentials were rejected.
+    """Flag a client whose GST credentials were rejected (F-76).
 
-    Uses the shared ``client_key`` convention (PAN when present, else
-    ``GST:<username>``) so the desktop auto-fetch queue and the web jobs agree.
+    Records the wrong-credential metadata under the ``gst`` portal and emits a
+    notification event through the shared helper.
     """
     if vault is None or reason != "credentials":
         return
     try:
-        from automation.eproc_scheduler import client_key
-        ident = client_key(client)
-        if ident:
-            vault.set_client_credential_invalid(ident, True)
+        from core.credential_health import report_credential_failure
+        report_credential_failure(
+            vault,
+            client,
+            "gst",
+            "GST login failed. Check the GST username and password.",
+        )
     except Exception:
         pass
 

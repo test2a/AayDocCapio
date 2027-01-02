@@ -431,26 +431,21 @@ async def run_proceedings_sync_job(vault, queue, job_id: str) -> None:
                             "too-many-wrong", "error",
                         )
                         if not ok:
+                            from core.credential_health import report_credential_failure
                             if reason == "otp":
                                 message = "GST OTP required - sign in manually."
                             elif reason == "locked":
                                 message = "GST account locked - reset the password on the portal."
-                                try:
-                                    vault.set_client_credential_invalid(
-                                        f"GST:{str(target.get('gst_username') or '').strip().upper()}",
-                                        True,
-                                    )
-                                except Exception:
-                                    pass
+                                report_credential_failure(
+                                    vault, target, "gst",
+                                    "GST account locked - reset the password on the portal.",
+                                )
                             elif reason == "credentials":
                                 message = "GST login failed - check credentials."
-                                try:
-                                    vault.set_client_credential_invalid(
-                                        f"GST:{str(target.get('gst_username') or '').strip().upper()}",
-                                        True,
-                                    )
-                                except Exception:
-                                    pass
+                                report_credential_failure(
+                                    vault, target, "gst",
+                                    "GST login failed - check credentials.",
+                                )
                             else:
                                 message = f"GST login not completed ({reason or 'unknown reason'})."
                             outcome = "failed"
@@ -511,7 +506,11 @@ async def run_proceedings_sync_job(vault, queue, job_id: str) -> None:
                 message = f"{reason}: {friendly}" if friendly else reason
                 if module == MODULE_IT and pan and reason == "Password needs update":
                     try:
-                        vault.set_client_credential_invalid(pan, True)
+                        from core.credential_health import report_credential_failure
+                        report_credential_failure(
+                            vault, target, "income_tax",
+                            "Income Tax login failed - check the password.",
+                        )
                     except Exception:
                         pass
                 qlog(f"{name or pan_masked} failed - {message}")

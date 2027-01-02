@@ -172,6 +172,7 @@ def stdio_params(
     *,
     write: bool = False,
     full_data: bool = False,
+    credentials: bool = False,
 ):
     from mcp.client.stdio import StdioServerParameters
 
@@ -184,6 +185,8 @@ def stdio_params(
         args.append("--write")
     if full_data:
         args.append("--full-data")
+    if credentials:
+        args.append("--allow-credentials")
     env = os.environ.copy()
     existing = env.get("PYTHONPATH", "")
     env["PYTHONPATH"] = str(ROOT) + (os.pathsep + existing if existing else "")
@@ -201,11 +204,14 @@ async def open_stdio_session(
     *,
     write: bool = False,
     full_data: bool = False,
+    credentials: bool = False,
 ) -> AsyncIterator[Any]:
     from mcp import ClientSession
     from mcp.client.stdio import stdio_client
 
-    params = stdio_params(vault_path, write=write, full_data=full_data)
+    params = stdio_params(
+        vault_path, write=write, full_data=full_data, credentials=credentials
+    )
     async with stdio_client(params) as (read_stream, write_stream):
         async with ClientSession(read_stream, write_stream) as session:
             await session.initialize()

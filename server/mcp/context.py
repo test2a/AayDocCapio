@@ -22,6 +22,7 @@ MCP_ENABLED_KEY = "mcp_enabled"
 MCP_PORT_KEY = "mcp_port"
 MCP_WRITE_KEY = "mcp_write_enabled"
 MCP_FULL_DATA_KEY = "mcp_allow_full_data"
+MCP_CREDENTIALS_KEY = "mcp_allow_credentials"
 MCP_TOKEN_KEY = "mcp_access_token_enc"
 
 
@@ -50,11 +51,18 @@ def read_mcp_settings(vault, overrides: dict | None = None) -> dict[str, Any]:
         ),
         False,
     )
+    credentials = _as_bool(
+        overrides.get(
+            "credentials", vault.get_setting(MCP_CREDENTIALS_KEY, False)
+        ),
+        False,
+    )
     return {
         "enabled": enabled,
         "port": port,
         "write_enabled": write_enabled,
         "full_data": full_data,
+        "credentials": credentials,
     }
 
 
@@ -81,6 +89,21 @@ def read_mcp_full_data_enabled(vault, override: bool | None = None) -> bool:
         return False
 
 
+def read_mcp_credentials_enabled(vault, override: bool | None = None) -> bool:
+    """Whether the dedicated MCP credential tools may read/write passwords.
+
+    Off by default and independent from full-data and write mode (F-76). Only
+    the ``credentials_*`` tools use this switch; every other tool stays
+    sanitized unless full-data mode is enabled.
+    """
+    if override is not None:
+        return bool(override)
+    try:
+        return _as_bool(vault.get_setting(MCP_CREDENTIALS_KEY, False), False)
+    except Exception:
+        return False
+
+
 class McpContext:
     """Everything a tool handler needs: vault, settings, audit log and jobs."""
 
@@ -95,6 +118,7 @@ class McpContext:
         jobs=None,
         write_override: bool | None = None,
         full_data_override: bool | None = None,
+        credentials_override: bool | None = None,
         client_label: str = "",
     ):
         self.vault = vault
@@ -109,6 +133,7 @@ class McpContext:
         self._owned_runtime: BackendRuntime | None = None
         self._write_override = write_override
         self._full_data_override = full_data_override
+        self._credentials_override = credentials_override
         self._lock = threading.RLock()
         self._closed = False
 
@@ -123,6 +148,13 @@ class McpContext:
     def full_data_enabled(self) -> bool:
         """Live value: trusted-agent full-data access, off unless selected."""
         return read_mcp_full_data_enabled(self.vault, self._full_data_override)
+
+    @property
+    def credentials_enabled(self) -> bool:
+        """Live value: dedicated credential tools, off unless selected."""
+        return read_mcp_credentials_enabled(
+            self.vault, self._credentials_override
+        )
 
     def vault_dir(self) -> str:
         vault_file = getattr(self.vault, "vault_file", "") or ""

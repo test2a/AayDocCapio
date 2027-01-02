@@ -19,6 +19,7 @@ NOT_FOUND = "not_found"
 PERMISSION_DENIED = "permission_denied"
 CONFIRMATION_REQUIRED = "confirmation_required"
 WRITE_MODE_DISABLED = "write_mode_disabled"
+CREDENTIALS_DISABLED = "credentials_disabled"
 UNAVAILABLE = "unavailable"
 INTERNAL_ERROR = "internal_error"
 
@@ -49,6 +50,10 @@ class ToolSpec:
     tier: str
     input_schema: dict[str, Any]
     handler: Callable[[Any, dict[str, Any]], Any]
+    #: Dedicated credential tool (F-76): requires the separate, default-off
+    #: ``mcp_allow_credentials`` setting and may return raw credential fields.
+    #: Every other tool stays sanitized unless full-data mode is enabled.
+    expose_credentials: bool = False
 
     def annotations(self) -> dict[str, bool]:
         return {
@@ -202,12 +207,13 @@ class ToolRegistry:
         error_message: str = "",
         duration_ms: int = 0,
         result_summary: str = "",
+        client_ids: list[str] | None = None,
     ) -> None:
         try:
             self.ctx.audit.record(
                 action="tool_call",
                 transport=self.ctx.transport,
-                client=getattr(self.ctx, "client_label", "") or self.ctx.transport,
+                client=self.ctx.client_label or self.ctx.transport,
                 tool=tool,
                 tier=tier,
                 arguments=arguments,
@@ -216,9 +222,44 @@ class ToolRegistry:
                 error_message=error_message,
                 duration_ms=duration_ms,
                 result_summary=result_summary,
+                client_ids=client_ids,
             )
         except Exception:
             pass
+
+    @staticmethod
+    def _credential_client_ids(
+        arguments: Any, result: Any = None
+    ) -> list[str]:
+        """Client ids touched by a credential tool call (for audit only)."""
+        found: list[str] = []
+
+        def _add(value: Any) -> None:
+            text = str(value or "").strip()
+            if text and text not in found and len(text) <= 120:
+                found.append(text)
+
+        def _walk(value: Any, depth: int = 0) -> None:
+            if depth > 4 or not isinstance(value, (dict, list)):
+                return
+            if isinstance(value, dict):
+                for key in ("client_id", "id"):
+                    if isinstance(value.get(key), str):
+                        _add(value.get(key))
+                if isinstance(value.get("client"), dict):
+                    _walk(value["client"], depth + 1)
+                for key in ("clients", "items", "updated"):
+                    if isinstance(value.get(key), list):
+                        _walk(value[key], depth + 1)
+                return
+            for item in value:
+                if isinstance(item, dict):
+                    _add(item.get("client_id"))
+                    _add(item.get("id"))
+
+        _walk(arguments)
+        _walk(result)
+        return found
 
     def _run(self, spec: ToolSpec, arguments: dict[str, Any]) -> ToolOutcome:
         timer = Timer()
@@ -226,8 +267,14 @@ class ToolRegistry:
         tier = spec.tier
 
         def _fail(error: ToolError) -> ToolOutcome:
+            # Credential tools always keep error details redacted (MCP-3).
             error_payload = error.to_dict(
-                redact_details=not self.ctx.full_data_enabled,
+                redact_details=(
+                    False
+                    if (self.ctx.full_data_enabled
+                        and not spec.expose_credentials)
+                    else True
+                ),
             )
             self._audit(
                 tool=tool,
@@ -237,6 +284,10 @@ class ToolRegistry:
                 error_code=error.code,
                 error_message=error.message,
                 duration_ms=timer.elapsed_ms(),
+                client_ids=(
+                    self._credential_client_ids(arguments)
+                    if spec.expose_credentials else None
+                ),
             )
             return ToolOutcome(
                 payload={"ok": False, "tool": tool, "error": error_payload},
@@ -246,6 +297,15 @@ class ToolRegistry:
         if not isinstance(arguments, dict):
             return _fail(ToolError(
                 INVALID_ARGUMENTS, "Tool arguments must be a JSON object."))
+
+        # Dedicated credential tools need the separate, default-off opt-in.
+        if spec.expose_credentials and not self.ctx.credentials_enabled:
+            return _fail(ToolError(
+                CREDENTIALS_DISABLED,
+                "Credential tools are turned off. Turn on 'Allow credential "
+                "tools' in Settings > MCP Server, or start the CLI with "
+                "--allow-credentials.",
+            ))
 
         # Gating for write and destructive tools: Settings toggle first.
         if tier in ("write", "destructive") and not self.ctx.write_enabled:
@@ -288,8 +348,15 @@ class ToolRegistry:
 
         try:
             # Full-data mode is an explicit, default-off trusted-agent setting.
-            # The audit log still redacts at its own boundary.
-            safe = result if self.ctx.full_data_enabled else redact(result)
+            # Dedicated credential tools are the only narrower exception: they
+            # may return raw credential fields while credentials are enabled.
+            # The audit log always redacts at its own boundary.
+            if spec.expose_credentials and self.ctx.credentials_enabled:
+                safe = result
+            elif self.ctx.full_data_enabled:
+                safe = result
+            else:
+                safe = redact(result)
             # Ensure the structured payload is always JSON-serialisable.
             json.dumps(safe, ensure_ascii=False, default=str)
         except Exception:
@@ -311,6 +378,10 @@ class ToolRegistry:
             ok=True,
             duration_ms=timer.elapsed_ms(),
             result_summary=summary,
+            client_ids=(
+                self._credential_client_ids(arguments, safe)
+                if spec.expose_credentials else None
+            ),
         )
         return ToolOutcome(payload={"ok": True, "tool": tool, "result": safe})
 

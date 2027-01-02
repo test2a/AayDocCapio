@@ -121,6 +121,67 @@ export interface ClientsMeta {
   years: string[];
 }
 
+export type CredentialPortal = "income_tax" | "gst" | "tds";
+
+export interface WrongCredentialItem {
+  client_id: string;
+  name: string;
+  pan: string;
+  gst_username: string;
+  tds_username: string;
+  client_key: string;
+  portal: CredentialPortal | string;
+  portal_label: string;
+  username: string;
+  flagged_at: string;
+  last_attempt: string;
+  reason: string;
+  legacy: boolean;
+}
+
+export interface WrongCredentialsResponse {
+  items: WrongCredentialItem[];
+  count: number;
+  client_count: number;
+}
+
+export interface WrongCredentialEntry {
+  client_id: string;
+  client_key: string;
+  portal: string;
+}
+
+export interface ClearWrongCredentialsResponse {
+  ok: boolean;
+  cleared: number;
+  skipped: Array<{
+    client_id: string;
+    client_key: string;
+    portal: string;
+    reason: string;
+  }>;
+}
+
+export interface CredentialImportReportRow {
+  row: number;
+  client: string;
+  portal: string;
+  reason?: string;
+  client_id?: string;
+  message?: string;
+}
+
+export interface CredentialImportResponse {
+  updated: CredentialImportReportRow[];
+  unmatched: CredentialImportReportRow[];
+  invalid: CredentialImportReportRow[];
+  counts: {
+    updated: number;
+    unmatched: number;
+    invalid: number;
+  };
+}
+
 export interface DeleteClientResponse {
   ok: boolean;
   deleted: number;
@@ -1343,12 +1404,14 @@ export interface SettingsMcp {
   port: number;
   write_enabled: boolean;
   full_data_enabled: boolean;
+  allow_credentials: boolean;
   running: boolean;
   host: string;
   url: string;
   connected_clients: number;
   effective_write_enabled: boolean;
   effective_full_data_enabled: boolean;
+  effective_credentials_enabled: boolean;
   token_configured: boolean;
   managed: boolean;
   error: string;

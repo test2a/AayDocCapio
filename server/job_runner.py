@@ -398,7 +398,6 @@ def create_job_runner(vault, log: Callable[[str], None] | None = None):
             return None
 
         async def login_gst(target: dict, context, log_cb, is_running=None):
-            from automation.eproc_scheduler import client_key
             from automation.gst.login import login_gst as portal_gst_login
 
             page = await context.new_page()
@@ -422,12 +421,16 @@ def create_job_runner(vault, log: Callable[[str], None] | None = None):
             )
             if not ok:
                 if reason == "credentials":
-                    ident = client_key(target)
-                    if ident:
-                        try:
-                            vault.set_client_credential_invalid(ident, True)
-                        except Exception:
-                            pass
+                    try:
+                        from core.credential_health import report_credential_failure
+                        report_credential_failure(
+                            vault,
+                            target,
+                            "gst",
+                            "GST login failed - check credentials.",
+                        )
+                    except Exception:
+                        pass
                 try:
                     await page.close()
                 except Exception:

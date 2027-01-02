@@ -99,6 +99,15 @@ from ui.dialogs import (
     GenerateChallansDialog, ChallanGenerationProgressDialog,
     ReturnStatusProgressDialog, ReturnStatusTab, EmailLogDialog,
     EProceedingsDialog, EAutoFetchSettingsDialog, DeleteClientsConfirmDialog,
+    WrongCredentialsDialog,
+)
+from core import credential_events as _credential_events
+from core.credential_health import (
+    client_key as _credential_client_key,
+    format_failure_notice as _format_credential_failure_notice,
+    latest_failure_row as _latest_credential_failure_row,
+    normalise_portal as _normalise_credential_portal,
+    portal_label as _credential_portal_label,
 )
 from core.years import ay_json_path as _core_ay_json_path, load_ay_list as _core_load_ay_list, resolve_ay_fy as _core_resolve_ay_fy
 from core.client_delete import (
@@ -501,7 +510,17 @@ class AayDocCapioApp(QMainWindow):
         self._apply_palette(get_theme(self._current_theme))
         self._mcp = self._make_mcp_controller()
         self._web = self._make_web_controller()
+        # F-76: wrong-credential banner + event bridge state (worker threads
+        # only publish to the hub queue; widgets are touched on this thread).
+        self._cred_timer = None
+        self._credential_queue = None
+        self._cred_banner = None
+        self._cred_banner_event = None
+        self._cred_banner_row = None
+        self._cred_banner_dismissed = False
+        self._wrong_dialog = None
         self._build_ui()
+        self._start_credential_bridge()
         self.refresh_grid()
         # Re-sync menu checks and widgets after the UI exists (no rebuild on
         # the first pass — construction already used the resolved theme).
@@ -644,6 +663,7 @@ class AayDocCapioApp(QMainWindow):
         Called from both window close and the tray's Quit action (which calls
         ``QApplication.quit`` directly and so never reaches ``closeEvent``).
         """
+        self._stop_credential_bridge()
         for attr in ("_gst_returns", "_gst_reconciliation"):
             page = getattr(self, attr, None)
             shutdown = getattr(page, "shutdown", None)
@@ -664,6 +684,242 @@ class AayDocCapioApp(QMainWindow):
                 web.shutdown()
             except Exception as exc:
                 self.log(f"[Warning] Web interface shutdown: {exc}")
+
+    # ── F-76: wrong-credential notifications ──────────────────────────────────
+
+    def _start_credential_bridge(self) -> None:
+        """Subscribe to the process-wide event hub and poll it on the UI thread.
+
+        Worker threads publish failures to :mod:`core.credential_events`; this
+        timer drains the queue on the main thread so widgets are never touched
+        from a background thread.
+        """
+        if self._cred_timer is not None:
+            return
+        self._credential_queue = _credential_events.subscribe()
+        timer = QTimer(self)
+        timer.setInterval(300)
+        timer.timeout.connect(self._drain_credential_events)
+        timer.start()
+        self._cred_timer = timer
+
+    def _stop_credential_bridge(self) -> None:
+        timer = getattr(self, "_cred_timer", None)
+        if timer is not None:
+            try:
+                timer.stop()
+                timer.deleteLater()
+            except Exception:
+                pass
+            self._cred_timer = None
+        queue_obj = getattr(self, "_credential_queue", None)
+        if queue_obj is not None:
+            try:
+                _credential_events.unsubscribe(queue_obj)
+            except Exception:
+                pass
+            self._credential_queue = None
+
+    def _drain_credential_events(self) -> None:
+        queue_obj = getattr(self, "_credential_queue", None)
+        if queue_obj is None:
+            return
+        events = []
+        for _ in range(50):
+            try:
+                events.append(queue_obj.get_nowait())
+            except Exception:
+                break
+        if not events:
+            return
+        latest_event = None
+        for event in events:
+            if isinstance(event, dict) and event.get("type") == "credential_failure":
+                latest_event = event
+        if latest_event is not None:
+            self._on_credential_event(latest_event)
+
+    def _on_credential_event(self, event: dict) -> None:
+        """Main-thread handler for a fresh portal password rejection."""
+        if not isinstance(event, dict):
+            return
+        self._cred_banner_event = dict(event)
+        self._cred_banner_dismissed = False
+        try:
+            self.log("[Credentials] " + _format_credential_failure_notice(event))
+        except Exception:
+            pass
+        if self._wrong_dialog is not None:
+            try:
+                self._wrong_dialog.refresh()
+            except Exception:
+                pass
+        self._refresh_credential_ui()
+
+    def _build_credential_banner(self):
+        """Non-modal wrong-credentials banner shown above the nav shell."""
+        t = _t()
+        bar = QFrame()
+        bar.setObjectName("credBanner")
+        bar.setStyleSheet(
+            f"QFrame#credBanner{{background:{t.warning_bg};border:none;"
+            f"border-bottom:1px solid {t.warning};}}")
+        lay = QHBoxLayout(bar)
+        lay.setContentsMargins(24, 6, 24, 6)
+        lay.setSpacing(10)
+        label = QLabel("")
+        label.setWordWrap(True)
+        label.setStyleSheet(
+            f"color:{t.warning};font-size:12px;font-weight:600;background:transparent;")
+        lay.addWidget(label, 1)
+        btn_update = _btn("Update Password…", "primary", height=30)
+        btn_update.clicked.connect(self._update_latest_wrong_credential)
+        btn_view = _btn("View Wrong Passwords…", "secondary", height=30)
+        btn_view.clicked.connect(self._open_wrong_credentials)
+        btn_dismiss = QPushButton("✕")
+        btn_dismiss.setFixedSize(22, 22)
+        btn_dismiss.setToolTip("Hide this notice (the warning list stays available)")
+        btn_dismiss.setStyleSheet(
+            "QPushButton{background:transparent;border:none;"
+            f"color:{t.warning};font-size:10px;}}"
+            f"QPushButton:hover{{color:{t.warning};}}")
+        btn_dismiss.clicked.connect(self._dismiss_credential_banner)
+        lay.addWidget(btn_update)
+        lay.addWidget(btn_view)
+        lay.addWidget(btn_dismiss)
+        self._cred_banner = {
+            "frame": bar,
+            "label": label,
+            "update": btn_update,
+            "view": btn_view,
+            "dismiss": btn_dismiss,
+        }
+        self._refresh_credential_banner()
+        return bar
+
+    def _dismiss_credential_banner(self) -> None:
+        self._cred_banner_dismissed = True
+        self._refresh_credential_banner()
+
+    def _refresh_credential_banner(self) -> None:
+        banner = getattr(self, "_cred_banner", None)
+        if not banner:
+            return
+        try:
+            rows = self.vault.get_credential_failures()
+        except Exception:
+            rows = []
+        if not rows or getattr(self, "_cred_banner_dismissed", False):
+            banner["frame"].setVisible(False)
+            self._cred_banner_row = None
+            return
+        event = getattr(self, "_cred_banner_event", None)
+        row = _latest_credential_failure_row(rows, event) or rows[0]
+        self._cred_banner_row = row
+        name = (row.get("name") or row.get("client_key")
+                or row.get("client_id") or "A client")
+        label = _credential_portal_label(row.get("portal"))
+        reason = str(row.get("reason") or "")
+        extra = ""
+        if len(rows) > 1:
+            clients = {
+                r.get("client_id") or r.get("client_key") or r.get("name")
+                for r in rows
+            }
+            extra = (f" ({len(rows)} portal login(s) across {len(clients)} "
+                     "client(s) need attention.)")
+        banner["label"].setText(
+            f"⚠ Wrong portal credentials: {name} — the {label} portal rejected "
+            f"the saved password. Update it to resume automatic sync.{extra}")
+        banner["label"].setToolTip(reason)
+        banner["update"].setToolTip(
+            f"Update the {label} password for {name}")
+        banner["update"].setVisible(True)
+        banner["frame"].setVisible(True)
+
+    def _refresh_wrong_credentials_button(self) -> None:
+        try:
+            rows = self.vault.get_credential_failures()
+        except Exception:
+            rows = []
+        count = len(rows)
+        btn = getattr(self, "btn_wrong_credentials", None)
+        if btn is not None:
+            btn.setText(f"Wrong Credentials ({count})…" if count
+                        else "Wrong Credentials…")
+            btn.setToolTip(
+                "View or update clients whose portal password was rejected"
+                + (f" ({count} flagged login(s))" if count else ""))
+        link = getattr(self, "lbl_wrong_credentials_link", None)
+        if link is not None:
+            link.setText(
+                f"⚠ {count} wrong password{'s' if count != 1 else ''}"
+                if count else "")
+            link.setToolTip(
+                "Open the consolidated wrong-credentials list")
+            link.setVisible(bool(count))
+
+    def _refresh_credential_ui(self) -> None:
+        self._refresh_credential_banner()
+        self._refresh_wrong_credentials_button()
+
+    def _client_for_failure_row(self, row):
+        if not isinstance(row, dict):
+            return None
+        client_id = str(row.get("client_id") or "")
+        key = str(row.get("client_key") or "")
+        for client in self.vault.get_all_assessees():
+            if client_id and str(client.get("id") or "") == client_id:
+                return client
+            if not client_id and key and _credential_client_key(client) == key:
+                return client
+        return None
+
+    def _update_latest_wrong_credential(self) -> None:
+        row = getattr(self, "_cred_banner_row", None)
+        client = self._client_for_failure_row(row)
+        if client is None:
+            self._open_wrong_credentials()
+            return
+        self._open_edit_client(client, focus_portal=row.get("portal"))
+
+    def _edit_client_for_wrong_portal(self, client, portal) -> None:
+        self._open_edit_client(client, focus_portal=portal)
+
+    def _on_wrong_credentials_changed(self) -> None:
+        self._cred_banner_event = None
+        try:
+            self.refresh_grid()
+        except Exception:
+            pass
+        self._refresh_credential_ui()
+        try:
+            self._refresh_eproc_autofetch_summary()
+        except Exception:
+            pass
+
+    def _open_wrong_credentials(self) -> None:
+        if self._wrong_dialog is not None:
+            try:
+                self._wrong_dialog.raise_()
+                self._wrong_dialog.activateWindow()
+            except Exception:
+                pass
+            return
+        dlg = WrongCredentialsDialog(
+            self, self.vault,
+            on_edit=self._edit_client_for_wrong_portal,
+            on_changed=self._on_wrong_credentials_changed)
+        self._wrong_dialog = dlg
+        try:
+            dlg.exec()
+        finally:
+            self._wrong_dialog = None
+            self._refresh_credential_ui()
+            try:
+                self._refresh_eproc_autofetch_summary()
+            except Exception:
+                pass
 
     def closeEvent(self, event):
         self.log("[System] AayDocCapio closed.")
@@ -695,16 +951,19 @@ class AayDocCapioApp(QMainWindow):
         act_exp      = QAction(_micon("menu_export.png"),     "Export Client Data",       self); act_exp.triggered.connect(self.export_data)
         act_tpl      = QAction(_micon("menu_template.png"),   "Download Import Template", self); act_tpl.triggered.connect(self.generate_template)
         act_groups   = QAction(_micon("btn_scan.png"),        "Manage Groups…",      self); act_groups.triggered.connect(self.open_manage_groups)
+        act_wrong_cred = QAction(_micon("icon_edit.png"),     "Wrong Credentials…",  self); act_wrong_cred.triggered.connect(self._open_wrong_credentials)
         self._act_add     = act_add
         self._act_edit_cl = act_edit_cl
         self._act_del_cl  = act_del_cl
         self._act_import  = act_imp
         self._act_export  = act_exp
+        self._act_wrong_credentials = act_wrong_cred
         cm_menu.addAction(act_add)
         cm_menu.addSeparator()
         cm_menu.addAction(act_edit_cl)
         cm_menu.addAction(act_del_cl)
         cm_menu.addSeparator()
+        cm_menu.addAction(act_wrong_cred)
         cm_menu.addAction(act_groups)
         cm_menu.addSeparator()
         cm_menu.addAction(act_imp)
@@ -829,6 +1088,8 @@ class AayDocCapioApp(QMainWindow):
         root.setContentsMargins(0, 0, 0, 0)
 
         root.addWidget(self._mk_header())
+        # F-76: non-modal wrong-credentials notice (hidden while no flags exist).
+        root.addWidget(self._build_credential_banner())
 
         # F-77a Phase 1: rail hubs wired around the existing functionality.
         # The menu bar above stays fully functional in parallel throughout,
@@ -871,6 +1132,7 @@ class AayDocCapioApp(QMainWindow):
         # F-17: keyboard navigation + customizable shortcuts (defaults are
         # applied here; user overrides come from the vault).
         self._setup_shortcuts()
+        self._refresh_credential_ui()
 
     def _setup_shortcuts(self):
         """Create/attach the shortcut action map and apply saved bindings."""
@@ -1635,6 +1897,20 @@ class AayDocCapioApp(QMainWindow):
         grid_hdr_row = QHBoxLayout()
         self._lbl_clients_cap = _lbl("CLIENTS", 10, bold=True, color=_t().text_muted)
         grid_hdr_row.addWidget(self._lbl_clients_cap)
+        grid_hdr_row.addSpacing(10)
+        # F-76: persistent wrong-credentials count/link for the client list.
+        self.lbl_wrong_credentials_link = QPushButton("")
+        self.lbl_wrong_credentials_link.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.lbl_wrong_credentials_link.setFlat(True)
+        self.lbl_wrong_credentials_link.setStyleSheet(
+            f"QPushButton{{background:transparent;border:none;padding:0;"
+            f"color:{_t().warning};font-size:11px;font-weight:600;"
+            "text-decoration:underline;}}"
+            f"QPushButton:hover{{color:{_t().warning};}}")
+        self.lbl_wrong_credentials_link.setVisible(False)
+        self.lbl_wrong_credentials_link.clicked.connect(
+            self._open_wrong_credentials)
+        grid_hdr_row.addWidget(self.lbl_wrong_credentials_link)
         grid_hdr_row.addStretch()
         self.lbl_selected = _lbl("0 selected", 11, bold=True, color=_t().accent)
         grid_hdr_row.addWidget(self.lbl_selected)
@@ -1970,6 +2246,21 @@ class AayDocCapioApp(QMainWindow):
                 return QIcon(QPixmap(p).scaled(20, 20, Qt.AspectRatioMode.KeepAspectRatio,
                              Qt.TransformationMode.SmoothTransformation)) if os.path.isfile(p) else QIcon()
             menu.addAction(_cicon("icon_edit.png"),   "Edit Client",   lambda av=a:     self._open_edit_client(av))
+            if a.get("credential_invalid"):
+                try:
+                    _fail = _latest_credential_failure_row(
+                        self.vault.get_credential_failures(
+                            _credential_client_key(a)))
+                except Exception:
+                    _fail = None
+                _portal = (_fail or {}).get("portal")
+                _prompt = ("Update Portal Password…"
+                           + (f" ({_credential_portal_label(_portal)})"
+                              if _portal else ""))
+                menu.addAction(
+                    _cicon("icon_edit.png"), _prompt,
+                    lambda av=a, p=_portal: self._open_edit_client(
+                        av, focus_portal=p))
             menu.addSeparator()
             menu.addAction(_cicon("icon_delete.png"), "Delete Client", lambda id_=a_id: self.delete_assessee(id_))
             menu.addSeparator()
@@ -2220,6 +2511,11 @@ class AayDocCapioApp(QMainWindow):
             f"color:{_t().text_muted};font-size:11px;background:transparent;")
         self.lbl_eproc_autofetch_summary.setWordWrap(True)
         _eproc_row.addWidget(self.lbl_eproc_autofetch_summary, stretch=1)
+        self.btn_wrong_credentials = _btn("Wrong Credentials…", "outline", height=34)
+        self.btn_wrong_credentials.setToolTip(
+            "View or update clients whose portal password was rejected")
+        self.btn_wrong_credentials.clicked.connect(self._open_wrong_credentials)
+        _eproc_row.addWidget(self.btn_wrong_credentials)
         btn_clear_flags = _btn("Clear Password Warnings", "outline", height=34)
         btn_clear_flags.setToolTip("Clear the password warning from all clients after you have updated them.")
         btn_clear_flags.clicked.connect(self._clear_eproc_credential_flags)
@@ -4898,7 +5194,10 @@ class AayDocCapioApp(QMainWindow):
                         elif reason == "credentials":
                             _status(ident, ay_label, "⚠ GST login failed — check credentials")
                             if ident:
-                                self.vault.set_client_credential_invalid(ident, True)
+                                from core.credential_health import report_credential_failure
+                                report_credential_failure(
+                                    self.vault, client, "gst",
+                                    "GST login failed - check credentials.")
                         else:
                             _status(ident, ay_label,
                                     f"⚠ GST login not completed ({reason})")
@@ -5616,8 +5915,8 @@ class AayDocCapioApp(QMainWindow):
     def _open_add_client(self):
         self._client_dialog(None)
 
-    def _open_edit_client(self, a):
-        self._client_dialog(a)
+    def _open_edit_client(self, a, focus_portal=None):
+        self._client_dialog(a, focus_portal=focus_portal)
 
     def _pick_and_edit_client(self):
         """Client Master → Edit Client… — picker popup then edit dialog."""
@@ -5652,7 +5951,7 @@ class AayDocCapioApp(QMainWindow):
             self._delete_clients(sorted(dlg.selected_ids))
 
 
-    def _client_dialog(self, a=None):
+    def _client_dialog(self, a=None, focus_portal=None):
         editing = a is not None
         dlg = QDialog(self)
         dlg.setWindowTitle("Edit Client" if editing else "Add New Client")
@@ -6143,6 +6442,23 @@ class AayDocCapioApp(QMainWindow):
             enable_it.setChecked(True)   # a new client starts as a PAN client
         _sync_enable()
 
+        # F-76: wrong-credentials quick edit — reveal and focus the portal
+        # whose login was rejected so the password can be fixed directly.
+        focus = _normalise_credential_portal(focus_portal) if focus_portal else ""
+        if focus:
+            focus_map = {
+                "income_tax": (enable_it, fields["pwd"]),
+                "tds": (enable_tds, fields["tds_pwd"]),
+                "gst": (enable_gst, fields["gst_pwd"]),
+            }
+            focus_cb, focus_pw = focus_map[focus]
+            focus_cb.setChecked(True)
+            _sync_enable()
+            target_pw = focus_pw
+            QTimer.singleShot(
+                0, lambda w=target_pw: (w.setFocus(),
+                                        w.setCursorPosition(len(w.text()))))
+
         # Buttons
         btn_row = QHBoxLayout()
         btn_cancel = _btn("Cancel", "secondary", height=34, icon="btn_cancel.png")
@@ -6195,6 +6511,7 @@ class AayDocCapioApp(QMainWindow):
 
         btn_save.clicked.connect(_save)
         dlg.exec()
+        self._refresh_credential_ui()
 
     def save_assessee(self):
         self._open_add_client()
@@ -6265,10 +6582,22 @@ class AayDocCapioApp(QMainWindow):
             QMessageBox.StandardButton.No)
         if answer != QMessageBox.StandardButton.Yes:
             return
-        for pan in flagged:
-            self.vault.set_client_credential_invalid(pan, False)
+        from core.credential_health import clear_credential_flags
+        for client in self.vault.get_all_assessees():
+            if not client.get("credential_invalid"):
+                continue
+            try:
+                clear_credential_flags(self.vault, client)
+            except Exception:
+                pass
+        self._cred_banner_event = None
         self.log(f"[Auto-Fetch] Cleared password warning for {len(flagged)} client(s).")
         self.refresh_grid()
+        self._refresh_credential_ui()
+        try:
+            self._refresh_eproc_autofetch_summary()
+        except Exception:
+            pass
 
     def _open_eproc_autofetch_settings(self):
         dlg = EAutoFetchSettingsDialog(self, self.vault, self.vault.get_all_assessees())
@@ -6294,6 +6623,7 @@ class AayDocCapioApp(QMainWindow):
         self.log(f"[Auto-Fetch] {'Enabled' if cfg['enabled'] else 'Disabled'}.")
 
     def _refresh_eproc_autofetch_summary(self):
+        self._refresh_wrong_credentials_button()
         label = getattr(self, "lbl_eproc_autofetch_summary", None)
         compact = getattr(self, "lbl_eproc_auto_status", None)
         cfg = self.vault.get_eproc_autofetch_config()
@@ -8259,7 +8589,10 @@ class AayDocCapioApp(QMainWindow):
                 if not self._eproc_auto_running:
                     return False
                 if self._eproc_auto_is_credential_error(text):
-                    self.vault.set_client_credential_invalid(pan, True)
+                    from core.credential_health import report_credential_failure
+                    report_credential_failure(
+                        self.vault, target, "income_tax",
+                        "Income Tax portal rejected the saved password.")
                     self._eproc_auto_counts["flagged"] += 1
                     self._eproc_auto_set_status(ident, ay_label, "⚠ ITD password needs update")
                     self.log(f"[Auto-Fetch] {token} needs an ITD password update — "
@@ -8346,14 +8679,20 @@ class AayDocCapioApp(QMainWindow):
                             "⚠ GST account locked — reset the password on the portal",
                             doc_type="gst_proceedings")
                         if ident:
-                            self.vault.set_client_credential_invalid(ident, True)
+                            from core.credential_health import report_credential_failure
+                            report_credential_failure(
+                                self.vault, target, "gst",
+                                "GST account locked - reset the password on the portal.")
                     elif reason == "credentials":
                         self._eproc_auto_counts["flagged"] += 1
                         self._eproc_auto_set_status(
                             ident, ay_label, "⚠ GST login failed — check credentials",
                             doc_type="gst_proceedings")
                         if ident:
-                            self.vault.set_client_credential_invalid(ident, True)
+                            from core.credential_health import report_credential_failure
+                            report_credential_failure(
+                                self.vault, target, "gst",
+                                "GST login failed - check credentials.")
                     else:
                         self._eproc_auto_counts["failed"] += 1
                         self._eproc_auto_set_status(

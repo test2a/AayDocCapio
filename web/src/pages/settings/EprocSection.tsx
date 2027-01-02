@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { RefreshCw, Save } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -100,7 +101,7 @@ export function EprocSection({
   );
   const warningsMutation = useSettingsMutation(
     () => api.clearEprocWarnings(),
-    [queryKeys.clients],
+    [queryKeys.clients, queryKeys.wrongCredentials],
   );
 
   const clientOptions = useMemo(
@@ -144,23 +145,30 @@ export function EprocSection({
                 Current schedule and the result of the last automatic run.
               </CardDescription>
             </div>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={warningsMutation.isPending}
-              onClick={() => {
-                setWarningsFeedback(null);
-                warningsMutation.mutate(undefined, {
-                  onSuccess: () =>
-                    setWarningsFeedback(
-                      "Password warnings cleared from all clients.",
-                    ),
-                });
-              }}
-            >
-              <RefreshCw aria-hidden="true" />
-              Clear password warnings
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button asChild variant="outline">
+                <Link to="/clients/wrong-credentials">
+                  View wrong credentials
+                </Link>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={warningsMutation.isPending}
+                onClick={() => {
+                  setWarningsFeedback(null);
+                  warningsMutation.mutate(undefined, {
+                    onSuccess: () =>
+                      setWarningsFeedback(
+                        "Password warnings cleared from all clients.",
+                      ),
+                  });
+                }}
+              >
+                <RefreshCw aria-hidden="true" />
+                Clear password warnings
+              </Button>
+            </div>
           </div>
         </CardHeader>
         <CardContent className="space-y-3 text-sm">

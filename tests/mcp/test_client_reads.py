@@ -27,7 +27,7 @@ async def _stdio_read_flow(seeded):
     async with open_stdio_session(seeded.vault_path) as session:
         listed = await session.list_tools()
         names = {tool.name for tool in listed.tools}
-        assert len(names) == 27
+        assert len(names) == 30
         assert {"clients_list", "documents_list", "gst_report", "litigation_matters"} <= names
 
         result, payload = await call_tool(session, "system_info")
@@ -163,7 +163,7 @@ async def _stdio_read_flow(seeded):
         # Resources expose the same safe, redacted views.
         capabilities = await read_resource(session, "aaydoc://capabilities")
         assert capabilities["server"] == "AayDocCapio"
-        assert len(capabilities["tools"]) == 27
+        assert len(capabilities["tools"]) == 30
         status = await read_resource(session, "aaydoc://status")
         assert status["write_actions_enabled"] is False
         clients_res = await read_resource(session, "aaydoc://clients")

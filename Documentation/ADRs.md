@@ -286,6 +286,12 @@ standalone command line.
    download URLs, local absolute paths). Trusted local agents can opt into raw
    results with the default-off `mcp_allow_full_data` setting (**Trusted agent
    full data access**) or CLI `--full-data`; audit entries stay redacted.
+   Amended by F-76 (#76): a separate default-off `mcp_allow_credentials`
+   setting (**Allow credential tools**) or CLI `--allow-credentials` enables
+   only `credentials_get`, `credentials_wrong_list` and `credentials_upsert` to
+   return/update stored credentials; upsert still requires write mode and
+   `confirm: true`, errors and audit stay redacted, and all other tools remain
+   sanitized unless full-data mode is on.
 5. Tool calls, resource reads and failed HTTP authentication append to
    `mcp_audit.jsonl` beside the vault (rotates at 2 MiB).
 6. Jobs use the shared job queue and automation gate; disabling MCP or a client

@@ -26,6 +26,7 @@ from server.runtime import BackendRuntime, _QuietServer
 
 from .context import (
     DEFAULT_MCP_PORT,
+    MCP_CREDENTIALS_KEY,
     MCP_ENABLED_KEY,
     MCP_FULL_DATA_KEY,
     MCP_PORT_KEY,
@@ -58,6 +59,7 @@ class McpServerState:
     connected_clients: int = 0
     write_enabled: bool = False
     full_data_enabled: bool = False
+    credentials_enabled: bool = False
     error: str = ""
 
 
@@ -71,12 +73,14 @@ def client_config(
     transport: str = "http",
     name: str = DEFAULT_SERVER_NAME,
     full_data: bool = False,
+    credentials: bool = False,
 ) -> dict[str, Any]:
     """Return a copyable MCP client configuration.
 
     The snippet never contains the real access token or a real local path;
     the user pastes the token from Settings in place of the placeholder. For
-    stdio, ``full_data`` adds ``--full-data`` to the client arguments.
+    stdio, ``full_data`` adds ``--full-data`` and ``credentials`` adds
+    ``--allow-credentials`` to the client arguments.
     """
     if str(transport).lower() == "stdio":
         args = [
@@ -89,6 +93,8 @@ def client_config(
         ]
         if full_data:
             args.append("--full-data")
+        if credentials:
+            args.append("--allow-credentials")
         config = {
             "mcpServers": {
                 name: {
@@ -174,6 +180,7 @@ class McpServerController:
             connected = 0
             write_enabled = bool(state.write_enabled)
             full_data_enabled = bool(state.full_data_enabled)
+            credentials_enabled = bool(state.credentials_enabled)
             if running:
                 try:
                     connected = int(self._app.connected_count())
@@ -183,6 +190,8 @@ class McpServerController:
                     try:
                         write_enabled = bool(self._ctx.write_enabled)
                         full_data_enabled = bool(self._ctx.full_data_enabled)
+                        credentials_enabled = bool(
+                            self._ctx.credentials_enabled)
                     except Exception:
                         pass
             return McpServerState(
@@ -194,6 +203,7 @@ class McpServerController:
                 connected_clients=connected,
                 write_enabled=write_enabled,
                 full_data_enabled=full_data_enabled,
+                credentials_enabled=credentials_enabled,
                 error=state.error,
             )
 
@@ -247,6 +257,11 @@ class McpServerController:
             return bool(self.settings_override["full_data"])
         return None
 
+    def _credentials_override(self) -> bool | None:
+        if "credentials" in self.settings_override:
+            return bool(self.settings_override["credentials"])
+        return None
+
     # -- lifecycle -------------------------------------------------------------
 
     def start(self) -> McpServerState:
@@ -266,6 +281,7 @@ class McpServerController:
             state.enabled = bool(settings["enabled"])
             state.write_enabled = bool(settings["write_enabled"])
             state.full_data_enabled = bool(settings["full_data"])
+            state.credentials_enabled = bool(settings["credentials"])
             if not settings["enabled"]:
                 state.enabled = False
                 state.port = int(settings["port"])
@@ -301,6 +317,7 @@ class McpServerController:
                     jobs=self.jobs,
                     write_override=self._write_override(),
                     full_data_override=self._full_data_override(),
+                    credentials_override=self._credentials_override(),
                     client_label="mcp-http",
                 )
                 app = create_mcp_http_app(
@@ -446,6 +463,18 @@ class McpServerController:
                 "access' in Settings > MCP Server or start with --full-data to "
                 "return raw data."
             )
+        if state.credentials_enabled:
+            self._emit(
+                "[MCP] WARNING: credential access is enabled. Connected agents "
+                "can read and update stored portal passwords through the "
+                "credentials_* tools; the audit log stays redacted."
+            )
+        else:
+            self._emit(
+                "[MCP] Credential access is off. Enable 'Allow credential tools' "
+                "in Settings > MCP Server or start with --allow-credentials to "
+                "let agents read or update portal passwords."
+            )
         self._emit(
             "[MCP] Access token is required. Copy the connection details from "
             "Settings > MCP Server, or run python -m server.mcp --show-token."
@@ -476,7 +505,11 @@ class McpServerController:
     def connection_info(self) -> dict[str, Any]:
         state = self.state
         port = state.port or self._configured_port()
-        info = client_config(port, full_data=state.full_data_enabled)
+        info = client_config(
+            port,
+            full_data=state.full_data_enabled,
+            credentials=state.credentials_enabled,
+        )
         info.update({
             "running": state.running,
             "enabled": state.enabled,
@@ -484,6 +517,7 @@ class McpServerController:
             "connected_clients": state.connected_clients,
             "write_enabled": state.write_enabled,
             "full_data_enabled": state.full_data_enabled,
+            "credentials_enabled": state.credentials_enabled,
             "error": state.error,
         })
         return info
@@ -499,6 +533,7 @@ __all__ = [
     "DEFAULT_MCP_PORT",
     "McpServerController",
     "McpServerState",
+    "MCP_CREDENTIALS_KEY",
     "MCP_ENABLED_KEY",
     "MCP_FULL_DATA_KEY",
     "MCP_PORT_KEY",

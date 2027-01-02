@@ -42,6 +42,17 @@ Open **Settings -> MCP Server (Local AI Tools)**:
   full progress/details. Use only with agents you fully trust. The change takes
   effect live without restarting, and turning it off restores sanitized output
   immediately. The audit log and `audit_list` stay redacted even in full mode.
+- **Allow credential tools** - optional, off by default, and separate from both
+  write actions and full data access. When enabled, connected local agents may
+  call the dedicated `credentials_get`, `credentials_wrong_list` and
+  `credentials_upsert` tools to read stored portal credentials, list only
+  rejected logins, and update credentials (for example to fix wrong passwords or
+  onboard clients). This is the explicit opt-in exception to password
+  redaction: no other tool returns passwords because of this switch. Updates
+  still require write actions and `confirm: true`. Every credential call is
+  audited with the tool, client id(s) and timestamp, never passwords; errors
+  and `audit_list` stay redacted. The toggle takes effect live without
+  restarting — turn it off as soon as the task is done.
 - **Port** - 1024 to 65535, default `8766`. It must be different from the web
   interface port. The address is always `127.0.0.1` only.
 - **Status** - shows Running or Stopped, the URL, the number of connected
@@ -67,20 +78,21 @@ interface keep working normally.
 ### Web Settings
 
 The browser Settings page has an **MCP server** section with the same status
-card, enable/write/full-data/port controls, token rotate button and connection
-snippet. The web API endpoints are:
+card, enable/write/full-data/credential-tools/port controls, token rotate button
+and connection snippet. The web API endpoints are:
 
 | Method and path | Purpose |
 |---|---|
 | `GET /api/settings/mcp` | Read the MCP settings and live status. The access token is never returned. |
-| `PUT /api/settings/mcp` | Save `enabled`, `port`, `write_enabled` and/or `full_data_enabled`, then start/stop/restart the server if it is running in the desktop app. |
+| `PUT /api/settings/mcp` | Save `enabled`, `port`, `write_enabled`, `full_data_enabled` and/or `allow_credentials`, then start/stop/restart the server if it is running in the desktop app. |
 | `POST /api/settings/mcp/rotate-token` | Replace the access token. Returns only a status message; copy the new token from desktop Settings. |
 | `POST /api/settings/mcp/restart` | Restart the in-process MCP server with the saved settings. |
 
 Mutating `/api/*` calls require the `X-Requested-With: AayDocCapioWeb` header,
 like the rest of the web API. The response `mcp` block includes `enabled`,
-`port`, `write_enabled`, `full_data_enabled`, `running`, `host`, `url`,
-`connected_clients`, `effective_write_enabled`, `effective_full_data_enabled`,
+`port`, `write_enabled`, `full_data_enabled`, `allow_credentials`, `running`,
+`host`, `url`, `connected_clients`, `effective_write_enabled`,
+`effective_full_data_enabled`, `effective_credentials_enabled`,
 `token_configured`, `managed`, `error`, `client_config`, `snippet` and
 `restart_required`, but never the real token.
 
@@ -120,6 +132,10 @@ Options:
 - `--full-data` - return raw unsanitized tool results for this run without
   changing the saved setting. Without it, the saved **Trusted agent full data
   access** setting applies (off by default).
+- `--allow-credentials` - allow the dedicated `credentials_*` tools for this
+  run without changing the saved **Allow credential tools** setting. Off by
+  default and independent of `--full-data`; `credentials_upsert` still needs
+  write mode and `confirm: true`, and the audit log stays redacted.
 - `--log-file <path>` - also write status lines to a file. Stdout is never used
   for logs, because stdio carries JSON-RPC on stdout.
 - `--print-config`, `--show-token`, `--rotate-token` - print and exit.
@@ -162,10 +178,11 @@ installed if `python` is not on the client's PATH.
 ```
 
 Restart Claude Desktop after saving. Stdio trusts the local parent process and
-uses the saved `Allow write actions` and `Trusted agent full data access`
-settings; pass `--write` or `--full-data` in `args` to override them for that
-run. The server must be started from the project folder (or with the project
-installed so `server.mcp` is importable).
+uses the saved `Allow write actions`, `Trusted agent full data access` and
+`Allow credential tools` settings; pass `--write`, `--full-data` or
+`--allow-credentials` in `args` to override them for that run. The server must
+be started from the project folder (or with the project installed so
+`server.mcp` is importable).
 
 ### Cursor (Streamable HTTP)
 
@@ -211,10 +228,13 @@ Start the server from the MCP view or by enabling it in desktop Settings.
 ### Copyable snippet
 
 Desktop and web Settings can copy the same JSON snippet (`client_config.http`
-or `client_config.stdio`) with a placeholder token. `python -m server.mcp
+or `client_config.stdio`) with a placeholder token. When **Allow credential
+tools** is on, the stdio snippet includes `--allow-credentials`; the HTTP snippet
+uses the saved setting and does not change. `python -m server.mcp
 --print-config` prints the stdio snippet; add `--transport http` for the HTTP
-snippet, or `--full-data` to include the raw-data flag. The real token is never
-embedded in a snippet automatically.
+snippet, `--full-data` to include the raw-data flag, or `--allow-credentials`
+to include the credential-tools flag. The real token is never embedded in a
+snippet automatically.
 
 ---
 
@@ -230,6 +250,13 @@ passed), tools and resources return raw fields such as `pan`, `email`, `dob`,
 vault credentials (`password`, `gst_username`, `gst_password`,
 `tds_username`, `tds_password`, `cc`), raw portal responses, absolute paths and
 full logs. The audit log remains redacted in both modes.
+
+The `credentials_*` tools below are a separate, narrower opt-in: **Allow
+credential tools** (`mcp_allow_credentials`, off by default) or the CLI flag
+`--allow-credentials`. They are the only tools that may return stored password
+fields because of that setting, and they never expose passwords in errors or
+the audit log. This is the explicit exception to the default password-redaction
+rule; ordinary tools are unchanged.
 
 ### Read tools (always available)
 
@@ -273,6 +300,23 @@ full logs. The audit log remains redacted in both modes.
 | `clients_delete` | Quarantine-delete a client and move its downloaded files to `_Deleted Clients`. |
 | `drafts_delete` | Permanently delete a saved draft. |
 
+### Credential tools (`Allow credential tools`, off by default)
+
+These tools exist for explicit AI-agent fixes to rejected portal logins and for
+client onboarding. They require **Allow credential tools**
+(`--allow-credentials` for a CLI run). They are independent of full data access; `credentials_upsert`
+additionally requires **Allow write actions** and `confirm: true`.
+
+| Tool | Required arguments | Purpose |
+|---|---|---|
+| `credentials_get` | - (optional `client_id`) | Return full credential records for one client or all clients: identity fields, portal usernames/passwords, enable flags, `credential_invalid` and any `wrong_credentials` failure details. |
+| `credentials_wrong_list` | - | List only clients/portals whose saved login was rejected: client identity, portal, username, reason, first flagged time and last failed attempt. Never includes passwords. |
+| `credentials_upsert` | credential fields + `confirm: true` (and `id` to update) | Create a client (omit `id`) or update stored credentials on an existing client. Omitted fields keep their values. Supplying `password`, `gst_password`/`gst_username` or `tds_password`/`tds_username` clears that portal's wrong-password flag so automatic sync can resume; response reports `cleared_portals`. Passwords are never logged. |
+
+While enabled, each credential call is audited with the tool name, touched
+client id(s), outcome and timestamp; passwords never enter the audit entry,
+`audit_list` or error details.
+
 ### Resources
 
 | URI | Contents |
@@ -296,12 +340,13 @@ Tools have one of three tiers: `read`, `write`, `destructive`.
      MCP Server -> Allow write actions), or `--write` for a standalone run; and
   2. `"confirm": true` in the tool arguments on every call.
 
-Checks run in this order: write-mode toggle, argument validation, then the
-`confirm` flag. A client cannot turn write mode on through MCP. Structured
-error codes:
+Checks run in this order: credential-tools toggle (for `credentials_*` tools),
+write-mode toggle, argument validation, then the `confirm` flag. A client cannot
+turn write mode or credential access on through MCP. Structured error codes:
 
 | Code | Meaning |
 |---|---|
+| `credentials_disabled` | A `credentials_*` tool was called while **Allow credential tools** is off (and `--allow-credentials` was not passed). |
 | `write_mode_disabled` | Write actions are off in Settings (or `--write` was not passed). |
 | `invalid_arguments` | Argument type, required field, enum or unexpected field failed validation; `details` lists the reasons. |
 | `confirmation_required` | A write tool was called without `"confirm": true`. |
@@ -311,9 +356,12 @@ error codes:
 | `internal_error` | Unexpected failure; no stack trace or secret is returned. |
 
 Turn write mode off in Settings to block write and destructive tools
-immediately without stopping the server. Destructive tools use the same
-quarantine path as the desktop and web apps; raw browser control, portal
-credential reads, SQL, shell and arbitrary file reads/writes are not exposed.
+immediately without stopping the server; turning off **Allow credential tools**
+blocks the credential tools immediately the same way. Destructive tools use the
+same quarantine path as the desktop and web apps; raw browser control, SQL,
+shell and arbitrary file reads/writes are not exposed. Stored portal credentials
+are exposed only through the opt-in `credentials_*` tools and setting described
+above.
 
 ---
 
@@ -347,13 +395,26 @@ credential reads, SQL, shell and arbitrary file reads/writes are not exposed.
   permissions, and takes effect again immediately when turned off. Tool errors'
   `details` also bypass redaction in this mode, but the audit log, `audit_list`
   and all logged arguments remain redacted.
+- **Opt-in credential tools (explicit exception).** The default-off
+  `mcp_allow_credentials` setting (**Allow credential tools**, same toggle in
+  desktop and web Settings) or CLI flag `--allow-credentials` enables only
+  `credentials_get`, `credentials_wrong_list` and `credentials_upsert`. This is
+  the explicit exception to the rule that MCP results never contain passwords:
+  while enabled, those tools may return stored credentials, and
+  `credentials_upsert` may change them (only with write mode and
+  `confirm: true`). It is independent of full data access, evaluated live per
+  call, and turning it off restores `credentials_disabled` refusals immediately
+  without restarting. Credential-tool errors and error `details` stay redacted
+  even when full data access is on. Local-only binding, bearer token, Host/Origin
+  checks and audit redaction are unchanged.
 - **Audit log.** Every tool call, resource read and failed HTTP authentication
   appends one JSON line to `mcp_audit.jsonl` beside the vault: timestamp,
   action, transport, client label, tool, tier, redacted arguments, outcome,
-  structured error code, duration and result summary. Audit entries stay
-  redacted even when full data access is enabled. The file rotates to
-  `mcp_audit.jsonl.1` once it passes 2 MiB. Audit failures never break a tool
-  call; `audit_list` shows recent entries.
+  structured error code, duration and result summary. Credential-tool entries
+  additionally record `client_ids` (never passwords). Audit entries stay
+  redacted even when full data access or credential tools are enabled. The file
+  rotates to `mcp_audit.jsonl.1` once it passes 2 MiB. Audit failures never
+  break a tool call; `audit_list` shows recent entries.
 - **Jobs.** Long actions (`jobs_start`, `jobs_stop`) use the shared job queue
   and automation gate, so a single browser batch runs at a time. `jobs_get`
   returns progress, row status and redacted logs.
@@ -410,6 +471,7 @@ without per-file entries. Licence: `mcp==1.30.0` is MIT; see
 | Write tool says `write_mode_disabled` | Turn on **Allow write actions** in Settings -> MCP Server (or start the CLI with `--write`). |
 | Write tool says `confirmation_required` | The client must call again with `"confirm": true` after the user approves. |
 | Results still show masked PAN/email or omit credentials | Sanitized mode is on by default. Enable **Trusted agent full data access** in Settings -> MCP Server (or start the CLI with `--full-data`) only for a trusted local agent. Audit entries stay redacted. |
+| Credential tool says `credentials_disabled` | Turn on **Allow credential tools** in Settings -> MCP Server (or start the CLI with `--allow-credentials`). This setting is separate from full data access; turn it off when done. |
 | Port already in use or port conflict | Choose a different MCP port (not the web interface port) and apply. |
 | `Unknown folder. Use a folder id from documents_folders.` | Call `documents_folders` first and pass one of the returned folder `id` values. |
 | Token lost | Regenerate it in Settings (or `python -m server.mcp --rotate-token`) and update the client config. |

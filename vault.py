@@ -14,6 +14,14 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
 from core.vault_lock import vault_lock
+from core.credential_health import (
+    client_key as _credential_client_key,
+    infer_portals as _infer_portals,
+    normalise_portal as _normalise_portal,
+    portal_label as _portal_label,
+    portal_username as _portal_username,
+    sanitise_reason as _sanitise_reason,
+)
 
 
 def _vault_locked(fn):
@@ -245,6 +253,11 @@ class VaultManager:
                 if "credential_invalid" not in entry:
                     entry["credential_invalid"] = False
                     updated = True
+                # F-76: per-portal failure metadata. Existing flagged records
+                # keep just the boolean and are inferred as legacy entries.
+                if not isinstance(entry.get("credential_failures"), dict):
+                    entry["credential_failures"] = {}
+                    updated = True
 
             if updated:
                 self._save_raw(data)
@@ -345,6 +358,102 @@ class VaultManager:
             if self._login_key(a.get(field, "")) == key:
                 return a
         return None
+
+    def _build_updated_assessee(
+        self,
+        existing: dict,
+        *,
+        assessee_id: str,
+        name: str,
+        pan: str,
+        dob: str,
+        password: str,
+        password_enc: str,
+        email: str,
+        cc: str,
+        group: str,
+        gst_username: str,
+        gst_password: str,
+        gst_password_enc: str,
+        tds_username: str,
+        tds_password: str,
+        tds_password_enc: str,
+        flags: dict,
+        keep_blank_logins: bool,
+    ) -> dict:
+        """Build an updated record without dropping unknown fields (F-76).
+
+        Only the portal whose login actually changed loses its wrong-password
+        metadata; failures on the other portals are preserved, and a legacy
+        flag with no metadata keeps the old IT-password rule.
+        """
+        old_it_password = self.decrypt_password(existing.get("password_enc", ""))
+        old_gst_user = str(existing.get("gst_username", "") or "")
+        old_tds_user = str(existing.get("tds_username", "") or "")
+        old_gst_password = self.decrypt_password(
+            existing.get("gst_password_enc", ""))
+        old_tds_password = self.decrypt_password(
+            existing.get("tds_password_enc", ""))
+
+        new_gst_user = gst_username
+        new_gst_password = gst_password
+        new_gst_enc = gst_password_enc
+        if keep_blank_logins and not gst_username:
+            new_gst_user = old_gst_user
+            new_gst_enc = existing.get("gst_password_enc", "")
+            new_gst_password = old_gst_password
+        new_tds_user = tds_username
+        new_tds_password = tds_password
+        new_tds_enc = tds_password_enc
+        if keep_blank_logins and not tds_username:
+            new_tds_user = old_tds_user
+            new_tds_enc = existing.get("tds_password_enc", "")
+            new_tds_password = old_tds_password
+
+        changed = set()
+        if old_it_password != password:
+            changed.add("income_tax")
+        if old_gst_user != new_gst_user or old_gst_password != new_gst_password:
+            changed.add("gst")
+        if old_tds_user != new_tds_user or old_tds_password != new_tds_password:
+            changed.add("tds")
+
+        raw_failures = existing.get("credential_failures")
+        had_meta = isinstance(raw_failures, dict) and bool(raw_failures)
+        failures = {
+            key: dict(meta) for key, meta in raw_failures.items()
+            if isinstance(meta, dict)
+        } if isinstance(raw_failures, dict) else {}
+        for portal in changed:
+            failures.pop(portal, None)
+        if had_meta:
+            credential_invalid = bool(failures)
+        else:
+            credential_invalid = (
+                bool(existing.get("credential_invalid", False))
+                and "income_tax" not in changed
+            )
+
+        entry = dict(existing)
+        entry.update({
+            "id": assessee_id,
+            "name": name.strip(),
+            "pan": pan,
+            "id_type": identify_type(pan),
+            "dob": dob.strip(),
+            "password_enc": password_enc,
+            "email": email.strip(),
+            "cc": cc.strip(),
+            "group": group.strip(),
+            "credential_invalid": credential_invalid,
+            "credential_failures": failures,
+            "gst_username": new_gst_user,
+            "gst_password_enc": new_gst_enc,
+            "tds_username": new_tds_user,
+            "tds_password_enc": new_tds_enc,
+            **flags,
+        })
+        return entry
 
     def add_update_assessee(self, name: str, pan: str, dob: str, password: str,
                             assessee_id: str = None, email: str = "", cc: str = "",
@@ -450,27 +559,26 @@ class VaultManager:
             # Update by ID
             for i, a in enumerate(raw_data["assessees"]):
                 if a.get("id") == assessee_id:
-                    credential_invalid = (
-                        bool(a.get("credential_invalid", False))
-                        if self.decrypt_password(a.get("password_enc", "")) == password
-                        else False)
-                    raw_data["assessees"][i] = {
-                        "id": assessee_id,
-                        "name": name.strip(),
-                        "pan": pan,
-                        "id_type": identify_type(pan),
-                        "dob": dob.strip(),
-                        "password_enc": password_enc,
-                        "email": email.strip(),
-                        "cc": cc.strip(),
-                        "group": group.strip(),
-                        "credential_invalid": credential_invalid,
-                        "gst_username": gst_username,
-                        "gst_password_enc": gst_password_enc,
-                        "tds_username": tds_username,
-                        "tds_password_enc": tds_password_enc,
-                        **flags,
-                    }
+                    raw_data["assessees"][i] = self._build_updated_assessee(
+                        a,
+                        assessee_id=assessee_id,
+                        name=name,
+                        pan=pan,
+                        dob=dob,
+                        password=password,
+                        password_enc=password_enc,
+                        email=email,
+                        cc=cc,
+                        group=group,
+                        gst_username=gst_username,
+                        gst_password=gst_password,
+                        gst_password_enc=gst_password_enc,
+                        tds_username=tds_username,
+                        tds_password=tds_password,
+                        tds_password_enc=tds_password_enc,
+                        flags=flags,
+                        keep_blank_logins=False,
+                    )
                     found = True
                     break
         else:
@@ -481,35 +589,26 @@ class VaultManager:
             for i, a in enumerate(raw_data["assessees"]):
                 if pan and a.get("pan") == pan:
                     assessee_id = a.get("id") or str(uuid.uuid4())
-                    credential_invalid = (
-                        bool(a.get("credential_invalid", False))
-                        if self.decrypt_password(a.get("password_enc", "")) == password
-                        else False)
-                    # A save with the login field left empty keeps the login
-                    # already stored, rather than wiping it (B-52).
-                    if not gst_username:
-                        gst_username = a.get("gst_username", "")
-                        gst_password_enc = a.get("gst_password_enc", "")
-                    if not tds_username:
-                        tds_username = a.get("tds_username", "")
-                        tds_password_enc = a.get("tds_password_enc", "")
-                    raw_data["assessees"][i] = {
-                        "id": assessee_id,
-                        "name": name.strip(),
-                        "pan": pan,
-                        "id_type": identify_type(pan),
-                        "dob": dob.strip(),
-                        "password_enc": password_enc,
-                        "email": email.strip(),
-                        "cc": cc.strip(),
-                        "group": group.strip(),
-                        "credential_invalid": credential_invalid,
-                        "gst_username": gst_username,
-                        "gst_password_enc": gst_password_enc,
-                        "tds_username": tds_username,
-                        "tds_password_enc": tds_password_enc,
-                        **flags,
-                    }
+                    raw_data["assessees"][i] = self._build_updated_assessee(
+                        a,
+                        assessee_id=assessee_id,
+                        name=name,
+                        pan=pan,
+                        dob=dob,
+                        password=password,
+                        password_enc=password_enc,
+                        email=email,
+                        cc=cc,
+                        group=group,
+                        gst_username=gst_username,
+                        gst_password=gst_password,
+                        gst_password_enc=gst_password_enc,
+                        tds_username=tds_username,
+                        tds_password=tds_password,
+                        tds_password_enc=tds_password_enc,
+                        flags=flags,
+                        keep_blank_logins=True,
+                    )
                     found = True
                     break
 
@@ -526,6 +625,7 @@ class VaultManager:
                 "cc": cc.strip(),
                 "group": group.strip(),
                 "credential_invalid": False,
+                "credential_failures": {},
                 "gst_username": gst_username,
                 "gst_password_enc": gst_password_enc,
                 "tds_username": tds_username,
@@ -1300,30 +1400,179 @@ class VaultManager:
 
     # --- e-Proceedings auto-fetch (F-13) ---
 
+    @staticmethod
+    def _find_credential_entry(raw_data: dict, key: str):
+        """Resolve a credential key to a vault entry.
+
+        PAN is matched first (upper-cased), then the client id, then the
+        ``GST:`` / ``TDS:`` / ``NAME:`` prefixes. A bare value never matches a
+        GST login, preserving the existing contract.
+        """
+        target = str(key or "").strip().upper()
+        if not target:
+            return None
+        assessees = raw_data.get("assessees", [])
+        for entry in assessees:
+            if str(entry.get("pan") or "").strip().upper() == target:
+                return entry
+        for entry in assessees:
+            if str(entry.get("id") or "").strip().upper() == target:
+                return entry
+        if target.startswith("GST:"):
+            user = target[4:]
+            if user:
+                for entry in assessees:
+                    if (str(entry.get("gst_username") or "")
+                            .strip().upper() == user):
+                        return entry
+        elif target.startswith("TDS:"):
+            user = target[4:]
+            if user:
+                for entry in assessees:
+                    if (str(entry.get("tds_username") or "")
+                            .strip().upper() == user):
+                        return entry
+        elif target.startswith("NAME:"):
+            name = target[5:]
+            if name:
+                for entry in assessees:
+                    if (str(entry.get("name") or "")
+                            .strip().upper() == name):
+                        return entry
+        return None
+
+    @staticmethod
+    def _credential_failure_row(entry: dict, portal: str, meta: dict,
+                                legacy: bool) -> dict:
+        canonical = _normalise_portal(portal) or str(portal or "")
+        return {
+            "client_id": str(entry.get("id") or ""),
+            "name": str(entry.get("name") or ""),
+            "pan": str(entry.get("pan") or "").strip().upper(),
+            "gst_username": str(entry.get("gst_username") or "").strip(),
+            "tds_username": str(entry.get("tds_username") or "").strip(),
+            "client_key": _credential_client_key(entry),
+            "portal": canonical,
+            "portal_label": _portal_label(canonical),
+            "username": _portal_username(entry, canonical),
+            "flagged_at": str(meta.get("flagged_at") or ""),
+            "last_attempt": str(meta.get("last_attempt") or ""),
+            "reason": str(meta.get("reason") or ""),
+            "legacy": bool(legacy),
+        }
+
+    def record_credential_failure(self, key: str, portal: str, reason: str = "") -> bool:
+        """Record a rejected portal login and mark the client invalid (F-76).
+
+        Preserves ``flagged_at`` on repeat failures and refreshes
+        ``last_attempt``. The boolean ``credential_invalid`` stays the single
+        source of truth for skipping automatic sync.
+        """
+        canonical = _normalise_portal(portal)
+        if not canonical:
+            raise ValueError(f"Unknown portal: {portal!r}")
+        raw_data = self._get_raw()
+        entry = self._find_credential_entry(raw_data, key)
+        if entry is None:
+            return False
+        failures = entry.get("credential_failures")
+        if not isinstance(failures, dict):
+            failures = {}
+        current = failures.get(canonical)
+        if not isinstance(current, dict):
+            current = {}
+        now = datetime.datetime.now().isoformat(timespec="seconds")
+        failures[canonical] = {
+            "flagged_at": current.get("flagged_at") or now,
+            "last_attempt": now,
+            "reason": _sanitise_reason(reason, canonical),
+        }
+        entry["credential_failures"] = failures
+        entry["credential_invalid"] = True
+        self._save_raw(raw_data)
+        return True
+
+    def clear_credential_failure(self, key: str, portal: str = None) -> bool:
+        """Clear one portal's failure, or all failures when ``portal`` is None."""
+        canonical = None
+        if portal is not None:
+            canonical = _normalise_portal(portal)
+            if not canonical:
+                raise ValueError(f"Unknown portal: {portal!r}")
+        raw_data = self._get_raw()
+        entry = self._find_credential_entry(raw_data, key)
+        if entry is None:
+            return False
+        failures = entry.get("credential_failures")
+        if not isinstance(failures, dict):
+            failures = {}
+        else:
+            failures = dict(failures)
+        if canonical is None:
+            failures = {}
+        else:
+            failures.pop(canonical, None)
+        entry["credential_failures"] = failures
+        entry["credential_invalid"] = bool(failures)
+        self._save_raw(raw_data)
+        return True
+
+    def get_credential_failures(self, key: str = None) -> list:
+        """Return wrong-credential rows for all clients (or one key).
+
+        Legacy flagged entries without metadata appear with inferred portals
+        and empty timestamps. Never includes passwords or DOB.
+        """
+        raw_data = self._get_raw()
+        rows = []
+        for entry in raw_data.get("assessees", []):
+            failures = entry.get("credential_failures")
+            clean = {
+                portal: meta for portal, meta in failures.items()
+                if isinstance(meta, dict)
+            } if isinstance(failures, dict) else {}
+            if not clean:
+                if not entry.get("credential_invalid"):
+                    continue
+                for portal in _infer_portals(entry):
+                    rows.append(self._credential_failure_row(
+                        entry, portal, {}, legacy=True))
+                continue
+            for portal, meta in clean.items():
+                rows.append(self._credential_failure_row(
+                    entry, portal, meta, legacy=False))
+        if key is not None:
+            target = self._find_credential_entry(raw_data, key)
+            if target is None:
+                return []
+            target_id = str(target.get("id") or "")
+            rows = [r for r in rows if r.get("client_id") == target_id]
+        return rows
+
     def set_client_credential_invalid(self, key: str, invalid: bool) -> bool:
         """Flag (or clear) a client whose portal password appears to have changed.
 
-        ``key`` is a PAN, or ``GST:<username>`` for a GST-only client (which has
-        no PAN). PAN is matched first; the GST login is only tried when no PAN
-        matched, so an IT client is never flagged by another client's login.
+        Backward-compatible wrapper over :meth:`record_credential_failure` /
+        :meth:`clear_credential_failure`. ``key`` is a PAN, or
+        ``GST:<username>`` for a GST-only client (which has no PAN).
         """
+        if not invalid:
+            return self.clear_credential_failure(key, None)
         raw_data = self._get_raw()
-        target = (key or "").strip().upper()
-        found = False
-        for entry in raw_data.get("assessees", []):
-            if target and entry.get("pan", "").upper() == target:
-                entry["credential_invalid"] = bool(invalid)
-                found = True
-        if not found:
-            user = target[4:] if target.startswith("GST:") else ""
-            if user:
-                for entry in raw_data.get("assessees", []):
-                    if entry.get("gst_username", "").upper() == user:
-                        entry["credential_invalid"] = bool(invalid)
-                        found = True
-        if found:
-            self._save_raw(raw_data)
-        return found
+        entry = self._find_credential_entry(raw_data, key)
+        if entry is None:
+            return False
+        target = str(key or "").strip().upper()
+        if target.startswith("GST:"):
+            portal = "gst"
+        elif target.startswith("TDS:"):
+            portal = "tds"
+        else:
+            inferred = _infer_portals(entry)
+            portal = "income_tax" if "income_tax" in inferred else (
+                inferred[0] if inferred else "income_tax")
+        return self.record_credential_failure(
+            key, portal, "Portal rejected the saved credentials.")
 
     def get_credential_invalid(self) -> set:
         """Return the keys currently blocked from automatic sync.

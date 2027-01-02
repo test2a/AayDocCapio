@@ -416,6 +416,12 @@ def create_app(ctx: AppContext) -> FastAPI:
         if ctx.log:
             ctx.log(f"[Web] Clients router could not load: {exc}")
     try:
+        from .routers.credentials import router as credentials_router
+        app.include_router(credentials_router)
+    except Exception as exc:
+        if ctx.log:
+            ctx.log(f"[Web] Credentials router could not load: {exc}")
+    try:
         from .routers.jobs import router as jobs_router
         app.include_router(jobs_router)
     except Exception as exc:

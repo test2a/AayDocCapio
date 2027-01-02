@@ -30,6 +30,8 @@ class FakeMcpController:
         write_enabled = bool(self.vault.get_setting("mcp_write_enabled", False))
         full_data_enabled = bool(
             self.vault.get_setting("mcp_allow_full_data", False))
+        credentials_enabled = bool(
+            self.vault.get_setting("mcp_allow_credentials", False))
         self.state = McpServerState(
             enabled=enabled,
             running=enabled,
@@ -39,6 +41,7 @@ class FakeMcpController:
             connected_clients=2 if enabled else 0,
             write_enabled=write_enabled if enabled else False,
             full_data_enabled=full_data_enabled if enabled else False,
+            credentials_enabled=credentials_enabled if enabled else False,
         )
         return self.state
 
@@ -64,6 +67,8 @@ def test_settings_exposes_mcp_without_token(build_client, vault):
     assert mcp["write_enabled"] is False
     assert mcp["full_data_enabled"] is False
     assert mcp["effective_full_data_enabled"] is False
+    assert mcp["allow_credentials"] is False
+    assert mcp["effective_credentials_enabled"] is False
     assert mcp["running"] is False
     assert mcp["host"] == "127.0.0.1"
     assert mcp["url"] == "http://127.0.0.1:8766/mcp"
@@ -140,6 +145,36 @@ def test_put_mcp_settings_saves_and_restarts_controller(build_client, vault):
     assert mcp["enabled"] is False
     assert mcp["running"] is False
     assert controller.restart_calls == 3
+
+
+def test_put_mcp_credentials_opt_in_is_separate_and_documented(build_client, vault):
+    client, _ctx, controller = _client(build_client, vault)
+    response = client.put(
+        "/api/settings/mcp",
+        headers=REQUEST_HEADERS,
+        json={"allow_credentials": True},
+    )
+    assert response.status_code == 200, response.text
+    mcp = response.json()["mcp"]
+    assert mcp["allow_credentials"] is True
+    assert mcp["full_data_enabled"] is False
+    assert vault.get_setting("mcp_allow_credentials", False) is True
+    assert controller.restart_calls == 1
+
+    # The stdio client snippet opts in; the HTTP snippet does not carry the
+    # flag because the remote server reads the saved setting.
+    stdio_args = mcp["client_config"]["stdio"]["config"]["mcpServers"][
+        "aaydoc-capio"]["args"]
+    assert "--allow-credentials" in stdio_args
+
+    response = client.put(
+        "/api/settings/mcp",
+        headers=REQUEST_HEADERS,
+        json={"allow_credentials": False},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["mcp"]["allow_credentials"] is False
+    assert vault.get_setting("mcp_allow_credentials", False) is False
 
 
 def test_put_mcp_rejects_invalid_and_conflicting_ports(build_client, vault):

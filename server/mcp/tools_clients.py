@@ -156,6 +156,7 @@ def tool_system_info(ctx, args: dict[str, Any]) -> dict[str, Any]:
         "transport": ctx.transport,
         "write_actions_enabled": bool(ctx.write_enabled),
         "full_data_enabled": bool(ctx.full_data_enabled),
+        "credentials_enabled": bool(ctx.credentials_enabled),
         "capabilities": {
             "tools": True,
             "resources": True,
@@ -180,6 +181,7 @@ def status_payload(ctx) -> dict[str, Any]:
         "connection": ctx.transport,
         "write_actions_enabled": bool(ctx.write_enabled),
         "full_data_enabled": bool(ctx.full_data_enabled),
+        "credentials_enabled": bool(ctx.credentials_enabled),
         "jobs_active": active,
         "jobs_queued": queued,
     }
@@ -1056,8 +1058,10 @@ def _register_client_tools(registry: ToolRegistry) -> None:
 def build_registry(ctx) -> ToolRegistry:
     registry = ToolRegistry(ctx)
     _register_client_tools(registry)
+    from .tools_credentials import register_credential_tools
     from .tools_workspaces import register_workspace_tools
 
+    register_credential_tools(registry)
     register_workspace_tools(registry)
     return registry
 

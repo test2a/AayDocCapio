@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { BrandLogo } from "@/components/layout/BrandLogo";
+import { CredentialAlerts } from "@/components/layout/CredentialAlerts";
 import {
   CommandPalette,
   type CommandPaletteItem,
@@ -55,6 +56,7 @@ import { PlaceholderPage } from "@/pages/PlaceholderPage";
 import { PluginPage } from "@/pages/PluginPage";
 import { SettingsPage } from "@/pages/SettingsPage";
 import { TdsPage } from "@/pages/TdsPage";
+import { WrongCredentialsPage } from "@/pages/WrongCredentialsPage";
 
 const FALLBACK_NAV: NavItem[] = [
   { id: "dashboard", label: "Dashboard", path: "/", icon: "layout-dashboard", available: true },
@@ -73,6 +75,7 @@ const KNOWN_PATHS = new Set([
   "/",
   "/settings",
   "/clients",
+  "/clients/wrong-credentials",
   "/downloads",
   "/documents",
   "/income-tax",
@@ -117,6 +120,7 @@ const NAV_CHILDREN: Record<string, Array<{ label: string; path: string }>> = {
 };
 
 const ROUTE_LABELS: Record<string, string> = {
+  "/clients/wrong-credentials": "Wrong credentials",
   "/income-tax/proceedings": "Income Tax e-Proceedings",
   "/income-tax/computation": "Computation of Income",
   "/gst/proceedings": "GST Notices & Orders",
@@ -349,6 +353,15 @@ export function AppShell({ profile, authMode, isTokenMode }: AppShellProps) {
         icon: <NavIcon name="files" className="size-4" />,
         keywords: "files documents browse download",
         onSelect: () => navigate("/income-tax?tab=documents"),
+      },
+      {
+        id: "quick-wrong-credentials",
+        label: "Wrong credentials",
+        hint: "Rejected portal sign-ins",
+        group: "Jump to",
+        icon: <NavIcon name="users" className="size-4" />,
+        keywords: "wrong credentials password rejected portal login",
+        onSelect: () => navigate("/clients/wrong-credentials"),
       },
       {
         id: "quick-eproc",
@@ -601,6 +614,8 @@ export function AppShell({ profile, authMode, isTokenMode }: AppShellProps) {
           </div>
         </header>
 
+        <CredentialAlerts />
+
         <main
           id="main-content"
           tabIndex={-1}
@@ -610,6 +625,10 @@ export function AppShell({ profile, authMode, isTokenMode }: AppShellProps) {
             <Routes>
               <Route path="/" element={<DashboardPage profileName={profile.name} />} />
               <Route path="/clients" element={<ClientsPage />} />
+              <Route
+                path="/clients/wrong-credentials"
+                element={<WrongCredentialsPage />}
+              />
               <Route path="/downloads" element={<DownloadsPage />} />
               <Route path="/documents" element={<DocumentsPage />} />
               <Route path="/income-tax" element={<IncomeTaxPage />} />

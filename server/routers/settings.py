@@ -136,6 +136,7 @@ class McpUpdate(BaseModel):
     port: int | None = None
     write_enabled: bool | None = None
     full_data_enabled: bool | None = None
+    allow_credentials: bool | None = None
 
 
 class EmailTemplateInput(BaseModel):
@@ -421,6 +422,9 @@ def _public_mcp(ctx) -> dict[str, Any]:
     full_data_enabled = _bool(
         vault.get_setting("mcp_allow_full_data", False), False
     )
+    allow_credentials = _bool(
+        vault.get_setting("mcp_allow_credentials", False), False
+    )
     controller = getattr(ctx, "mcp_controller", None)
     state = None
     if controller is not None:
@@ -437,15 +441,24 @@ def _public_mcp(ctx) -> dict[str, Any]:
     effective_full_data = (
         bool(state.full_data_enabled) if running else full_data_enabled
     )
+    effective_credentials = (
+        bool(state.credentials_enabled) if running else allow_credentials
+    )
     http_config: dict[str, Any] = {}
     stdio_config: dict[str, Any] = {}
     try:
         from server.mcp.runtime import client_config
         http_config = client_config(
-            port, transport="http", full_data=effective_full_data
+            port,
+            transport="http",
+            full_data=effective_full_data,
+            credentials=effective_credentials,
         )
         stdio_config = client_config(
-            port, transport="stdio", full_data=effective_full_data
+            port,
+            transport="stdio",
+            full_data=effective_full_data,
+            credentials=effective_credentials,
         )
     except Exception:
         http_config = {
@@ -459,6 +472,7 @@ def _public_mcp(ctx) -> dict[str, Any]:
         "port": port,
         "write_enabled": write_enabled,
         "full_data_enabled": full_data_enabled,
+        "allow_credentials": allow_credentials,
         "running": running,
         "host": "127.0.0.1",
         "url": url or f"http://127.0.0.1:{port}/mcp",
@@ -467,6 +481,7 @@ def _public_mcp(ctx) -> dict[str, Any]:
             bool(state.write_enabled) if running else write_enabled
         ),
         "effective_full_data_enabled": effective_full_data,
+        "effective_credentials_enabled": effective_credentials,
         "token_configured": token_configured,
         "managed": controller is not None,
         "error": str(state.error) if state is not None else "",
@@ -1134,6 +1149,10 @@ def update_mcp_settings(
         vault.update_setting(
             "mcp_allow_full_data", bool(body.full_data_enabled)
         )
+    if body.allow_credentials is not None:
+        vault.update_setting(
+            "mcp_allow_credentials", bool(body.allow_credentials)
+        )
     if body.enabled is not None:
         vault.update_setting("mcp_enabled", bool(body.enabled))
         if body.enabled:
@@ -1404,15 +1423,14 @@ def clear_eproc_warnings(
 ):
     ctx = get_ctx(request)
     vault = ctx.vault
+    from core.credential_health import clear_credential_flags
     for client in vault.get_all_assessees():
         if not client.get("credential_invalid"):
             continue
-        pan = str(client.get("pan") or "").strip().upper()
-        if pan:
-            vault.set_client_credential_invalid(pan, False)
-        gst_user = str(client.get("gst_username") or "").strip().upper()
-        if gst_user:
-            vault.set_client_credential_invalid(f"GST:{gst_user}", False)
+        try:
+            clear_credential_flags(vault, client)
+        except Exception:
+            pass
     return _payload(ctx)
 
 

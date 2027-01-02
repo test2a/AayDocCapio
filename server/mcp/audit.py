@@ -84,6 +84,7 @@ class AuditLog:
         error_message: str = "",
         duration_ms: int = 0,
         result_summary: str = "",
+        client_ids: list[str] | None = None,
     ) -> None:
         entry: dict[str, Any] = {
             "action": action,
@@ -95,6 +96,8 @@ class AuditLog:
         }
         if tier:
             entry["tier"] = tier
+        if client_ids:
+            entry["client_ids"] = list(client_ids)
         if arguments is not None:
             entry["arguments"] = arguments
         if error_code:

@@ -38,6 +38,20 @@ such as Claude Desktop, Cursor and VS Code support different transports.
    credentials, absolute paths and portal details can be returned. The mode is
    evaluated live per call, never changes write permissions, and the audit log,
    `audit_list` and logged arguments always stay redacted.
+   **Credential-tool exception (F-76, #76):** the default rule that MCP results
+   never return stored passwords has one deliberate, narrow opt-in. A separate
+   default-off setting, `mcp_allow_credentials` (desktop/web Settings ->
+   **Allow credential tools**), or the CLI flag `--allow-credentials`, enables
+   three dedicated tools: `credentials_get`, `credentials_wrong_list` and
+   `credentials_upsert`. Only those tools may return stored password fields,
+   and only while the setting is on; every other tool remains sanitized under
+   the normal rules. `credentials_upsert` still requires write mode and
+   `confirm: true`. The exception is independent of `mcp_allow_full_data`, keeps
+   the loopback/token rules unchanged, and is audited with the tool name, client
+   id(s) and timestamp — never passwords. Tool errors and audit entries stay
+   redacted even while credential tools are enabled. This surfaces the existing
+   wait for a human to fix wrong portal passwords as an explicit AI-agent
+   workflow for fixing rejected logins and onboarding clients.
 5. **Append-only audit.** Tool calls, resource reads and failed HTTP
    authentication append JSON lines to `mcp_audit.jsonl` beside the vault with
    redacted arguments, outcome, error code, duration and transport. It rotates
@@ -56,8 +70,15 @@ such as Claude Desktop, Cursor and VS Code support different transports.
 - **Allowing writes with only `confirm: true`** - a prompt-injected client could
   pass the flag; a separate Settings toggle keeps writes off unless the user
   turns them on.
-- **Raw Playwright, filesystem or credential tools** - not exposed; tools return
-  safe projections and use existing service functions only.
+- **Raw Playwright or filesystem tools, and default credential access** - raw
+  browser/filesystem control is not exposed, and stored passwords stay hidden
+  by default; tools return safe projections and use existing service functions
+  only. Credential reads/writes exist only behind the separate, explicit
+  `credentials_*` opt-in rather than being mixed into normal tools.
+- **Reusing full-data access or normal tools for credentials** - would widen a
+  broad PII exemption or expose passwords through unrelated responses; a narrow
+  tool set with its own setting and audit fields keeps the exception
+  reviewable and easy to switch off.
 - **Returning raw tool data and redacting in the UI** - too easy to leak in
   logs, audit or alternate clients; redaction happens once in the server unless
   the user explicitly enables full data access for trusted agents.
@@ -72,5 +93,8 @@ such as Claude Desktop, Cursor and VS Code support different transports.
 - Rotating the access token requires updating client configs.
 - The audit log is local and append-only; it is as sensitive as the vault
   metadata folder.
+- Enabling **Allow credential tools** lets a connected local AI agent read and
+  update stored portal passwords; turn it off immediately when the task is done.
+  Normal tools stay sanitized and the audit log remains redacted throughout.
 - Builds must bundle `server.mcp`, `mcp==1.30.0` and its SSE/Starlette/Uvicorn
   dependencies; see `Documentation/MCP_SERVER.md`.

@@ -23,6 +23,7 @@ from ui.widgets import CheckableComboBox
 from automation.doc_types import match_doc_type
 from config import _open_path, _log_open, _app_dir
 from themes import MONO_FONT_NAME as _MONO_FONT
+from core.credential_health import client_key, portal_label
 
 
 def _parse_table_date(text):
@@ -7878,3 +7879,311 @@ class ReturnStatusTab(QWidget):
         ay = self._current_ay()
         self._checked_keys = {k for k in self._checked_keys if k[1] != ay}
         self._refresh_table()
+
+class WrongCredentialsDialog(QDialog):
+    """F-76 — consolidated list of rejected portal logins.
+
+    One row per client/portal. Offers quick edit (focusing the failing
+    portal), single and bulk clear, CSV/XLSX export and import-back of the
+    edited sheet. Passwords are never shown or exported.
+    """
+
+    COLUMNS = (
+        "Client", "Portal", "Username", "Failure Reason",
+        "First Flagged", "Last Failed Attempt",
+    )
+    MAX_COL = len(COLUMNS) - 1
+
+    def __init__(self, parent, vault, on_edit=None, on_changed=None):
+        super().__init__(parent)
+        self.vault = vault
+        self._on_edit = on_edit
+        self._on_changed = on_changed
+        self._rows = []
+        self._report = ""
+        t = _t()
+        self.setWindowTitle("Wrong Credentials")
+        self.setMinimumSize(920, 560)
+        self.resize(1040, 640)
+        self.setModal(True)
+        self.setStyleSheet(
+            f"QDialog{{background:{t.bg_window};}}"
+            f"QLabel{{background:transparent;border:none;color:{t.text_primary};font-size:12px;}}"
+            f"QTableWidget{{background:{t.bg_table};alternate-background-color:{t.bg_table_alt};"
+            f"color:{t.text_primary};border:1px solid {t.border};border-radius:6px;"
+            f"gridline-color:{t.border};font-size:12px;selection-background-color:{t.accent};"
+            f"selection-color:{t.accent_text};}}"
+            f"QHeaderView::section{{background:{t.bg_header};color:{t.text_muted};"
+            f"border:none;font-size:11px;font-weight:600;padding:6px 8px;}}"
+            f"QTextEdit{{background:{t.bg_input};color:{t.text_primary};"
+            f"border:1px solid {t.border};border-radius:6px;font-size:12px;}}")
+        self._build_ui()
+        self.refresh()
+
+    def _build_ui(self):
+        t = _t()
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(18, 16, 18, 14)
+        outer.setSpacing(10)
+
+        title = QLabel("Wrong Credentials")
+        title.setStyleSheet(f"font-size:15px;font-weight:700;color:{t.text_primary};")
+        outer.addWidget(title)
+        self._intro = QLabel(
+            "These portal logins were rejected. Update a password to let "
+            "automatic sync resume for that client and portal. "
+            "Exports carry a blank New Password column.")
+        self._intro.setWordWrap(True)
+        self._intro.setStyleSheet(f"color:{t.text_muted};font-size:11px;")
+        outer.addWidget(self._intro)
+
+        self._table = QTableWidget(0, len(self.COLUMNS))
+        self._table.setHorizontalHeaderLabels(list(self.COLUMNS))
+        self._table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self._table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self._table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self._table.verticalHeader().setVisible(False)
+        self._table.horizontalHeader().setStretchLastSection(True)
+        self._table.horizontalHeader().setSectionResizeMode(
+            QHeaderView.ResizeMode.Interactive)
+        self._table.setColumnWidth(0, 170)
+        self._table.setColumnWidth(1, 90)
+        self._table.setColumnWidth(2, 130)
+        self._table.setColumnWidth(3, 250)
+        self._table.setColumnWidth(4, 150)
+        self._table.doubleClicked.connect(lambda _i: self.edit_selected())
+        outer.addWidget(self._table, stretch=1)
+
+        self._empty_lbl = QLabel(
+            "No wrong credentials. Every saved portal login is clear.")
+        self._empty_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._empty_lbl.setStyleSheet(f"color:{t.text_muted};font-size:12px;padding:18px;")
+        outer.addWidget(self._empty_lbl)
+
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(8)
+        self._btn_edit = _btn("Update Password…", "primary", height=34)
+        self._btn_edit.clicked.connect(self.edit_selected)
+        self._btn_clear = _btn("Clear Flag", "secondary", height=34)
+        self._btn_clear.clicked.connect(self.clear_selected)
+        self._btn_clear_all = _btn("Clear All Flags", "outline", height=34)
+        self._btn_clear_all.clicked.connect(lambda: self.clear_all(confirm=True))
+        self._btn_export_csv = _btn("Export CSV…", "secondary", height=34)
+        self._btn_export_csv.clicked.connect(lambda: self._choose_export("csv"))
+        self._btn_export_xlsx = _btn("Export XLSX…", "secondary", height=34)
+        self._btn_export_xlsx.clicked.connect(lambda: self._choose_export("xlsx"))
+        self._btn_import = _btn("Import Updated File…", "secondary", height=34)
+        self._btn_import.clicked.connect(self._choose_import)
+        btn_close = _btn("Close", "outline", height=34)
+        btn_close.clicked.connect(self.accept)
+        for b in (self._btn_edit, self._btn_clear, self._btn_clear_all,
+                  self._btn_export_csv, self._btn_export_xlsx,
+                  self._btn_import):
+            btn_row.addWidget(b)
+        btn_row.addStretch()
+        btn_row.addWidget(btn_close)
+        outer.addLayout(btn_row)
+
+        self._report_box = QTextEdit()
+        self._report_box.setReadOnly(True)
+        self._report_box.setFixedHeight(110)
+        self._report_box.setPlaceholderText(
+            "Import/export results appear here (row numbers and safe reasons only).")
+        outer.addWidget(self._report_box)
+
+        self._table.itemSelectionChanged.connect(self._update_buttons)
+
+    def refresh(self):
+        """Reload the wrong-credentials list from the vault."""
+        from core.credential_import import wrong_list_items
+        try:
+            rows = wrong_list_items(self.vault)
+        except Exception:
+            rows = []
+        self._rows = rows
+        self._table.setRowCount(len(rows))
+        for r, item in enumerate(rows):
+            values = (
+                str(item.get("name") or item.get("pan") or item.get("client_key") or ""),
+                str(item.get("portal_label") or portal_label(item.get("portal"))),
+                str(item.get("username") or ""),
+                str(item.get("reason") or ""),
+                str(item.get("flagged_at") or ""),
+                str(item.get("last_attempt") or ""),
+            )
+            for c, text in enumerate(values):
+                cell = QTableWidgetItem(text)
+                cell.setToolTip(text)
+                self._table.setItem(r, c, cell)
+        has_rows = bool(rows)
+        self._table.setVisible(has_rows)
+        self._empty_lbl.setVisible(not has_rows)
+        self._update_buttons()
+        return rows
+
+    def rows(self):
+        return list(self._rows)
+
+    def report_text(self):
+        return self._report_box.toPlainText()
+
+    def _set_report(self, text: str):
+        self._report = str(text or "")
+        self._report_box.setPlainText(self._report)
+
+    def _update_buttons(self):
+        has_rows = bool(self._rows)
+        selected = self.current_row() is not None
+        self._btn_edit.setEnabled(selected)
+        self._btn_clear.setEnabled(selected)
+        self._btn_clear_all.setEnabled(has_rows)
+        self._btn_export_csv.setEnabled(has_rows)
+        self._btn_export_xlsx.setEnabled(has_rows)
+
+    def current_row(self):
+        idx = self._table.currentRow()
+        if 0 <= idx < len(self._rows):
+            return self._rows[idx]
+        return None
+
+    def select_row(self, index: int):
+        if 0 <= index < len(self._rows):
+            self._table.selectRow(index)
+            return self._rows[index]
+        return None
+
+    def _client_for(self, item):
+        client_id = str(item.get("client_id") or "")
+        key = str(item.get("client_key") or "")
+        for client in self.vault.get_all_assessees():
+            if client_id and str(client.get("id") or "") == client_id:
+                return client
+            if not client_id and key and client_key(client) == key:
+                return client
+        return None
+
+    def edit_selected(self, item=None):
+        """Ask the parent to edit this client, focusing the failing portal."""
+        item = item or self.current_row()
+        if not item:
+            return False
+        client = self._client_for(item)
+        if client is None:
+            QMessageBox.information(
+                self, "Client Not Found",
+                "That client is no longer in the vault. Refresh the list.")
+            self.refresh()
+            return False
+        portal = item.get("portal")
+        if self._on_edit is not None:
+            self._on_edit(client, portal)
+            self.refresh()
+            return True
+        return False
+
+    def _after_change(self):
+        self.refresh()
+        if self._on_changed is not None:
+            try:
+                self._on_changed()
+            except Exception:
+                pass
+
+    def clear_selected(self):
+        """Clear the failure flag for the selected row's portal."""
+        item = self.current_row()
+        if not item:
+            return 0
+        from core.credential_health import clear_credential_flags
+        key = item.get("client_key") or item.get("client_id") or ""
+        if not key:
+            return 0
+        cleared = 1 if clear_credential_flags(
+            self.vault, key, item.get("portal")) else 0
+        if cleared:
+            self._set_report(
+                f"Cleared warning for {item.get('name') or key} — "
+                f"{portal_label(item.get('portal'))}.")
+        self._after_change()
+        return cleared
+
+    def clear_all(self, confirm: bool = True):
+        """Clear every client's wrong-credential flag."""
+        if not self._rows:
+            return 0
+        if confirm:
+            answer = QMessageBox.question(
+                self, "Clear All Password Warnings",
+                f"Clear the password warning for {len(self._rows)} flagged "
+                "portal login(s)?\n\nOnly do this after updating their passwords.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No)
+            if answer != QMessageBox.StandardButton.Yes:
+                return 0
+        from core.credential_health import clear_credential_flags
+        count = 0
+        for client in self.vault.get_all_assessees():
+            if not client.get("credential_invalid"):
+                continue
+            try:
+                clear_credential_flags(self.vault, client)
+                count += 1
+            except Exception:
+                pass
+        self._set_report(f"Cleared warnings for {count} client(s).")
+        self._after_change()
+        return count
+
+    def export_to(self, path: str, fmt: str = None):
+        """Write the current wrong list (blank New Password) to CSV/XLSX."""
+        from core.credential_import import build_wrong_rows, write_export
+        rows = build_wrong_rows(self.vault)
+        written = write_export(path, rows, fmt)
+        self._set_report(f"Exported {len(rows)} row(s) to:\n{written}")
+        return written
+
+    def _choose_export(self, fmt: str):
+        if not self._rows:
+            return
+        ext = "xlsx" if fmt == "xlsx" else "csv"
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export Wrong Credentials",
+            f"wrong-credentials.{ext}",
+            f"{ext.upper()} files (*.{ext})")
+        if not path:
+            return
+        if not path.lower().endswith("." + ext):
+            path += "." + ext
+        try:
+            self.export_to(path, ext)
+        except Exception as exc:
+            QMessageBox.critical(self, "Export Failed", str(exc))
+
+    def import_from(self, path: str):
+        """Apply an edited CSV/XLSX and show the safe row-level report."""
+        from core.credential_import import format_import_report, import_credentials
+        with open(path, "rb") as handle:
+            data = handle.read()
+        report = import_credentials(self.vault, data, os.path.basename(path))
+        self._set_report(format_import_report(report))
+        self._after_change()
+        return report
+
+    def _choose_import(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Import Updated Passwords", "",
+            "Spreadsheets (*.csv *.xlsx)")
+        if not path:
+            return
+        try:
+            report = self.import_from(path)
+        except Exception as exc:
+            QMessageBox.critical(self, "Import Failed", str(exc))
+            return
+        updated = len(report.get("updated") or [])
+        unmatched = len(report.get("unmatched") or [])
+        invalid = len(report.get("invalid") or [])
+        QMessageBox.information(
+            self, "Import Finished",
+            f"Updated: {updated}\nUnmatched: {unmatched}\nInvalid: {invalid}\n\n"
+            "See the report below the list for row details.")
