@@ -3,17 +3,9 @@
     "licenses": [
       "MIT"
     ],
-    "name": "annotated-doc",
-    "scope": "python-runtime",
-    "version": "0.0.7"
-  },
-  {
-    "licenses": [
-      "MIT"
-    ],
     "name": "annotated-types",
     "scope": "python-runtime",
-    "version": "0.9.0"
+    "version": "0.8.0"
   },
   {
     "licenses": [
@@ -21,15 +13,15 @@
     ],
     "name": "anyio",
     "scope": "python-runtime",
-    "version": "4.17.0"
+    "version": "4.16.0"
   },
   {
     "licenses": [
-      "BSD-3-Clause"
+      "MIT"
     ],
-    "name": "av",
+    "name": "attrs",
     "scope": "python-runtime",
-    "version": "19.2.0"
+    "version": "26.1.0"
   },
   {
     "licenses": [
@@ -65,14 +57,6 @@
   },
   {
     "licenses": [
-      "BSD-3-Clause"
-    ],
-    "name": "colorama",
-    "scope": "python-runtime",
-    "version": "0.4.6"
-  },
-  {
-    "licenses": [
       "Apache-2.0",
       "BSD-3-Clause"
     ],
@@ -81,52 +65,31 @@
     "version": "51.0.1"
   },
   {
+    "error": "not installed",
     "licenses": [
-      "MIT"
-    ],
-    "name": "ctranslate2",
-    "scope": "python-runtime",
-    "version": "4.9.5"
-  },
-  {
-    "licenses": [
-      "MIT"
+      "MISSING"
     ],
     "name": "ddddocr",
-    "scope": "python-runtime",
-    "version": "1.6.1"
+    "scope": "python",
+    "version": ""
   },
   {
+    "error": "not installed",
     "licenses": [
-      "MIT"
-    ],
-    "name": "et_xmlfile",
-    "scope": "python-runtime",
-    "version": "2.0.0"
-  },
-  {
-    "licenses": [
-      "MIT"
+      "MISSING"
     ],
     "name": "fastapi",
-    "scope": "python-runtime",
-    "version": "0.170.9"
+    "scope": "python",
+    "version": ""
   },
   {
+    "error": "not installed",
     "licenses": [
-      "MIT"
+      "MISSING"
     ],
     "name": "faster-whisper",
-    "scope": "python-runtime",
-    "version": "1.2.1"
-  },
-  {
-    "licenses": [
-      "MIT"
-    ],
-    "name": "filelock",
-    "scope": "python-runtime",
-    "version": "4.7.0"
+    "scope": "python",
+    "version": ""
   },
   {
     "licenses": [
@@ -138,23 +101,6 @@
   },
   {
     "licenses": [
-      "BSD-3-Clause"
-    ],
-    "name": "fsspec",
-    "scope": "python-runtime",
-    "version": "2026.9.0"
-  },
-  {
-    "licenses": [
-      "MIT",
-      "PSF-2.0"
-    ],
-    "name": "greenlet",
-    "scope": "python-runtime",
-    "version": "3.5.6"
-  },
-  {
-    "licenses": [
       "MIT"
     ],
     "name": "h11",
@@ -163,36 +109,27 @@
   },
   {
     "licenses": [
-      "Apache-2.0"
+      "BSD-3-Clause"
     ],
-    "name": "hf-xet",
+    "name": "httpcore",
     "scope": "python-runtime",
-    "version": "1.8.2"
+    "version": "1.0.9"
   },
   {
     "licenses": [
       "BSD-3-Clause"
     ],
-    "name": "httpcore2",
+    "name": "httpx",
     "scope": "python-runtime",
-    "version": "2.18.4"
+    "version": "0.29.0"
   },
   {
     "licenses": [
-      "BSD-3-Clause",
       "MIT"
     ],
-    "name": "httpx2",
+    "name": "httpx-sse",
     "scope": "python-runtime",
-    "version": "2.18.4"
-  },
-  {
-    "licenses": [
-      "Apache-2.0"
-    ],
-    "name": "huggingface_hub",
-    "scope": "python-runtime",
-    "version": "2.9.0"
+    "version": "0.4.3"
   },
   {
     "licenses": [
@@ -203,31 +140,49 @@
     "version": "3.22"
   },
   {
+    "error": "not installed",
     "licenses": [
-      "BSD-2-Clause"
+      "MISSING"
     ],
     "name": "imageio-ffmpeg",
-    "scope": "python-runtime",
-    "version": "0.8.2"
+    "scope": "python",
+    "version": ""
   },
   {
     "licenses": [
-      "BSD-3-Clause"
+      "MIT"
     ],
-    "name": "lxml",
+    "name": "jsonschema",
     "scope": "python-runtime",
-    "version": "6.2.1"
+    "version": "4.26.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "jsonschema-specifications",
+    "scope": "python-runtime",
+    "version": "2025.9.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "mcp",
+    "scope": "python-runtime",
+    "version": "1.30.0"
   },
   {
     "licenses": [
       "0BSD",
       "BSD-3-Clause",
       "CC0-1.0",
-      "MIT"
+      "MIT",
+      "Zlib"
     ],
     "name": "numpy",
     "scope": "python-runtime",
-    "version": "2.6.0"
+    "version": "2.5.5"
   },
   {
     "licenses": [
@@ -238,28 +193,13 @@
     "version": "1.32.0"
   },
   {
+    "error": "not installed",
     "licenses": [
-      "Apache-2.0"
-    ],
-    "name": "opencv-python",
-    "scope": "python-runtime",
-    "version": "5.1.0.95"
-  },
-  {
-    "licenses": [
-      "MIT"
+      "MISSING"
     ],
     "name": "openpyxl",
-    "scope": "python-runtime",
-    "version": "3.1.5"
-  },
-  {
-    "licenses": [
-      "Apache-2.0"
-    ],
-    "name": "opentelemetry-api",
-    "scope": "python-runtime",
-    "version": "1.46.2"
+    "scope": "python",
+    "version": ""
   },
   {
     "licenses": [
@@ -271,12 +211,13 @@
     "version": "26.4"
   },
   {
+    "error": "not installed",
     "licenses": [
-      "MPL-2.0"
+      "MISSING"
     ],
     "name": "pikepdf",
-    "scope": "python-runtime",
-    "version": "10.21.0"
+    "scope": "python",
+    "version": ""
   },
   {
     "licenses": [
@@ -287,12 +228,13 @@
     "version": "13.0.0"
   },
   {
+    "error": "not installed",
     "licenses": [
-      "Apache-2.0"
+      "MISSING"
     ],
     "name": "playwright",
-    "scope": "python-runtime",
-    "version": "1.66.1"
+    "scope": "python",
+    "version": ""
   },
   {
     "licenses": [
@@ -322,33 +264,42 @@
     "licenses": [
       "MIT"
     ],
+    "name": "pydantic-settings",
+    "scope": "python-runtime",
+    "version": "2.16.4"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
     "name": "pydantic_core",
     "scope": "python-runtime",
     "version": "2.50.5"
   },
   {
     "licenses": [
-      "GPL-3.0-only"
+      "MIT"
+    ],
+    "name": "PyJWT",
+    "scope": "python-runtime",
+    "version": "2.15.1"
+  },
+  {
+    "error": "not installed",
+    "licenses": [
+      "MISSING"
     ],
     "name": "PyQt6",
-    "scope": "python-runtime",
-    "version": "6.12.2"
+    "scope": "python",
+    "version": ""
   },
   {
     "licenses": [
-      "LGPL-3.0-only"
+      "BSD-3-Clause"
     ],
-    "name": "PyQt6-Qt6",
+    "name": "python-dotenv",
     "scope": "python-runtime",
-    "version": "6.12.1"
-  },
-  {
-    "licenses": [
-      "BSD-2-Clause"
-    ],
-    "name": "PyQt6_sip",
-    "scope": "python-runtime",
-    "version": "13.13.2"
+    "version": "1.2.5"
   },
   {
     "licenses": [
@@ -360,11 +311,19 @@
   },
   {
     "licenses": [
+      "PSF-2.0"
+    ],
+    "name": "pywin32",
+    "scope": "python-runtime",
+    "version": "312"
+  },
+  {
+    "licenses": [
       "MIT"
     ],
-    "name": "PyYAML",
+    "name": "referencing",
     "scope": "python-runtime",
-    "version": "6.0.5"
+    "version": "0.37.0"
   },
   {
     "licenses": [
@@ -376,11 +335,19 @@
   },
   {
     "licenses": [
+      "MIT"
+    ],
+    "name": "rpds-py",
+    "scope": "python-runtime",
+    "version": "2026.12.2"
+  },
+  {
+    "licenses": [
       "BSD-3-Clause"
     ],
     "name": "sse-starlette",
     "scope": "python-runtime",
-    "version": "5.0.1"
+    "version": "4.0.3"
   },
   {
     "licenses": [
@@ -389,31 +356,6 @@
     "name": "starlette",
     "scope": "python-runtime",
     "version": "1.11.2"
-  },
-  {
-    "licenses": [
-      "Apache-2.0"
-    ],
-    "name": "tokenizers",
-    "scope": "python-runtime",
-    "version": "0.23.3"
-  },
-  {
-    "licenses": [
-      "MIT",
-      "MPL-2.0"
-    ],
-    "name": "tqdm",
-    "scope": "python-runtime",
-    "version": "4.70.2"
-  },
-  {
-    "licenses": [
-      "MIT"
-    ],
-    "name": "truststore",
-    "scope": "python-runtime",
-    "version": "0.10.5"
   },
   {
     "licenses": [
@@ -448,12 +390,13 @@
     "version": "0.58.0"
   },
   {
+    "error": "not installed",
     "licenses": [
-      "BSD-2-Clause"
+      "MISSING"
     ],
     "name": "xlsxwriter",
-    "scope": "python-runtime",
-    "version": "3.3.8"
+    "scope": "python",
+    "version": ""
   },
   {
     "licenses": [

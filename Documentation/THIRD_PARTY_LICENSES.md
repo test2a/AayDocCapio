@@ -6,7 +6,7 @@ Do not edit by hand; re-run the script after dependency changes.
 All listed licences are accepted as AGPL-3.0-or-later compatible by the
 decision recorded in `Documentation/ADR-web-frontend.md`.
 
-Total packages: 376
+Total packages: 368
 
 | Scope | Package | Version | Licence |
 |---|---|---|---|
@@ -330,59 +330,51 @@ Total packages: 376
 | node-runtime | use-callback-ref | 1.3.3 | MIT |
 | node-runtime | use-sidecar | 1.1.3 | MIT |
 | node-runtime | zustand | 5.1.1 | MIT |
-| python-runtime | annotated-doc | 0.0.7 | MIT |
-| python-runtime | annotated-types | 0.9.0 | MIT |
-| python-runtime | anyio | 4.17.0 | MIT |
-| python-runtime | av | 19.2.0 | BSD-3-Clause |
+| python | ddddocr |  | MISSING |
+| python | fastapi |  | MISSING |
+| python | faster-whisper |  | MISSING |
+| python | imageio-ffmpeg |  | MISSING |
+| python | openpyxl |  | MISSING |
+| python | pikepdf |  | MISSING |
+| python | playwright |  | MISSING |
+| python | PyQt6 |  | MISSING |
+| python | xlsxwriter |  | MISSING |
+| python-runtime | annotated-types | 0.8.0 | MIT |
+| python-runtime | anyio | 4.16.0 | MIT |
+| python-runtime | attrs | 26.1.0 | MIT |
 | python-runtime | certifi | 2026.11.20 | MPL-2.0 |
 | python-runtime | cffi | 2.1.1 | MIT-0 |
 | python-runtime | charset-normalizer | 3.5.3 | MIT |
 | python-runtime | click | 8.5.1 | BSD-3-Clause |
-| python-runtime | colorama | 0.4.6 | BSD-3-Clause |
 | python-runtime | cryptography | 51.0.1 | Apache-2.0, BSD-3-Clause |
-| python-runtime | ctranslate2 | 4.9.5 | MIT |
-| python-runtime | ddddocr | 1.6.1 | MIT |
-| python-runtime | et_xmlfile | 2.0.0 | MIT |
-| python-runtime | fastapi | 0.170.9 | MIT |
-| python-runtime | faster-whisper | 1.2.1 | MIT |
-| python-runtime | filelock | 4.7.0 | MIT |
 | python-runtime | flatbuffers | 26.12.11 | Apache-2.0 |
-| python-runtime | fsspec | 2026.9.0 | BSD-3-Clause |
-| python-runtime | greenlet | 3.5.6 | MIT, PSF-2.0 |
 | python-runtime | h11 | 0.16.0 | MIT |
-| python-runtime | hf-xet | 1.8.2 | Apache-2.0 |
-| python-runtime | httpcore2 | 2.18.4 | BSD-3-Clause |
-| python-runtime | httpx2 | 2.18.4 | BSD-3-Clause, MIT |
-| python-runtime | huggingface_hub | 2.9.0 | Apache-2.0 |
+| python-runtime | httpcore | 1.0.9 | BSD-3-Clause |
+| python-runtime | httpx | 0.29.0 | BSD-3-Clause |
+| python-runtime | httpx-sse | 0.4.3 | MIT |
 | python-runtime | idna | 3.22 | BSD-3-Clause |
-| python-runtime | imageio-ffmpeg | 0.8.2 | BSD-2-Clause |
-| python-runtime | lxml | 6.2.1 | BSD-3-Clause |
-| python-runtime | numpy | 2.6.0 | 0BSD, BSD-3-Clause, CC0-1.0, MIT |
+| python-runtime | jsonschema | 4.26.0 | MIT |
+| python-runtime | jsonschema-specifications | 2025.9.1 | MIT |
+| python-runtime | mcp | 1.30.0 | MIT |
+| python-runtime | numpy | 2.5.5 | 0BSD, BSD-3-Clause, CC0-1.0, MIT, Zlib |
 | python-runtime | onnxruntime | 1.32.0 | MIT |
-| python-runtime | opencv-python | 5.1.0.95 | Apache-2.0 |
-| python-runtime | openpyxl | 3.1.5 | MIT |
-| python-runtime | opentelemetry-api | 1.46.2 | Apache-2.0 |
 | python-runtime | packaging | 26.4 | Apache-2.0, BSD-2-Clause |
-| python-runtime | pikepdf | 10.21.0 | MPL-2.0 |
 | python-runtime | pillow | 13.0.0 | MIT-CMU |
-| python-runtime | playwright | 1.66.1 | Apache-2.0 |
 | python-runtime | protobuf | 7.37.1 | BSD-3-Clause |
 | python-runtime | pycparser | 3.12 | BSD-3-Clause |
 | python-runtime | pydantic | 2.14.4 | MIT |
+| python-runtime | pydantic-settings | 2.16.4 | MIT |
 | python-runtime | pydantic_core | 2.50.5 | MIT |
-| python-runtime | PyQt6 | 6.12.2 | GPL-3.0-only |
-| python-runtime | PyQt6-Qt6 | 6.12.1 | LGPL-3.0-only |
-| python-runtime | PyQt6_sip | 13.13.2 | BSD-2-Clause |
+| python-runtime | PyJWT | 2.15.1 | MIT |
+| python-runtime | python-dotenv | 1.2.5 | BSD-3-Clause |
 | python-runtime | python-multipart | 0.0.37 | Apache-2.0 |
-| python-runtime | PyYAML | 6.0.5 | MIT |
+| python-runtime | pywin32 | 312 | PSF-2.0 |
+| python-runtime | referencing | 0.37.0 | MIT |
 | python-runtime | requests | 2.34.2 | Apache-2.0 |
-| python-runtime | sse-starlette | 5.0.1 | BSD-3-Clause |
+| python-runtime | rpds-py | 2026.12.2 | MIT |
+| python-runtime | sse-starlette | 4.0.3 | BSD-3-Clause |
 | python-runtime | starlette | 1.11.2 | BSD-3-Clause |
-| python-runtime | tokenizers | 0.23.3 | Apache-2.0 |
-| python-runtime | tqdm | 4.70.2 | MIT, MPL-2.0 |
-| python-runtime | truststore | 0.10.5 | MIT |
 | python-runtime | typing-inspection | 0.4.5 | MIT |
 | python-runtime | typing_extensions | 4.16.0 | PSF-2.0 |
 | python-runtime | urllib3 | 2.8.1 | MIT |
 | python-runtime | uvicorn | 0.58.0 | BSD-3-Clause |
-| python-runtime | xlsxwriter | 3.3.8 | BSD-2-Clause |

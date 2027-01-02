@@ -19,6 +19,7 @@ fastapi>=0.115.0       # Local web frontend API (F-74)
 uvicorn>=0.30.0        # In-process ASGI server for the web frontend (F-74)
 python-multipart>=0.0.9  # Multipart uploads for web client import (F-74)
 sse-starlette>=2.0.0   # SSE helpers for job event streams (F-74)
+mcp==1.30.0            # Local MCP server for AI clients (F-75, MIT)
 
 # ── Build-only dependencies (Windows Nuitka standalone executable) ─────────────
 # These are NOT needed to run the application — only to build the .exe on Windows.
