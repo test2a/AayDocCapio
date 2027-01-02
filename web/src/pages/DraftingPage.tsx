@@ -7,6 +7,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -463,6 +464,7 @@ export function DraftingPage() {
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [checksOpen, setChecksOpen] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
+  const [printRequested, setPrintRequested] = useState(false);
 
   const [snapshotLabel, setSnapshotLabel] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -546,6 +548,21 @@ export function DraftingPage() {
     const node = assistScrollRef.current;
     if (node) node.scrollTop = node.scrollHeight;
   }, [assistThreads, selectedDraftId, rightTab]);
+
+  // Render the print-only copy first, then open the browser print dialog.
+  useEffect(() => {
+    if (!printRequested) return;
+    const timer = window.setTimeout(() => {
+      try {
+        if (typeof window !== "undefined" && typeof window.print === "function") {
+          window.print();
+        }
+      } finally {
+        setPrintRequested(false);
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [printRequested]);
 
   const saveMutation = useMutation({
     mutationFn: (payload: { id: string; title: string; content: string }) =>
@@ -1004,9 +1021,8 @@ export function DraftingPage() {
   const handlePrint = () => {
     setExportOpen(false);
     setActionsOpen(false);
-    if (typeof window !== "undefined" && typeof window.print === "function") {
-      window.print();
-    }
+    if (!selectedDraftId) return;
+    setPrintRequested(true);
   };
 
   const handleInsertListOfDates = () => {
@@ -1145,6 +1161,14 @@ export function DraftingPage() {
     : linkedMatter
       ? `Matter - ${linkedMatter.title}`
       : "";
+
+  const firstContentLine =
+    content
+      .replace(/\r\n?/g, "\n")
+      .split("\n")
+      .find((line) => line.trim()) ?? "";
+  const contentHasLeadingHeading = /^#\s+\S/.test(firstContentLine.trim());
+  const printableTitle = title.trim() || "Untitled draft";
 
   return (
     <div className="flex min-h-full flex-col gap-4" onKeyDown={handleKeyDown}>
@@ -2779,6 +2803,28 @@ export function DraftingPage() {
           </div>
         </DialogContent>
       </Dialog>
+
+      {printRequested && selectedDraftId && typeof document !== "undefined"
+        ? createPortal(
+            <div className="draft-print-root" aria-hidden="true">
+              <article className="draft-print-document">
+                {!contentHasLeadingHeading ? <h1>{printableTitle}</h1> : null}
+                {content.trim() ? (
+                  <div className="draft-print-body">
+                    {renderMarkdown(content)}
+                  </div>
+                ) : (
+                  <>
+                    {contentHasLeadingHeading ? null : (
+                      <p className="print-muted">Nothing to print yet.</p>
+                    )}
+                  </>
+                )}
+              </article>
+            </div>,
+            document.body,
+          )
+        : null}
 
       {/* Versions dialog */}
       <Dialog open={versionsOpen} onOpenChange={setVersionsOpen}>

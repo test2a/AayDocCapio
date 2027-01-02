@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DraftingPage } from "@/pages/DraftingPage";
 import {
   callsTo,
@@ -837,6 +837,53 @@ describe("drafting page", () => {
       ).toContain("Suggested reply for: Tighten the first paragraph");
     });
     expect(await screen.findByText("Inserted suggestion into the draft.")).toBeInTheDocument();
+  });
+
+  it("prints only the draft document through a body-level print root", async () => {
+    const user = userEvent.setup();
+    const originalPrint = window.print;
+    const captured: {
+      found: boolean;
+      parentIsBody: boolean;
+      outsideAppRoot: boolean;
+      text: string;
+      headingCount: number;
+    } = {
+      found: false,
+      parentIsBody: false,
+      outsideAppRoot: false,
+      text: "",
+      headingCount: 0,
+    };
+    const printSpy = vi.fn(() => {
+      const root = document.querySelector(".draft-print-root");
+      captured.found = Boolean(root);
+      captured.parentIsBody = root?.parentElement === document.body;
+      captured.outsideAppRoot = Boolean(root) && root?.closest("#root") === null;
+      captured.text = root?.textContent ?? "";
+      captured.headingCount = root?.querySelectorAll("h1").length ?? 0;
+    });
+    window.print = printSpy;
+    try {
+      await renderDrafting();
+      await waitForDraftLoaded();
+
+      await user.click(screen.getByRole("button", { name: "Export" }));
+      await user.click(screen.getByRole("button", { name: "Print" }));
+
+      await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(1));
+      expect(captured.found).toBe(true);
+      expect(captured.parentIsBody).toBe(true);
+      expect(captured.outsideAppRoot).toBe(true);
+      expect(captured.text).toContain("Sample Draft");
+      expect(captured.text).toContain("Hello {{client_name}}");
+      expect(captured.headingCount).toBe(1);
+      await waitFor(() => {
+        expect(document.querySelector(".draft-print-root")).toBeNull();
+      });
+    } finally {
+      window.print = originalPrint;
+    }
   });
 
   it("shows a save error alert when saving fails", async () => {

@@ -207,8 +207,9 @@ search already applied.
   the centre with a minimal formatting bar (find/replace is behind a toggle),
   Editor / Split / Preview modes, autosave, word count and header actions
   (Save, Export and a Draft actions menu for versions/snapshots, duplicate,
-  print and two-step delete); and one collapsible right panel with **AI
-  helper** and **Matter** tabs. Templates are no longer shown while drafting;
+  print and two-step delete); Print uses a print-only stylesheet so only the
+  draft document is printed, not the application shell; and one collapsible
+  right panel with **AI helper** and **Matter** tabs. Templates are no longer shown while drafting;
   they appear only in the **New draft** dialog as optional starting formats
   alongside **Blank draft**. The old Standards tab and clause picker were
   removed from the page; local pre-filing checks (unresolved `{{merge}}` and

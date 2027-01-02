@@ -187,3 +187,103 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Print only the open litigation draft, never the application shell. */
+.draft-print-root {
+  display: none;
+}
+
+@media print {
+  @page {
+    margin: 18mm;
+  }
+
+  html,
+  body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+
+  body > *:not(.draft-print-root) {
+    display: none !important;
+  }
+
+  .draft-print-root {
+    display: block !important;
+    color: #000 !important;
+    background: #fff !important;
+    font-family: Georgia, Cambria, "Times New Roman", serif;
+    font-size: 11.5pt;
+    line-height: 1.55;
+  }
+
+  .draft-print-root * {
+    color: #000 !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+
+  .draft-print-root h1 {
+    font-size: 18pt;
+    line-height: 1.25;
+    margin: 0 0 14pt;
+  }
+
+  .draft-print-root h2 {
+    font-size: 14pt;
+    line-height: 1.3;
+    margin: 16pt 0 6pt;
+  }
+
+  .draft-print-root h3 {
+    font-size: 12pt;
+    line-height: 1.35;
+    margin: 12pt 0 4pt;
+  }
+
+  .draft-print-root p {
+    margin: 0 0 8pt;
+  }
+
+  .draft-print-root ul,
+  .draft-print-root ol {
+    margin: 0 0 8pt 18pt;
+    padding: 0;
+  }
+
+  .draft-print-root li {
+    margin: 0 0 3pt;
+  }
+
+  .draft-print-root table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 8pt 0;
+    font-size: 10pt;
+  }
+
+  .draft-print-root th,
+  .draft-print-root td {
+    border: 1px solid #444 !important;
+    padding: 4pt 6pt;
+    text-align: left;
+    vertical-align: top;
+  }
+
+  .draft-print-root th {
+    background: #f2f2f2 !important;
+  }
+
+  .draft-print-root tr {
+    break-inside: avoid;
+  }
+
+  .draft-print-root a {
+    color: #000 !important;
+    text-decoration: none;
+  }
+
+  .draft-print-root .print-muted {
+    color: #444 !important;
+  }
+}
