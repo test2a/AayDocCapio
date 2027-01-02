@@ -1074,6 +1074,11 @@ export interface SettingsCalendar {
 export interface SettingsBackup {
   destination_configured: boolean;
   destination_label: string;
+  repository_exists: boolean;
+  used_bytes: number;
+  snapshot_count: number;
+  chain_count: number;
+  problems: string[];
   enabled: boolean;
   frequency: string;
   run_time: string;
@@ -1101,6 +1106,12 @@ export interface SettingsBackup {
   weekday_labels: string[];
 }
 
+export interface EmailImportSummary {
+  smtp_imported: boolean;
+  templates_added: number;
+  templates_updated: number;
+}
+
 export interface SettingsResponse {
   general: SettingsGeneral;
   assessment_years: SettingsYearEntry[];
@@ -1110,4 +1121,136 @@ export interface SettingsResponse {
   eproc_autofetch: SettingsEproc;
   calendar: SettingsCalendar;
   backup: SettingsBackup;
+  email_import?: EmailImportSummary;
+  backup_result?: BackupRunResult;
+  calendar_sync?: CalendarSyncResult;
+  google_connect?: GoogleConnectResult;
+}
+
+export interface BackupRunResult {
+  ok: boolean;
+  cancelled: boolean;
+  skipped: boolean;
+  snapshot_id: string;
+  filename: string;
+  backup_type: string;
+  size_bytes: number;
+  file_count: number;
+  changed_files: number;
+  deleted_files: number;
+  total_files: number;
+  document_count: number;
+  client_count: number;
+  duration_s: number;
+  message: string;
+  warnings: string[];
+  purge: {
+    summary: string;
+    freed_bytes: number;
+    deleted_snapshots: number;
+    deleted_chains: number;
+    warnings: string[];
+  };
+}
+
+export interface BackupSnapshot {
+  snapshot_id: string;
+  backup_type: string;
+  created_at: string;
+  size_bytes: number;
+  file_count: number;
+  client_count: number;
+  document_count: number;
+  chain_id: string;
+  sequence: number;
+  encryption: string;
+}
+
+export interface BackupRepositoryResponse {
+  exists: boolean;
+  used_bytes: number;
+  snapshot_count: number;
+  chain_count: number;
+  problems: string[];
+  free_bytes: number;
+  snapshots: BackupSnapshot[];
+}
+
+export interface BackupPurgePlan {
+  is_empty: boolean;
+  summary: string;
+  delete_chain_ids: string[];
+  delete_snapshot_ids: string[];
+  freed_bytes: number;
+  remaining_bytes: number;
+  warnings: string[];
+}
+
+export interface BackupRestorePlan {
+  snapshot_id: string;
+  backup_type: string;
+  created_at: string;
+  scope: string;
+  file_count: number;
+  document_count: number;
+  total_bytes: number;
+  conflict_count: number;
+  deletion_count: number;
+  needed_bytes: number;
+  warnings: string[];
+  summary: string;
+}
+
+export interface BackupRestoreResult {
+  ok: boolean;
+  cancelled: boolean;
+  snapshot_id: string;
+  restored_files: number;
+  restored_bytes: number;
+  removed_files: number;
+  documents_restored: number;
+  settings_restored: number;
+  warnings: string[];
+  message: string;
+  restart_required: boolean;
+}
+
+export interface CaldavCalendarOption {
+  name: string;
+  url: string;
+}
+
+export interface CalendarSyncResult {
+  caldav: {
+    status: string;
+    timestamp: string;
+    created: number;
+    updated: number;
+    removed: number;
+    error_count: number;
+    first_error: string;
+  } | null;
+  caldav_error: string;
+  google: {
+    status: string;
+    timestamp: string;
+    created: number;
+    updated: number;
+    removed: number;
+    error_count: number;
+    first_error: string;
+    calendar_id: string;
+  } | null;
+  google_error: string;
+  ntfy: { sent: boolean; status: string; count: number } | null;
+  ntfy_error: string;
+  messages: string[];
+}
+
+export interface GoogleConnectResult {
+  state: string;
+  message: string;
+  email: string;
+  calendar_id?: string;
+  calendar_name?: string;
 }

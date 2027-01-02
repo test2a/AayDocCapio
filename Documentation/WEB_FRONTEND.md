@@ -232,14 +232,19 @@ search already applied.
   - **Web & plugins** — enable/disable the browser interface, port (1024–65535),
     LAN or localhost binding, open or token sign-in mode and the local plugin
     list (including the sample plugin toggle). Current addresses and loaded
-    plugins are shown read-only; the access token stays visible only in the
-    desktop app. Saving these server settings asks for a desktop app restart to
-    apply port, binding, enabled state or plugin changes.
+    plugins are shown read-only. The access token is never sent to the browser;
+    read or rotate it with desktop Settings, `python -m server --show-token`
+    or `--rotate-token`. **Apply and restart server** restarts the in-process
+    web server so port, binding, enabled state and plugin changes take effect
+    without opening the desktop app.
   - **Email** — SMTP host, port, username, Send As address, encryption,
     password (write-only), firm name and BCC addresses plus template list,
     active template and per-template document attachments. Blank password fields
     keep the saved password; an explicit remove checkbox clears it. Secrets are
-    never returned.
+    never returned. **Send test email** uses the current form values, **Export
+    email settings** downloads JSON (the saved password is portable-encrypted,
+    never plain text), and **Import email settings** merges SMTP settings and
+    templates from a JSON file.
   - **Auto-fetch** — scheduled e-Proceedings and tribunal collection:
     enabled/time/active days, client scope (all, selected groups or selected
     clients), distribution and split boundary, clients per day, pacing and
@@ -248,14 +253,26 @@ search already applied.
   - **Calendar** — CalDAV provider/server/username/calendar URL/app password
     and privacy/auto-sync options, ntfy reminders (URL, topic, auth mode/secret,
     priority, reminder days and morning reminder), and Google Calendar
-    client/calendar fields with privacy/auto-sync options. Changing a calendar
-    URL clears the old sync map; Google sign-in and OAuth tokens stay in the
-    desktop app and are never shown on the web page.
+    client/calendar fields with privacy/auto-sync options. CalDAV has **Test
+    connection** (choose a discovered calendar URL) and **Create app calendar**;
+    ntfy has **Send test notification**; **Sync now** pushes deadlines to
+    CalDAV, Google and ntfy and records per-channel status. Google Calendar can
+    import the OAuth client JSON, connect in the browser (pasting the localhost
+    callback address when the browser is on another computer), prepare the app
+    calendar and disconnect. Tokens are stored on the server and never returned
+    by the API.
   - **Backup** — backup folder (server-local absolute path; never returned),
     schedule frequency/time/weekdays, every-N intervals, full backup cadence,
     size/retention limits, documents/logs/deleted-client inclusions, encryption
-    flag, notifications and catch-up behaviour. Restore remains a desktop action
-    so the restore plan can be reviewed before files are written.
+    flag, notifications and catch-up behaviour. Repository storage shows used
+    space and snapshot counts. **Run backup now** and **Run full backup** create
+    snapshots (blocked for encrypted repositories and while jobs are active),
+    **Verify latest backup** checks the newest archive, and **Preview old
+    backups to purge** shows the retention plan before **Remove old backups**.
+    A restore section lists snapshots in the configured or another server-side
+    backup folder, previews the restore plan (files, conflicts, deletions) and
+    restores settings, documents or both after taking a safety backup. A
+    restore reports that the server should be restarted afterwards.
   - **About** — app version, sign-in mode, shared-vault explanation and the
     web keyboard shortcuts (Ctrl/Cmd+K command palette, arrow keys, Esc, skip
     link).
@@ -720,6 +737,27 @@ is running, `jobs` is empty.
 | POST | `/api/settings/eproc-autofetch/clear-warnings` | session + CSRF | Clear `credential_invalid` password warnings from clients |
 | PUT | `/api/settings/calendar` | session + CSRF | Update `caldav`, `ntfy` and/or `google` settings with write-only secrets and clear flags |
 | PUT | `/api/settings/backup` | session + CSRF | Update backup destination, schedule, limits, inclusions, encryption and notification flags |
+| POST | `/api/settings/email/test` | session + CSRF | Send a test email using saved settings plus optional form overrides; returns `{ok, message}` or a friendly SMTP error |
+| GET | `/api/settings/email/export` | session | Download `AayDocCapio_EmailSettings.json` (`include_smtp`, `include_templates`, optional `templates` query filters); saved password is portable-encrypted only |
+| POST | `/api/settings/email/import` | session + CSRF | Merge SMTP settings/templates from an exported JSON body (`data`, `import_smtp`, `import_templates`, optional `templates`); returns the settings payload plus `email_import` counts |
+| POST | `/api/settings/calendar/caldav/test` | session + CSRF | Test CalDAV connection with saved settings plus optional form overrides; returns `calendars` |
+| POST | `/api/settings/calendar/caldav/create` | session + CSRF | Create the app calendar; returns `201` with `{calendar: {name, url}}` |
+| POST | `/api/settings/calendar/ntfy/test` | session + CSRF | Send a test notification to the saved or supplied ntfy settings |
+| POST | `/api/settings/calendar/sync` | session + CSRF | Push open litigation deadlines to CalDAV, Google and ntfy, save result maps/status and return `calendar_sync` |
+| POST | `/api/settings/calendar/google/connect/start` | session + CSRF | Start Google OAuth loopback sign-in; returns `auth_url`, `redirect_uri` and expiry |
+| GET | `/api/settings/calendar/google/connect/status` | session | Poll the pending Google sign-in; saves tokens once the callback arrives |
+| POST | `/api/settings/calendar/google/connect/complete` | session + CSRF | Complete Google sign-in from a pasted `redirect_url` (remote-browser fallback) |
+| POST | `/api/settings/calendar/google/connect/cancel` | session + CSRF | Cancel a pending Google sign-in and close its local listener |
+| POST | `/api/settings/calendar/google/disconnect` | session + CSRF | Revoke and clear Google tokens while leaving the calendar in place |
+| POST | `/api/settings/calendar/google/ensure-calendar` | session + CSRF | Check or create the app Google calendar; returns `google_connect` status |
+| POST | `/api/settings/web/restart` | session + CSRF | Restart the in-process web server after a short delay so saved web settings/plugins apply; returns `503` when no restart callback exists |
+| POST | `/api/settings/backup/run` | session + CSRF | Run an incremental or forced full backup (`forced_full`), record `last_result` and return `backup_result`; blocked for encrypted repositories or active jobs |
+| GET | `/api/settings/backup/repository?destination=` | session | Repository summary and snapshot list (no server paths) |
+| POST | `/api/settings/backup/verify` | session + CSRF | Verify the newest archive against the catalog |
+| GET | `/api/settings/backup/purge-preview` | session | Preview retention/size purge (`summary`, snapshot/chain ids, freed bytes, warnings) |
+| POST | `/api/settings/backup/purge` | session + CSRF | Apply the retention/size purge and return deleted count/freed bytes |
+| POST | `/api/settings/backup/restore-plan` | session + CSRF | Build a restore plan for `{snapshot_id, scope, destination}` (counts/conflicts/deletions, no paths) |
+| POST | `/api/settings/backup/restore` | session + CSRF | Restore `{snapshot_id, scope, destination, remove_extra_files}` with a safety full backup first; returns `restart_required` |
 
 Every mutation returns the full settings payload so the page can refresh all
 sections from one response. Responses are whitelisted: SMTP/CalDAV/ntfy/Google
@@ -998,5 +1036,5 @@ or a Python environment.
 | GST or challan file download is refused | Paths with `..`, absolute/drive parts, links/junctions or files outside the client's own folder (or not in the challan index) are rejected on purpose. |
 | e-Proceedings files cannot be found in Income Tax | Download e-Proceedings using the Income Tax quick link, then browse the saved files in the Income Tax Documents tab. |
 | Activity Log shows no email lines | No emails have been logged yet, or the email log file does not exist; send a test mail or check desktop email activity. |
-| LAN URL missing or wrong after switching networks | Reopen desktop Settings and click Apply & Restart (web Settings → Web & plugins saves the choice and needs a restart to apply); if no LAN address exists the app falls back to 127.0.0.1. |
+| LAN URL missing or wrong after switching networks | Save the choice and use Apply and restart server in Settings -> Web & plugins (or reopen desktop Settings); if no LAN address exists the app falls back to 127.0.0.1. |
 | Want no network listener at all | Turn off Enable web interface or choose This device only. |

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Globe2, Plug, Save } from "lucide-react";
+import { useMutation } from "@tanstack/react-query";
+import { Globe2, Plug, RefreshCw, Save } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -53,6 +54,10 @@ export function WebPluginsSection({ web }: { web: SettingsWeb }) {
     [queryKeys.overview],
   );
 
+  const restartMutation = useMutation({
+    mutationFn: () => api.restartWebServer(),
+  });
+
   const sampleEnabled = plugins.includes("sample_notice");
 
   return (
@@ -63,8 +68,7 @@ export function WebPluginsSection({ web }: { web: SettingsWeb }) {
         </h2>
         <p className="text-sm text-muted-foreground">
           Control browser access to this server, the network port and local
-          plugins. Server address changes apply after restarting the desktop
-          app.
+          plugins. Save changes, then restart the server to apply them.
         </p>
       </div>
 
@@ -72,8 +76,9 @@ export function WebPluginsSection({ web }: { web: SettingsWeb }) {
         <CardHeader>
           <CardTitle className="text-base">Server and remote access</CardTitle>
           <CardDescription>
-            Details of the running server. The access token is shown only in the
-            desktop app and is never sent to this page.
+            Details of the running server. The access token is never sent to
+            this page; show or rotate it with python -m server --show-token /
+            --rotate-token or from desktop Settings.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4 text-sm">
@@ -137,16 +142,16 @@ export function WebPluginsSection({ web }: { web: SettingsWeb }) {
             <CardTitle className="text-base">Web interface</CardTitle>
           </div>
           <CardDescription>
-            These settings are saved to the server vault. Restart the desktop
-            app to start or stop the web server or change its port and network
-            binding.
+            These settings are saved to the server vault. Use Apply and
+            restart to start or stop the web server or change its port and
+            network binding.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <CheckboxField
             id="web-enabled"
             label="Enable web interface (browser access)"
-            description="Serve this browser interface while the desktop app is running. Turning it off closes the network port after restart; the desktop app keeps working."
+            description="Serve this browser interface from the desktop app or standalone server. Turning it off closes the network port after restart."
             checked={enabled}
             onChange={(checked) => {
               setEnabled(checked);
@@ -205,8 +210,8 @@ export function WebPluginsSection({ web }: { web: SettingsWeb }) {
                 </SelectContent>
               </Select>
               <p className="text-xs text-muted-foreground">
-                Token mode asks for the access token shown in the desktop app
-                under Settings then Web Interface (LAN).
+                Token mode asks for the access token. Read it from desktop
+                Settings or run python -m server --show-token on the server.
               </p>
             </div>
             <CheckboxField
@@ -231,9 +236,9 @@ export function WebPluginsSection({ web }: { web: SettingsWeb }) {
             <Alert variant="warning">
               <AlertTitle>Access token will be prepared</AlertTitle>
               <AlertDescription>
-                Saving with token sign-in creates an access token. Open the
-                desktop app under Settings then Web Interface (LAN) to read the
-                token before signing in from another device.
+                Saving with token sign-in creates an access token. Read it from
+                desktop Settings or run python -m server --show-token on the
+                server before signing in from another device.
               </AlertDescription>
             </Alert>
           ) : null}
@@ -241,8 +246,8 @@ export function WebPluginsSection({ web }: { web: SettingsWeb }) {
             <Alert>
               <AlertTitle>Token sign-in is ready</AlertTitle>
               <AlertDescription>
-                Use the access token from the desktop app. It is never shown on
-                this page.
+                Use the access token from desktop Settings or python -m server
+                --show-token. It is never shown on this page.
               </AlertDescription>
             </Alert>
           ) : null}
@@ -250,31 +255,56 @@ export function WebPluginsSection({ web }: { web: SettingsWeb }) {
             error={mutation.isError ? mutation.error : undefined}
             success={feedback}
           />
-          <Button
-            type="button"
-            disabled={mutation.isPending}
-            onClick={() => {
-              setFeedback(null);
-              mutation.mutate(
-                {
-                  enabled,
-                  port,
-                  bind_mode: bindMode,
-                  access_mode: accessMode,
-                  plugins,
-                },
-                {
-                  onSuccess: () =>
-                    setFeedback(
-                      "Web interface settings saved. Restart the desktop app to apply server changes.",
-                    ),
-                },
-              );
-            }}
-          >
-            <Save aria-hidden="true" />
-            {mutation.isPending ? "Saving..." : "Save web interface settings"}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              disabled={mutation.isPending}
+              onClick={() => {
+                setFeedback(null);
+                mutation.mutate(
+                  {
+                    enabled,
+                    port,
+                    bind_mode: bindMode,
+                    access_mode: accessMode,
+                    plugins,
+                  },
+                  {
+                    onSuccess: () =>
+                      setFeedback(
+                        "Web interface settings saved. Use Apply and restart to apply server changes.",
+                      ),
+                  },
+                );
+              }}
+            >
+              <Save aria-hidden="true" />
+              {mutation.isPending ? "Saving..." : "Save web interface settings"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={restartMutation.isPending}
+              onClick={() => {
+                setFeedback(null);
+                restartMutation.mutate();
+              }}
+            >
+              <RefreshCw aria-hidden="true" />
+              {restartMutation.isPending
+                ? "Restarting..."
+                : "Apply and restart server"}
+            </Button>
+          </div>
+          {restartMutation.isSuccess ? (
+            <Feedback success={restartMutation.data.message} />
+          ) : null}
+          {restartMutation.isError ? (
+            <Feedback
+              error={restartMutation.error}
+              errorTitle="Could not restart the server"
+            />
+          ) : null}
         </CardContent>
       </Card>
 
@@ -333,7 +363,7 @@ export function WebPluginsSection({ web }: { web: SettingsWeb }) {
             ) : (
               <p className="mt-1 text-muted-foreground">
                 No plugins are loaded. Enable the sample plugin above and
-                restart the desktop app to try it.
+                restart the server to try it.
               </p>
             )}
           </div>

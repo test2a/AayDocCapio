@@ -368,6 +368,34 @@ existing vault history fields, and streams masked progress through the normal
 job events. `GET /api/income-tax/return-status` now also returns
 `year_options` and the stored status flags.
 
+### D13 - Settings side-effect actions on the web (email, calendar, backup, restart)
+
+The web Settings page performs the desktop Settings actions through
+session-gated, CSRF-protected endpoints in `server/routers/settings.py`:
+
+- **Email** can send a test message with current form values, export settings
+  and templates as JSON (saved SMTP password portable-encrypted, never
+  plaintext) and import a selective/complete JSON body, merging templates by
+  name.
+- **Calendar** can test/create a CalDAV calendar, send an ntfy test, run Sync
+  now across CalDAV/Google/ntfy (saving event maps and statuses), and connect
+  Google Calendar from the browser. Google connect starts the existing
+  loopback OAuth helper; same-machine browsers complete via status polling,
+  while remote browsers can paste the failed localhost callback URL and the
+  server exchanges the code with the stored PKCE verifier. Tokens remain
+  server-side and are never returned.
+- **Backup** can run incremental/full snapshots, list the repository, verify
+  the newest archive, preview/apply retention purges, and preview/restore a
+  snapshot with a mandatory pre-restore safety backup. Backup and restore wait
+  for active jobs and refuse encrypted repositories (no stored password).
+  Responses omit absolute server paths and sanitize error text.
+- **Web and plugins** can restart the in-process server through a callback set
+  by `WebServerController` (`restart()` stops and starts the server under the
+  controller lock). The endpoint schedules the restart after the response so
+  the browser receives the message first; sessions are cleared on restart. The
+  access token is still never returned by the API; desktop Settings or
+  `python -m server --show-token/--rotate-token` reads or rotates it.
+
 ### Backend and runtime model
 
 - **FastAPI + Uvicorn + Pydantic**, run in-process on a dedicated background

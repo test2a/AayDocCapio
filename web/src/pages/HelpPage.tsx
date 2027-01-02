@@ -27,7 +27,7 @@ const helpSections: HelpSection[] = [
     title: "Getting started",
     intro: "A short tour of the web interface and how it connects to the desktop app.",
     points: [
-      "Sign in with the access token shown in the desktop app when token mode is on. Open mode does not ask for a token.",
+      "Sign in with the access token from desktop Settings or python -m server --show-token when token mode is on. Open mode does not ask for a token.",
       "Use the side menu to move between Clients, Income Tax, GST, TDS, Litigation & Drafting, Mail Docs, Activity Log, Help and Settings.",
       "Downloads and saved Documents live inside the Income Tax, GST and TDS workspaces as tabs.",
       "All data stays on this server. The web interface is a window into the same vault the desktop app uses.",
@@ -199,11 +199,11 @@ const helpSections: HelpSection[] = [
       "Profile & appearance sets your display name, theme and default start page for this browser profile, saved in web_preferences.json on the server.",
       "General sets desktop app behaviour (background browser, system tray and splash screen) and the output folder for downloaded documents. The folder must already exist on the server computer.",
       "Years & groups manages assessment/tax years and client groups. Renaming a group updates its clients; deleting a group only removes the label.",
-      "Web & plugins controls browser access, port, network binding, sign-in mode and local plugins. Changing server settings needs a desktop app restart. The access token stays visible only in the desktop app.",
+      "Web & plugins controls browser access, port, network binding, sign-in mode and local plugins. Save changes, then use Apply and restart server. The access token is never shown on the web page; use desktop Settings or python -m server --show-token.",
       "Email configures SMTP settings, passwords, templates and the active template for Mail Docs. Saved passwords and secrets are never sent back to the browser.",
       "Auto-fetch configures scheduled e-Proceedings and tribunal collection, pacing, modules and password warnings.",
-      "Calendar configures CalDAV, ntfy reminders and Google Calendar sync. Google sign-in and tokens are completed in the desktop app.",
-      "Backup configures the backup folder, schedule, limits, inclusions and encryption. Restoring backups stays in the desktop app so you can review the restore plan first.",
+      "Calendar configures CalDAV, ntfy reminders and Google Calendar sync. Test connections, connect Google, and run Sync now from this page.",
+      "Backup configures the backup folder, schedule, limits, inclusions and encryption. Run, verify, purge and restore backups from this page after reviewing the restore plan.",
     ],
   },
   {
@@ -213,7 +213,7 @@ const helpSections: HelpSection[] = [
     points: [
       "If another device cannot connect, allow the server port through Windows Firewall on this computer.",
       "The desktop app shows a warning before opening access on the local network. Only use this on a network you trust. Server access is also configured under Settings > Web & plugins.",
-      "Open mode lets anyone on the allowed network use the page without a token. Token mode asks for the access token shown in the desktop app; the token is never shown on the settings page.",
+      "Open mode lets anyone on the allowed network use the page without a token. Token mode asks for the access token read from desktop Settings or python -m server --show-token; the token is never shown on the settings page.",
     ],
   },
   {

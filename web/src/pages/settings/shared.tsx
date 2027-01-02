@@ -170,6 +170,34 @@ export function formatStamp(value: string): string {
   });
 }
 
+export function readFileText(file: File): Promise<string> {
+  if (typeof file.text === "function") {
+    return file.text();
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ""));
+    reader.onerror = () => reject(new Error("Could not read the file."));
+    reader.readAsText(file);
+  });
+}
+
+export function formatBytes(bytes: number): string {
+  const value = Math.max(0, Number(bytes) || 0);
+  if (value < 1024) {
+    return `${Math.round(value)} B`;
+  }
+  const units = ["KB", "MB", "GB", "TB"];
+  let amount = value;
+  let unit = "B";
+  for (const next of units) {
+    amount /= 1024;
+    unit = next;
+    if (amount < 1024) break;
+  }
+  return `${amount.toFixed(amount >= 100 ? 0 : 1)} ${unit}`;
+}
+
 export function parseNumberInput(value: string, fallback: number): number {
   const parsed = Number.parseInt(value, 10);
   return Number.isFinite(parsed) ? parsed : fallback;

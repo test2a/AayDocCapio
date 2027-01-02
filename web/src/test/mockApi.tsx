@@ -434,6 +434,11 @@ export const sampleSettings = {
   backup: {
     destination_configured: false,
     destination_label: "",
+    repository_exists: false,
+    used_bytes: 0,
+    snapshot_count: 0,
+    chain_count: 0,
+    problems: [],
     enabled: false,
     frequency: "manual",
     run_time: "21:00",
@@ -1001,6 +1006,217 @@ export function defaultAuthenticatedRoutes(
       body: structuredClone(settingsState),
     }),
     "PUT /api/settings/backup": () => ({ body: structuredClone(settingsState) }),
+    "POST /api/settings/email/test": {
+      body: { ok: true, message: "Test email sent to firm@example.com. Check the inbox." },
+    },
+    "POST /api/settings/email/import": () => ({
+      body: {
+        ...structuredClone(settingsState),
+        email_import: {
+          smtp_imported: true,
+          templates_added: 1,
+          templates_updated: 0,
+        },
+      },
+    }),
+    "POST /api/settings/calendar/caldav/test": {
+      body: {
+        calendars: [
+          { name: "Litigation", url: "https://caldav.example.com/cal/" },
+        ],
+      },
+    },
+    "POST /api/settings/calendar/caldav/create": {
+      status: 201,
+      body: {
+        calendar: {
+          name: "AayDocCapio Litigation",
+          url: "https://caldav.example.com/new/",
+        },
+      },
+    },
+    "POST /api/settings/calendar/ntfy/test": {
+      body: { ok: true, status: "Test notification sent." },
+    },
+    "POST /api/settings/calendar/sync": () => ({
+      body: {
+        ...structuredClone(settingsState),
+        calendar_sync: {
+          caldav: {
+            status: "1 created, 0 updated, 0 removed",
+            timestamp: "02-Jan-2027 10:00",
+            created: 1,
+            updated: 0,
+            removed: 0,
+            error_count: 0,
+            first_error: "",
+          },
+          caldav_error: "",
+          google: null,
+          google_error: "",
+          ntfy: null,
+          ntfy_error: "",
+          messages: ["CalDAV: 1 created, 0 updated, 0 removed (02-Jan-2027 10:00)."],
+        },
+      },
+    }),
+    "POST /api/settings/calendar/google/connect/start": {
+      body: {
+        auth_url: "https://accounts.google.com/o/oauth2/v2/auth?state=sample-state",
+        redirect_uri: "http://127.0.0.1:54321/",
+        expires_in: 180,
+      },
+    },
+    "GET /api/settings/calendar/google/connect/status": {
+      body: { state: "pending", message: "Waiting for Google sign-in in the browser." },
+    },
+    "POST /api/settings/calendar/google/connect/complete": () => ({
+      body: {
+        ...structuredClone(settingsState),
+        google_connect: {
+          state: "connected",
+          message: "Google account connected.",
+          email: "connected@example.com",
+        },
+      },
+    }),
+    "POST /api/settings/calendar/google/connect/cancel": {
+      body: { ok: true, message: "Google sign-in cancelled." },
+    },
+    "POST /api/settings/calendar/google/disconnect": () => ({
+      body: {
+        ...structuredClone(settingsState),
+        google_connect: {
+          state: "disconnected",
+          message: "Google account disconnected.",
+          email: "",
+        },
+      },
+    }),
+    "POST /api/settings/calendar/google/ensure-calendar": () => ({
+      body: {
+        ...structuredClone(settingsState),
+        google_connect: {
+          state: "calendar_ready",
+          message: "Google calendar is ready.",
+          email: "",
+          calendar_id: "primary",
+          calendar_name: "AayDocCapio Litigation",
+        },
+      },
+    }),
+    "POST /api/settings/web/restart": {
+      body: {
+        ok: true,
+        message: "The server is restarting. Reload the page after a moment.",
+      },
+    },
+    "POST /api/settings/backup/run": () => ({
+      body: {
+        ...structuredClone(settingsState),
+        backup_result: {
+          ok: true,
+          cancelled: false,
+          skipped: false,
+          snapshot_id: "2027-01-02_100000_full_0001",
+          filename: "2027-01-02_100000_full_0001.adcbak",
+          backup_type: "full",
+          size_bytes: 2048,
+          file_count: 4,
+          changed_files: 4,
+          deleted_files: 0,
+          total_files: 4,
+          document_count: 1,
+          client_count: 1,
+          duration_s: 1.2,
+          message: "Full backup complete: 2027-01-02_100000_full_0001.adcbak (2.0 KB, 4 files) in 1s",
+          warnings: [],
+          purge: {
+            summary: "Nothing to purge.",
+            freed_bytes: 0,
+            deleted_snapshots: 0,
+            deleted_chains: 0,
+            warnings: [],
+          },
+        },
+      },
+    }),
+    "GET /api/settings/backup/repository": {
+      body: {
+        exists: true,
+        used_bytes: 2048,
+        snapshot_count: 1,
+        chain_count: 1,
+        problems: [],
+        free_bytes: 1073741824,
+        snapshots: [
+          {
+            snapshot_id: "2027-01-02_100000_full_0001",
+            backup_type: "full",
+            created_at: "2027-01-02T10:00:00+00:00",
+            size_bytes: 2048,
+            file_count: 4,
+            client_count: 1,
+            document_count: 1,
+            chain_id: "chain-1",
+            sequence: 1,
+            encryption: "none",
+          },
+        ],
+      },
+    },
+    "POST /api/settings/backup/verify": {
+      body: { ok: true, summary: "Verified the newest backup." },
+    },
+    "GET /api/settings/backup/purge-preview": {
+      body: {
+        is_empty: false,
+        summary: "1 backup set(s), 1 file(s), freeing 2.0 KB",
+        delete_chain_ids: ["chain-old"],
+        delete_snapshot_ids: ["snap-old"],
+        freed_bytes: 2048,
+        remaining_bytes: 2048,
+        warnings: [],
+      },
+    },
+    "POST /api/settings/backup/purge": {
+      body: {
+        deleted_snapshots: 1,
+        freed_bytes: 2048,
+        summary: "1 backup set(s), 1 file(s), freeing 2.0 KB",
+      },
+    },
+    "POST /api/settings/backup/restore-plan": {
+      body: {
+        snapshot_id: "2027-01-02_100000_full_0001",
+        backup_type: "full",
+        created_at: "2027-01-02T10:00:00+00:00",
+        scope: "all",
+        file_count: 4,
+        document_count: 1,
+        total_bytes: 2048,
+        conflict_count: 1,
+        deletion_count: 0,
+        needed_bytes: 16777216,
+        warnings: [],
+        summary: "Full snapshot 2027-01-02_100000_full_0001: 4 files, 1 documents",
+      },
+    },
+    "POST /api/settings/backup/restore": {
+      body: {
+        ok: true,
+        cancelled: false,
+        snapshot_id: "2027-01-02_100000_full_0001",
+        restored_files: 4,
+        restored_bytes: 2048,
+        removed_files: 0,
+        documents_restored: 1,
+        settings_restored: 3,
+        warnings: [],
+        message: "Restored 4 files from 2027-01-02_100000_full_0001.",
+        restart_required: true,
+      },
+    },
   };
   return routes;
 }

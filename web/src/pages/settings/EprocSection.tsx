@@ -229,7 +229,7 @@ export function EprocSection({
           <CheckboxField
             id="eproc-enabled"
             label="Enable scheduled e-Proceedings auto-fetch"
-            description="When off, nothing runs automatically. Manual collection is still available from the desktop app."
+            description="When off, nothing runs automatically. Manual collection using the desktop app remains available."
             checked={enabled}
             onChange={(checked) => {
               setEnabled(checked);

@@ -9,30 +9,42 @@ returned; write-only fields keep the stored value when left blank.
 
 from __future__ import annotations
 
+import base64 as _b64
 import datetime as _dt
 import json
 import os
+import re
 import tempfile
+import threading
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
-import re
-
 from automation.eproc_scheduler import compute_next_run, normalise_config
+from backup.catalog import CatalogError
+from backup.engine import BackupEngine, BackupError, BackupJob
+from backup.paths import UnsafePathError, safe_rel_path
+from backup.repository import Repository, RepositoryError
+from backup.restore import RestoreError, RestoreOptions, build_plan, restore
+from backup.retention import plan_purge
+from backup.scheduler import record_result
 from backup.settings import (
     FREQUENCIES,
     MIB,
     BackupSettings,
 )
-from backup.paths import UnsafePathError, safe_rel_path
-from backup.store import load_settings as load_backup_settings
-from backup.store import save_settings as save_backup_settings
-from config import _bundled_dir
+from backup.store import (
+    known_client_folders,
+    load_settings as load_backup_settings,
+    resolve_documents_root,
+    save_settings as save_backup_settings,
+)
+from config import _bundled_dir, _default_download_dir
 from core.litigation.caldav_service import status_text
 from core.years import ay_json_path, load_ay_list
+from version import __version__
 from server.auth import (
     Session,
     ensure_access_token,
@@ -195,6 +207,66 @@ class BackupUpdate(BaseModel):
     encryption_enabled: bool | None = None
     notify: bool | None = None
     catch_up_missed: bool | None = None
+
+
+class EmailTestUpdate(BaseModel):
+    smtp_host: str | None = None
+    smtp_port: int | None = None
+    smtp_user: str | None = None
+    smtp_from: str | None = None
+    smtp_encryption: str | None = None
+    smtp_password: str | None = None
+    firm_name: str | None = None
+    bcc_addresses: str | None = None
+
+
+class EmailImportBody(BaseModel):
+    data: dict[str, Any] = Field(default_factory=dict)
+    import_smtp: bool = True
+    import_templates: bool = True
+    templates: list[str] | None = None
+
+
+class CalendarTestUpdate(BaseModel):
+    caldav: dict[str, Any] | None = None
+    ntfy: dict[str, Any] | None = None
+    google: dict[str, Any] | None = None
+
+
+class CalendarSyncBody(BaseModel):
+    caldav: bool = True
+    google: bool = True
+    ntfy: bool = True
+
+
+class GoogleConnectStart(BaseModel):
+    client_id: str = ""
+    client_secret: str = ""
+
+
+class GoogleConnectComplete(BaseModel):
+    redirect_url: str = ""
+
+
+class GoogleEnsureBody(BaseModel):
+    force_new: bool = False
+
+
+class BackupRunBody(BaseModel):
+    forced_full: bool = False
+
+
+class BackupPlanBody(BaseModel):
+    snapshot_id: str = ""
+    scope: str = "all"
+    destination: str = ""
+
+
+class BackupRestoreBody(BaseModel):
+    snapshot_id: str = ""
+    scope: str = "all"
+    destination: str = ""
+    remove_extra_files: bool = False
 
 
 # ---------------------------------------------------------------------------
@@ -447,9 +519,31 @@ def _public_backup(ctx) -> dict[str, Any]:
             destination_label = Path(destination).name
         except Exception:
             destination_label = ""
+    repository_exists = False
+    used_bytes = 0
+    snapshot_count = 0
+    chain_count = 0
+    problems: list[str] = []
+    if destination:
+        try:
+            repo = Repository(Path(destination).expanduser())
+            repository_exists = bool(repo.exists)
+            if repository_exists:
+                info = repo.info()
+                used_bytes = int(info.used_bytes)
+                snapshot_count = int(info.snapshot_count)
+                chain_count = int(info.chain_count)
+                problems = list(info.problems)
+        except Exception:
+            repository_exists = False
     return {
         "destination_configured": bool(destination),
         "destination_label": destination_label,
+        "repository_exists": repository_exists,
+        "used_bytes": used_bytes,
+        "snapshot_count": snapshot_count,
+        "chain_count": chain_count,
+        "problems": problems,
         "enabled": settings.enabled,
         "frequency": settings.frequency,
         "run_time": settings.run_time,
@@ -505,6 +599,252 @@ def _write_years(path: Path, entries: list[dict[str, Any]]) -> None:
         except OSError:
             pass
         raise
+
+
+# ---------------------------------------------------------------------------
+# Settings action helpers
+# ---------------------------------------------------------------------------
+
+
+def _portable_key():
+    from cryptography.fernet import Fernet
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+
+    kdf = PBKDF2HMAC(
+        algorithm=hashes.SHA256(),
+        length=32,
+        salt=b"AayDocCapio-export-v1",
+        iterations=100000,
+    )
+    return Fernet(_b64.urlsafe_b64encode(kdf.derive(b"AayDocCapio-portable-export-key")))
+
+
+def _portable_encrypt(value: str) -> str:
+    if not value:
+        return ""
+    try:
+        return _portable_key().encrypt(value.encode("utf-8")).decode("ascii")
+    except Exception:
+        return ""
+
+
+def _portable_decrypt(value: str) -> str:
+    if not value:
+        return ""
+    try:
+        return _portable_key().decrypt(value.encode("ascii")).decode("utf-8")
+    except Exception:
+        return ""
+
+
+def _safe_server_text(ctx, text: str) -> str:
+    """Replace known absolute server paths before showing error text."""
+    value = str(text or "")
+    path = Path(getattr(ctx.vault, "vault_file", "") or "")
+    candidates = []
+    if str(path):
+        candidates.extend([str(path), str(path.parent)])
+    settings = load_backup_settings(ctx.vault)
+    if settings.destination:
+        candidates.append(settings.destination)
+        try:
+            candidates.append(str(Repository(Path(settings.destination).expanduser()).path))
+        except Exception:
+            pass
+    try:
+        candidates.append(str(resolve_documents_root(ctx.vault, Path(_default_download_dir())) or ""))
+    except Exception:
+        pass
+    candidates.extend([str(_vault_app_dir(ctx)), str(_bundled_dir())])
+    for item in sorted({c for c in candidates if c}, key=len, reverse=True):
+        value = value.replace(item, "the server folder")
+        value = value.replace(item.replace("\\", "/"), "the server folder")
+    value = re.sub(r"(?i)[A-Z]:\\[^\s'\"<>|]+", "the server folder", value)
+    return value.strip()
+
+
+def _email_config_for_test(ctx, body: EmailTestUpdate) -> dict[str, Any]:
+    cfg = dict(ctx.vault.get_email_settings())
+    for key in ("smtp_host", "smtp_user", "smtp_from", "firm_name", "bcc_addresses"):
+        value = getattr(body, key)
+        if value is not None:
+            cfg[key] = _clean_text(value, 500)
+    if body.smtp_port is not None:
+        if body.smtp_port < 1 or body.smtp_port > 65535:
+            raise HTTPException(status_code=400, detail="SMTP port must be between 1 and 65535.")
+        cfg["smtp_port"] = str(body.smtp_port)
+    if body.smtp_encryption is not None:
+        encryption = body.smtp_encryption.strip()
+        if encryption not in SMTP_ENCRYPTIONS:
+            raise HTTPException(status_code=400, detail="Choose STARTTLS, SSL/TLS or None.")
+        cfg["smtp_encryption"] = encryption
+        cfg["smtp_use_tls"] = encryption == "STARTTLS"
+    if body.smtp_password:
+        cfg["smtp_password"] = body.smtp_password
+    return cfg
+
+
+def _validate_email_templates(raw_templates: list[Any]) -> list[dict[str, Any]]:
+    if not isinstance(raw_templates, list) or not raw_templates:
+        raise HTTPException(status_code=400, detail="Keep at least one email template.")
+    if len(raw_templates) > 50:
+        raise HTTPException(status_code=400, detail="Keep the template list under 50 templates.")
+    templates: list[dict[str, Any]] = []
+    names: set[str] = set()
+    for raw in raw_templates:
+        if not isinstance(raw, dict):
+            raise HTTPException(status_code=400, detail="One of the templates is not valid.")
+        name = _clean_text(raw.get("name", ""), 100)
+        subject = _clean_text(raw.get("subject", ""), 500)
+        body_text = str(raw.get("body", "") or "")
+        docs_raw = raw.get("docs") if isinstance(raw.get("docs"), dict) else {}
+        if not name:
+            raise HTTPException(status_code=400, detail="Each email template needs a name.")
+        if name in names:
+            raise HTTPException(status_code=400, detail="Each email template must have a unique name.")
+        names.add(name)
+        if "\x00" in body_text:
+            raise HTTPException(status_code=400, detail="That text contains invalid characters.")
+        if len(body_text) > 100000:
+            raise HTTPException(status_code=400, detail="An email template body is too long.")
+        docs = {key: bool(docs_raw.get(key, False)) for key, _label in EMAIL_DOC_LABELS}
+        templates.append({"name": name, "subject": subject, "body": body_text, "docs": docs})
+    return templates
+
+
+def _backup_context(ctx) -> tuple[Any, Path, Path | None, list[str]]:
+    settings = load_backup_settings(ctx.vault)
+    app_dir = _vault_app_dir(ctx)
+    documents_root = resolve_documents_root(ctx.vault, Path(_default_download_dir()))
+    folders = known_client_folders(ctx.vault)
+    return settings, app_dir, documents_root, folders
+
+
+def _backup_job(ctx, forced_full: bool):
+    settings, app_dir, documents_root, folders = _backup_context(ctx)
+    return settings, BackupJob(
+        settings=settings,
+        app_dir=Path(app_dir),
+        documents_root=Path(documents_root) if documents_root else None,
+        known_client_folders=folders,
+        app_version=__version__,
+        forced_full=forced_full,
+    )
+
+
+def _backup_engine_guard(ctx) -> None:
+    jobs = getattr(ctx, "jobs", None)
+    if jobs is None:
+        return
+    try:
+        active, queued = jobs.counts()
+    except Exception:
+        return
+    if active or queued:
+        raise HTTPException(
+            status_code=409,
+            detail="Wait for active download or auto-fetch jobs to finish before running backup or restore.",
+        )
+
+
+def _backup_destination(ctx, override: str = "", *, require_exists: bool = True) -> tuple[str, Path]:
+    settings = load_backup_settings(ctx.vault)
+    text = (override or settings.destination or "").strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Choose a backup folder first.")
+    candidate = Path(text).expanduser()
+    if not candidate.is_absolute():
+        raise HTTPException(
+            status_code=400,
+            detail="Enter a full backup folder path on the computer that runs AayDocCapio.",
+        )
+    if require_exists and not candidate.exists():
+        raise HTTPException(status_code=404, detail="That backup folder was not found on the server.")
+    if candidate.exists() and not candidate.is_dir():
+        raise HTTPException(status_code=400, detail="The backup folder path points to a file. Choose a folder.")
+    return text, candidate
+
+
+def _backup_result_public(result) -> dict[str, Any]:
+    purge = result.purge
+    return {
+        "ok": bool(result.ok),
+        "cancelled": bool(result.cancelled),
+        "skipped": bool(result.skipped),
+        "snapshot_id": result.snapshot_id,
+        "filename": result.filename,
+        "backup_type": result.backup_type,
+        "size_bytes": int(result.size_bytes),
+        "file_count": int(result.file_count),
+        "changed_files": int(result.changed_files),
+        "deleted_files": int(result.deleted_files),
+        "total_files": int(result.total_files),
+        "document_count": int(result.document_count),
+        "client_count": int(result.client_count),
+        "duration_s": float(result.duration_s),
+        "message": result.label,
+        "warnings": list(result.warnings),
+        "purge": {
+            "summary": purge.summary() if purge is not None else "",
+            "freed_bytes": int(purge.freed_bytes) if purge is not None else 0,
+            "deleted_snapshots": len(purge.delete_snapshot_ids) if purge is not None else 0,
+            "deleted_chains": len(purge.delete_chain_ids) if purge is not None else 0,
+            "warnings": list(purge.warnings) if purge is not None else [],
+        },
+    }
+
+
+def _backup_repository_public(ctx, override: str = "") -> dict[str, Any]:
+    _text, candidate = _backup_destination(ctx, override, require_exists=True)
+    repo = Repository(candidate)
+    if not repo.exists:
+        raise HTTPException(status_code=404, detail="There is no backup repository in that folder yet.")
+    try:
+        catalog = repo.load_catalog()
+        info = repo.info()
+        snapshots = [
+            {
+                "snapshot_id": record.snapshot_id,
+                "backup_type": record.backup_type,
+                "created_at": record.created_at,
+                "size_bytes": int(record.size_bytes),
+                "file_count": int(record.file_count),
+                "client_count": int(record.client_count),
+                "document_count": int(record.document_count),
+                "chain_id": record.chain_id,
+                "sequence": int(record.sequence),
+                "encryption": record.encryption,
+            }
+            for record in reversed(catalog.sorted_snapshots())
+        ]
+    except (RepositoryError, CatalogError) as exc:
+        raise HTTPException(status_code=400, detail=_safe_server_text(ctx, str(exc))) from None
+    return {
+        "exists": True,
+        "used_bytes": int(info.used_bytes),
+        "snapshot_count": int(info.snapshot_count),
+        "chain_count": int(info.chain_count),
+        "problems": list(info.problems),
+        "free_bytes": int(repo.free_space()),
+        "snapshots": snapshots,
+    }
+
+
+def _restore_options(ctx, body: BackupPlanBody | BackupRestoreBody, directory: Path) -> RestoreOptions:
+    scope = str(body.scope or "all").strip().lower()
+    if scope not in ("all", "settings", "documents"):
+        raise HTTPException(status_code=400, detail="Choose what to restore: all, settings or documents.")
+    snapshot_id = str(body.snapshot_id or "").strip()
+    if snapshot_id and (not re.match(r"^[A-Za-z0-9_.-]+$", snapshot_id)):
+        raise HTTPException(status_code=400, detail="Choose a valid snapshot.")
+    return RestoreOptions(
+        snapshot_id=snapshot_id,
+        scope=scope,
+        app_dir=directory,
+        documents_root=resolve_documents_root(ctx.vault, Path(_default_download_dir())),
+        remove_extra_files=bool(getattr(body, "remove_extra_files", False)),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1151,3 +1491,921 @@ def update_backup_settings(
             detail="Could not save backup settings.",
         ) from None
     return _payload(ctx)
+
+@router.post("/email/test")
+def test_email_settings(
+    body: EmailTestUpdate,
+    request: Request,
+    session: Session = Depends(require_auth_dep),
+):
+    ctx = get_ctx(request)
+    cfg = _email_config_for_test(ctx, body)
+    if not str(cfg.get("smtp_host") or "").strip() or not str(cfg.get("smtp_user") or "").strip():
+        raise HTTPException(
+            status_code=400,
+            detail="Enter the SMTP server and username before sending a test.",
+        )
+    from automation import emailer
+
+    to = str(cfg.get("smtp_user") or "").strip()
+    try:
+        emailer.send_email(
+            cfg,
+            to,
+            subject="AayDocCapio - Test Email",
+            body=(
+                "This is a test email from AayDocCapio.\n\n"
+                "If you received this, your SMTP settings are working correctly."
+            ),
+            attachments=[],
+        )
+    except Exception as exc:  # noqa: BLE001 - friendly SMTP error is shown
+        detail = emailer.friendly_smtp_error(exc)
+        raise HTTPException(status_code=400, detail=f"Test email failed: {detail}") from None
+    return {"ok": True, "message": f"Test email sent to {to}. Check the inbox."}
+
+
+@router.get("/email/export")
+def export_email_settings(
+    request: Request,
+    include_smtp: bool = True,
+    include_templates: bool = True,
+    templates: list[str] | None = Query(default=None),
+    session: Session = Depends(require_auth_dep),
+):
+    ctx = get_ctx(request)
+    if not include_smtp and not include_templates:
+        raise HTTPException(status_code=400, detail="Choose SMTP settings, templates or both to export.")
+    data: dict[str, Any] = {}
+    if include_smtp:
+        cfg = dict(ctx.vault.get_email_settings())
+        raw_password = str(cfg.get("smtp_password") or "")
+        cfg.pop("smtp_password", None)
+        if raw_password:
+            encrypted = _portable_encrypt(raw_password)
+            if encrypted:
+                cfg["smtp_password_exported"] = encrypted
+        data["smtp"] = {
+            key: cfg.get(key, "")
+            for key in (
+                "smtp_host", "smtp_port", "smtp_user", "smtp_from",
+                "smtp_encryption", "smtp_use_tls", "firm_name",
+                "bcc_addresses", "smtp_password_exported",
+            )
+        }
+    if include_templates:
+        selected = {str(name) for name in (templates or []) if str(name).strip()}
+        all_templates = [
+            t for t in ctx.vault.get_email_templates() if isinstance(t, dict)
+        ]
+        if selected:
+            chosen = [
+                t for t in all_templates
+                if str(t.get("name") or "") in selected
+            ]
+        else:
+            chosen = all_templates
+        data["templates"] = [
+            {
+                "name": str(t.get("name") or ""),
+                "subject": str(t.get("subject") or ""),
+                "body": str(t.get("body") or ""),
+                "docs": dict(t.get("docs") or {}),
+            }
+            for t in chosen
+        ]
+        active = str(ctx.vault.get_active_template_name() or "")
+        if active and any(item["name"] == active for item in data["templates"]):
+            data["active_template"] = active
+    body = json.dumps(data, ensure_ascii=False, indent=2)
+    return Response(
+        content=body,
+        media_type="application/json",
+        headers={
+            "Content-Disposition": 'attachment; filename="AayDocCapio_EmailSettings.json"',
+        },
+    )
+
+
+@router.post("/email/import")
+def import_email_settings(
+    body: EmailImportBody,
+    request: Request,
+    session: Session = Depends(require_auth_dep),
+):
+    ctx = get_ctx(request)
+    data = body.data if isinstance(body.data, dict) else {}
+    summary = {"smtp_imported": False, "templates_added": 0, "templates_updated": 0}
+    if body.import_smtp and isinstance(data.get("smtp"), dict):
+        incoming = data["smtp"]
+        cfg = dict(ctx.vault.get_email_settings())
+        for key in ("smtp_host", "smtp_user", "smtp_from", "firm_name", "bcc_addresses"):
+            if key in incoming and incoming[key] is not None:
+                limit = 255 if key in ("smtp_host", "smtp_user", "smtp_from") else (
+                    200 if key == "firm_name" else 1000
+                )
+                cfg[key] = _clean_text(incoming[key], limit)
+        if "smtp_port" in incoming and incoming["smtp_port"] not in (None, ""):
+            try:
+                port = int(incoming["smtp_port"])
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=400, detail="SMTP port must be between 1 and 65535.") from None
+            if port < 1 or port > 65535:
+                raise HTTPException(status_code=400, detail="SMTP port must be between 1 and 65535.")
+            cfg["smtp_port"] = str(port)
+        encryption = str(incoming.get("smtp_encryption") or "")
+        if encryption in SMTP_ENCRYPTIONS:
+            cfg["smtp_encryption"] = encryption
+            cfg["smtp_use_tls"] = encryption == "STARTTLS"
+        if incoming.get("smtp_password_exported"):
+            password = _portable_decrypt(str(incoming["smtp_password_exported"]))
+            if password:
+                cfg["smtp_password"] = password
+        if not str(cfg.get("smtp_host") or "").strip() or not str(cfg.get("smtp_user") or "").strip():
+            raise HTTPException(
+                status_code=400,
+                detail="The imported SMTP settings need a server address and username.",
+            )
+        try:
+            ctx.vault.save_email_settings(cfg)
+        except Exception:
+            raise HTTPException(status_code=500, detail="Could not save email settings.") from None
+        summary["smtp_imported"] = True
+
+    if body.import_templates and isinstance(data.get("templates"), list):
+        incoming_templates = _validate_email_templates(data["templates"])
+        selected = {str(name) for name in (body.templates or []) if str(name).strip()}
+        if selected:
+            incoming_templates = [t for t in incoming_templates if t["name"] in selected]
+        existing = [
+            dict(t) for t in ctx.vault.get_email_templates() if isinstance(t, dict)
+        ]
+        by_name = {str(t.get("name") or ""): index for index, t in enumerate(existing)}
+        for template in incoming_templates:
+            name = template["name"]
+            if name in by_name:
+                existing[by_name[name]] = template
+                summary["templates_updated"] += 1
+            else:
+                existing.append(template)
+                by_name[name] = len(existing) - 1
+                summary["templates_added"] += 1
+        if existing:
+            try:
+                ctx.vault.save_email_templates(existing)
+            except Exception:
+                raise HTTPException(status_code=500, detail="Could not save email templates.") from None
+            if not ctx.vault.get_active_template_name():
+                ctx.vault.set_active_template(existing[0]["name"])
+            imported_active = str(data.get("active_template") or "")
+            if imported_active and any(t["name"] == imported_active for t in existing):
+                ctx.vault.set_active_template(imported_active)
+
+    payload = _payload(ctx)
+    payload["email_import"] = summary
+    return payload
+
+
+@router.post("/calendar/caldav/test")
+def test_caldav_connection(
+    body: CalendarTestUpdate,
+    request: Request,
+    session: Session = Depends(require_auth_dep),
+):
+    ctx = get_ctx(request)
+    cfg = dict(ctx.vault.get_calendar_settings())
+    if body.caldav is not None:
+        incoming = body.caldav
+        for key in (
+            "calendar_provider", "calendar_server_url", "calendar_username",
+            "calendar_url", "calendar_name",
+        ):
+            if key in incoming and incoming[key] is not None:
+                cfg[key] = _clean_text(incoming[key], 500)
+        if _bool(incoming.get("clear_password"), False):
+            cfg["calendar_password"] = ""
+        elif isinstance(incoming.get("calendar_password"), str) and incoming["calendar_password"]:
+            cfg["calendar_password"] = incoming["calendar_password"]
+    from core.litigation.caldav_service import test_connection
+
+    try:
+        calendars = test_connection(cfg)
+    except Exception as exc:  # noqa: BLE001 - shown as a form error
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    return {
+        "calendars": [
+            {"name": str(item.get("name") or ""), "url": str(item.get("url") or "")}
+            for item in (calendars or [])
+        ]
+    }
+
+
+@router.post("/calendar/caldav/create", status_code=201)
+def create_caldav_calendar(
+    body: CalendarTestUpdate,
+    request: Request,
+    session: Session = Depends(require_auth_dep),
+):
+    ctx = get_ctx(request)
+    cfg = dict(ctx.vault.get_calendar_settings())
+    if body.caldav is not None:
+        incoming = body.caldav
+        for key in (
+            "calendar_provider", "calendar_server_url", "calendar_username",
+            "calendar_url", "calendar_name",
+        ):
+            if key in incoming and incoming[key] is not None:
+                cfg[key] = _clean_text(incoming[key], 500)
+        if isinstance(incoming.get("calendar_password"), str) and incoming["calendar_password"]:
+            cfg["calendar_password"] = incoming["calendar_password"]
+    from core.litigation.caldav_service import create_app_calendar
+
+    try:
+        calendar = create_app_calendar(cfg)
+    except Exception as exc:  # noqa: BLE001 - shown as a form error
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    return {
+        "calendar": {
+            "name": str(calendar.get("name") or ""),
+            "url": str(calendar.get("url") or ""),
+        }
+    }
+
+
+@router.post("/calendar/ntfy/test")
+def test_ntfy_settings(
+    body: CalendarTestUpdate,
+    request: Request,
+    session: Session = Depends(require_auth_dep),
+):
+    ctx = get_ctx(request)
+    cfg = dict(ctx.vault.get_ntfy_settings())
+    if body.ntfy is not None:
+        incoming = body.ntfy
+        for key in ("ntfy_url", "ntfy_topic", "ntfy_secret_mode", "ntfy_priority"):
+            if key in incoming and incoming[key] is not None:
+                cfg[key] = _clean_text(incoming[key], 500)
+        if isinstance(incoming.get("ntfy_secret"), str) and incoming["ntfy_secret"]:
+            cfg["ntfy_secret"] = incoming["ntfy_secret"]
+    if not str(cfg.get("ntfy_topic") or "").strip():
+        raise HTTPException(status_code=400, detail="Enter an ntfy topic first.")
+    from core.litigation import ntfy
+
+    try:
+        result = ntfy.test_settings(cfg)
+    except Exception as exc:  # noqa: BLE001 - shown as a form error
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    status = str(result.get("status") or "Test notification sent.")
+    save_cfg = dict(ctx.vault.get_ntfy_settings())
+    save_cfg["ntfy_last_status"] = status
+    try:
+        ctx.vault.save_ntfy_settings(save_cfg)
+    except Exception:
+        pass
+    return {"ok": True, "status": status}
+
+
+@router.post("/calendar/sync")
+def sync_calendars(
+    body: CalendarSyncBody,
+    request: Request,
+    session: Session = Depends(require_auth_dep),
+):
+    ctx = get_ctx(request)
+    caldav_cfg = dict(ctx.vault.get_calendar_settings())
+    google_cfg = dict(ctx.vault.get_google_calendar_settings())
+    ntfy_cfg = dict(ctx.vault.get_ntfy_settings())
+    if not (
+        (body.caldav and caldav_cfg.get("calendar_url"))
+        or (body.google and google_cfg.get("google_refresh_token"))
+        or (body.ntfy and ntfy_cfg.get("ntfy_enabled"))
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Connect a calendar or enable ntfy reminders before syncing.",
+        )
+    from core.litigation.adapters import collect_all
+    from core.litigation.store import LitigationStore
+    from server.routers._deps import download_root as _download_root
+    from datetime import date as _date
+
+    store = LitigationStore(ctx.vault)
+    try:
+        cases, events = collect_all(
+            _download_root(ctx.vault),
+            ctx.vault.get_all_assessees() or [],
+            store,
+            today=_date.today(),
+        )
+    except Exception:
+        cases, events = [], []
+    cases = list(cases or [])
+    events = list(events or [])
+    matters = {m.id: m.title for m in store.matters()}
+    result: dict[str, Any] = {
+        "caldav": None,
+        "caldav_error": "",
+        "google": None,
+        "google_error": "",
+        "ntfy": None,
+        "ntfy_error": "",
+        "messages": [],
+    }
+    errors: list[str] = []
+    if body.caldav and str(caldav_cfg.get("calendar_url") or "").strip():
+        try:
+            from core.litigation.caldav_service import sync_calendar as caldav_sync
+
+            cal = caldav_sync(caldav_cfg, cases, events, matters)
+            saved = dict(ctx.vault.get_calendar_settings())
+            saved["calendar_event_map"] = cal.get("map") or {}
+            saved["calendar_last_sync"] = cal.get("timestamp") or ""
+            saved["calendar_last_status"] = cal.get("status") or ""
+            ctx.vault.save_calendar_settings(saved)
+            result["caldav"] = {
+                "status": cal.get("status") or "",
+                "timestamp": cal.get("timestamp") or "",
+                "created": int(cal.get("created") or 0),
+                "updated": int(cal.get("updated") or 0),
+                "removed": int(cal.get("removed") or 0),
+                "error_count": len(cal.get("errors") or []),
+                "first_error": (cal.get("errors") or [""])[0],
+            }
+            result["messages"].append(f"CalDAV: {result['caldav']['status']} ({result['caldav']['timestamp']}).")
+        except Exception as exc:  # noqa: BLE001
+            result["caldav_error"] = str(exc)
+            errors.append(str(exc))
+            result["messages"].append(f"CalDAV sync failed: {exc}")
+    if body.google and str(google_cfg.get("google_refresh_token") or "").strip():
+        try:
+            from core.litigation import gcal_auth, gcal_service
+
+            provider = gcal_auth.GoogleTokenProvider(
+                google_cfg.get("google_client_id") or "",
+                google_cfg.get("google_client_secret") or "",
+                google_cfg.get("google_refresh_token") or "",
+                google_cfg.get("google_access_token") or "",
+                int(google_cfg.get("google_token_expires") or 0),
+            )
+            sync_cfg = dict(google_cfg, access_token_provider=provider)
+            google = gcal_service.sync_calendar(sync_cfg, cases, events, matters)
+            state = provider.state()
+            saved = dict(ctx.vault.get_google_calendar_settings())
+            saved["google_event_map"] = google.get("map") or {}
+            saved["google_calendar_id"] = google.get("calendar_id") or saved.get("google_calendar_id") or ""
+            saved["google_last_sync"] = google.get("timestamp") or ""
+            saved["google_last_status"] = google.get("status") or ""
+            saved["google_access_token"] = state.get("google_access_token", saved.get("google_access_token", ""))
+            saved["google_token_expires"] = state.get("google_token_expires", saved.get("google_token_expires", 0))
+            ctx.vault.save_google_calendar_settings(saved)
+            result["google"] = {
+                "status": google.get("status") or "",
+                "timestamp": google.get("timestamp") or "",
+                "created": int(google.get("created") or 0),
+                "updated": int(google.get("updated") or 0),
+                "removed": int(google.get("removed") or 0),
+                "error_count": len(google.get("errors") or []),
+                "first_error": (google.get("errors") or [""])[0],
+                "calendar_id": saved.get("google_calendar_id") or "",
+            }
+            result["messages"].append(f"Google: {result['google']['status']} ({result['google']['timestamp']}).")
+        except Exception as exc:  # noqa: BLE001
+            result["google_error"] = str(exc)
+            errors.append(str(exc))
+            result["messages"].append(f"Google sync failed: {exc}")
+    if body.ntfy and ntfy_cfg.get("ntfy_enabled"):
+        try:
+            from core.litigation import ntfy
+
+            sent = ntfy.send_reminders(ntfy_cfg, cases, events, matters)
+            if errors and not sent.get("sent"):
+                next_cfg = dict(ntfy_cfg, ntfy_last_sent=sent.get("state") or {})
+                digest = ntfy.send_digest(next_cfg, cases, events, matters, force=True)
+                if digest.get("state") is not None:
+                    state = dict(digest["state"])
+                    state["reminders"] = ((sent.get("state") or {}).get("reminders") or {})
+                    sent["state"] = state
+                sent["status"] = f"{sent.get('status', '')} - {digest.get('status', '')}"
+            saved = dict(ctx.vault.get_ntfy_settings())
+            if sent.get("state") is not None:
+                saved["ntfy_last_sent"] = sent["state"]
+            saved["ntfy_last_status"] = sent.get("status") or ""
+            ctx.vault.save_ntfy_settings(saved)
+            result["ntfy"] = {
+                "sent": bool(sent.get("sent")),
+                "status": sent.get("status") or "",
+                "count": int(sent.get("count") or 0),
+            }
+            result["messages"].append(f"ntfy: {result['ntfy']['status']}")
+        except Exception as exc:  # noqa: BLE001
+            result["ntfy_error"] = str(exc)
+            result["messages"].append(f"ntfy failed: {exc}")
+    payload = _payload(ctx)
+    payload["calendar_sync"] = result
+    return payload
+
+
+@router.post("/calendar/google/connect/start")
+def start_google_connect(
+    body: GoogleConnectStart,
+    request: Request,
+    session: Session = Depends(require_auth_dep),
+):
+    ctx = get_ctx(request)
+    current = dict(ctx.vault.get_google_calendar_settings())
+    client_id = _clean_text(body.client_id, 500) or str(current.get("google_client_id") or "").strip()
+    client_secret = body.client_secret or str(current.get("google_client_secret") or "")
+    if not client_id:
+        raise HTTPException(
+            status_code=400,
+            detail="Enter the Google OAuth client ID first, or import the client JSON.",
+        )
+    from core.litigation import gcal_auth
+
+    previous = getattr(ctx, "_google_oauth", None)
+    if previous is not None:
+        try:
+            previous.close()
+        except Exception:
+            pass
+    auth = gcal_auth.GoogleCalendarAuth(client_id, client_secret)
+    try:
+        info = auth.start()
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=f"Could not start Google sign-in: {exc}") from None
+    setattr(ctx, "_google_oauth", auth)
+    setattr(ctx, "_google_oauth_meta", {
+        "client_id": client_id,
+        "client_secret": client_secret,
+    })
+    return {
+        "auth_url": info["auth_url"],
+        "redirect_uri": info["redirect_uri"],
+        "expires_in": int(info.get("expires_in") or 180),
+    }
+
+
+def _save_google_tokens(ctx, tokens: dict[str, Any], email: str = "") -> dict[str, Any]:
+    current = dict(ctx.vault.get_google_calendar_settings())
+    meta = getattr(ctx, "_google_oauth_meta", {}) or {}
+    if meta.get("client_id"):
+        current["google_client_id"] = meta["client_id"]
+    if meta.get("client_secret"):
+        current["google_client_secret"] = meta["client_secret"]
+    current["google_access_token"] = str(tokens.get("access_token") or current.get("google_access_token") or "")
+    current["google_refresh_token"] = str(tokens.get("refresh_token") or current.get("google_refresh_token") or "")
+    try:
+        current["google_token_expires"] = int(tokens.get("expires_at") or 0)
+    except (TypeError, ValueError):
+        current["google_token_expires"] = 0
+    if email:
+        current["google_email"] = email
+    ctx.vault.save_google_calendar_settings(current)
+    return current
+
+
+@router.get("/calendar/google/connect/status")
+def poll_google_connect(
+    request: Request,
+    session: Session = Depends(require_auth_dep),
+):
+    ctx = get_ctx(request)
+    auth = getattr(ctx, "_google_oauth", None)
+    if auth is None:
+        return {"state": "idle", "message": ""}
+    from core.litigation import gcal_auth
+
+    try:
+        tokens = auth.poll()
+    except Exception as exc:  # noqa: BLE001
+        try:
+            auth.close()
+        except Exception:
+            pass
+        setattr(ctx, "_google_oauth", None)
+        return {"state": "failed", "message": str(exc)}
+    if tokens is None:
+        return {"state": "pending", "message": "Waiting for Google sign-in in the browser."}
+    email = ""
+    try:
+        email = str(gcal_auth.fetch_userinfo(str(tokens.get("access_token") or "")).get("email") or "")
+    except Exception:
+        email = ""
+    _save_google_tokens(ctx, tokens, email)
+    setattr(ctx, "_google_oauth", None)
+    return {"state": "connected", "message": "Google account connected.", "email": email}
+
+
+@router.post("/calendar/google/connect/complete")
+def complete_google_connect(
+    body: GoogleConnectComplete,
+    request: Request,
+    session: Session = Depends(require_auth_dep),
+):
+    ctx = get_ctx(request)
+    auth = getattr(ctx, "_google_oauth", None)
+    if auth is None:
+        raise HTTPException(status_code=400, detail="Start Google sign-in from this page first.")
+    from urllib.parse import parse_qs, urlparse
+
+    from core.litigation import gcal_auth
+
+    text = str(body.redirect_url or "").strip()
+    if not text:
+        raise HTTPException(
+            status_code=400,
+            detail="Paste the full address from the browser after approving access.",
+        )
+    try:
+        parsed = urlparse(text)
+        query = {key: values[-1] for key, values in parse_qs(parsed.query).items()}
+        code = gcal_auth.validate_callback(query, auth.state)
+        tokens = gcal_auth.exchange_code(
+            auth.client_id,
+            auth.client_secret,
+            code,
+            auth.code_verifier,
+            auth.redirect_uri,
+        )
+    except Exception as exc:  # noqa: BLE001
+        try:
+            auth.close()
+        except Exception:
+            pass
+        setattr(ctx, "_google_oauth", None)
+        raise HTTPException(status_code=400, detail=f"Google sign-in failed: {exc}") from None
+    email = ""
+    try:
+        email = str(gcal_auth.fetch_userinfo(str(tokens.get("access_token") or "")).get("email") or "")
+    except Exception:
+        email = ""
+    _save_google_tokens(ctx, tokens, email)
+    try:
+        auth.close()
+    except Exception:
+        pass
+    setattr(ctx, "_google_oauth", None)
+    payload = _payload(ctx)
+    payload["google_connect"] = {
+        "state": "connected",
+        "message": "Google account connected.",
+        "email": email,
+    }
+    return payload
+
+
+@router.post("/calendar/google/connect/cancel")
+def cancel_google_connect(
+    request: Request,
+    session: Session = Depends(require_auth_dep),
+):
+    ctx = get_ctx(request)
+    auth = getattr(ctx, "_google_oauth", None)
+    if auth is not None:
+        try:
+            auth.close()
+        except Exception:
+            pass
+        setattr(ctx, "_google_oauth", None)
+    return {"ok": True, "message": "Google sign-in cancelled."}
+
+
+@router.post("/calendar/google/disconnect")
+def disconnect_google(
+    request: Request,
+    session: Session = Depends(require_auth_dep),
+):
+    ctx = get_ctx(request)
+    current = dict(ctx.vault.get_google_calendar_settings())
+    token = str(current.get("google_refresh_token") or "")
+    if token:
+        try:
+            from core.litigation import gcal_auth
+
+            gcal_auth.revoke_token(token)
+        except Exception:
+            pass
+    current["google_access_token"] = ""
+    current["google_refresh_token"] = ""
+    current["google_token_expires"] = 0
+    ctx.vault.save_google_calendar_settings(current)
+    payload = _payload(ctx)
+    payload["google_connect"] = {
+        "state": "disconnected",
+        "message": "Google account disconnected. The app calendar and its events were left in place.",
+        "email": "",
+    }
+    return payload
+
+
+@router.post("/calendar/google/ensure-calendar")
+def ensure_google_calendar(
+    body: GoogleEnsureBody,
+    request: Request,
+    session: Session = Depends(require_auth_dep),
+):
+    ctx = get_ctx(request)
+    current = dict(ctx.vault.get_google_calendar_settings())
+    if not str(current.get("google_refresh_token") or "").strip():
+        raise HTTPException(status_code=400, detail="Connect the Google account first.")
+    from core.litigation.gcal_auth import GoogleTokenProvider
+    from core.litigation.gcal_client import GoogleCalendarClient
+    from core.litigation.gcal_service import DEFAULT_CALENDAR_NAME
+
+    provider = GoogleTokenProvider(
+        current.get("google_client_id") or "",
+        current.get("google_client_secret") or "",
+        current.get("google_refresh_token") or "",
+        current.get("google_access_token") or "",
+        int(current.get("google_token_expires") or 0),
+    )
+    existing = "" if body.force_new else str(current.get("google_calendar_id") or "")
+    name = str(current.get("google_calendar_name") or DEFAULT_CALENDAR_NAME)
+    try:
+        client = GoogleCalendarClient(provider)
+        if existing:
+            try:
+                client.get_calendar(existing)
+                calendar_id, calendar_name = existing, name
+            except Exception:
+                created = client.create_calendar(DEFAULT_CALENDAR_NAME)
+                calendar_id = str(created.get("id") or "").strip()
+                calendar_name = str(created.get("summary") or DEFAULT_CALENDAR_NAME)
+        else:
+            created = client.create_calendar(DEFAULT_CALENDAR_NAME)
+            calendar_id = str(created.get("id") or "").strip()
+            calendar_name = str(created.get("summary") or DEFAULT_CALENDAR_NAME)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=f"Could not prepare the Google calendar: {exc}") from None
+    if not calendar_id:
+        raise HTTPException(status_code=400, detail="Google created the calendar but did not return its id.")
+    state = provider.state()
+    updated = dict(ctx.vault.get_google_calendar_settings())
+    updated["google_calendar_id"] = calendar_id
+    updated["google_calendar_name"] = calendar_name
+    updated["google_access_token"] = state.get("google_access_token", updated.get("google_access_token", ""))
+    updated["google_token_expires"] = state.get("google_token_expires", updated.get("google_token_expires", 0))
+    ctx.vault.save_google_calendar_settings(updated)
+    payload = _payload(ctx)
+    payload["google_connect"] = {
+        "state": "calendar_ready",
+        "message": "Google calendar is ready.",
+        "email": "",
+        "calendar_id": calendar_id,
+        "calendar_name": calendar_name,
+    }
+    return payload
+
+
+@router.post("/web/restart")
+def restart_web_server(
+    request: Request,
+    session: Session = Depends(require_auth_dep),
+):
+    ctx = get_ctx(request)
+    callback = getattr(ctx, "restart_callback", None)
+    if callback is None:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Restarting from the browser is not available for this server. "
+                "Restart the app or run python -m server again."
+            ),
+        )
+    threading.Timer(0.5, callback).start()
+    return {
+        "ok": True,
+        "message": (
+            "The server is restarting. Reload the page after a moment; "
+            "sign in again if token mode is on."
+        ),
+    }
+
+@router.post("/backup/run")
+def run_backup_now(
+    body: BackupRunBody,
+    request: Request,
+    session: Session = Depends(require_auth_dep),
+):
+    ctx = get_ctx(request)
+    _backup_engine_guard(ctx)
+    settings, job = _backup_job(ctx, bool(body.forced_full))
+    if not str(settings.destination or "").strip():
+        raise HTTPException(status_code=400, detail="Choose a backup folder before running a backup.")
+    if settings.encryption_enabled:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Encrypted backup repositories need the password on the desktop app "
+                "and cannot be run from the browser."
+            ),
+        )
+    try:
+        result = BackupEngine(job).run()
+    except BackupError as exc:
+        message = _safe_server_text(ctx, str(exc))
+        try:
+            updated = record_result(settings, "failed", message)
+            save_backup_settings(ctx.vault, updated)
+        except Exception:
+            pass
+        raise HTTPException(status_code=400, detail=message) from None
+    except Exception as exc:  # noqa: BLE001
+        message = _safe_server_text(ctx, f"Backup failed unexpectedly: {exc}")
+        try:
+            updated = record_result(settings, "failed", message)
+            save_backup_settings(ctx.vault, updated)
+        except Exception:
+            pass
+        raise HTTPException(status_code=500, detail=message) from None
+    public = _backup_result_public(result)
+    if result.cancelled:
+        state, message = "cancelled", public["message"]
+    elif result.skipped:
+        state, message = "skipped", public["message"]
+    elif result.ok:
+        state, message = "ok", public["message"]
+    else:
+        state, message = "failed", public["message"]
+    try:
+        updated = record_result(settings, state, message)
+        save_backup_settings(ctx.vault, updated)
+    except Exception:
+        pass
+    payload = _payload(ctx)
+    payload["backup_result"] = public
+    return payload
+
+
+@router.get("/backup/repository")
+def backup_repository(
+    request: Request,
+    destination: str = "",
+    session: Session = Depends(require_auth_dep),
+):
+    ctx = get_ctx(request)
+    return _backup_repository_public(ctx, destination)
+
+
+@router.post("/backup/verify")
+def verify_backup(
+    request: Request,
+    session: Session = Depends(require_auth_dep),
+):
+    ctx = get_ctx(request)
+    _text, candidate = _backup_destination(ctx, require_exists=True)
+    repo = Repository(candidate)
+    if not repo.exists:
+        raise HTTPException(status_code=404, detail="There is no backup repository yet.")
+    try:
+        result = repo.verify(full=False)
+    except (RepositoryError, CatalogError) as exc:
+        raise HTTPException(status_code=400, detail=_safe_server_text(ctx, str(exc))) from None
+    return {"ok": bool(result.ok), "summary": result.summary()}
+
+
+@router.get("/backup/purge-preview")
+def backup_purge_preview(
+    request: Request,
+    session: Session = Depends(require_auth_dep),
+):
+    ctx = get_ctx(request)
+    settings = load_backup_settings(ctx.vault)
+    _text, candidate = _backup_destination(ctx, require_exists=True)
+    repo = Repository(candidate)
+    try:
+        catalog = repo.load_catalog()
+        plan = plan_purge(
+            catalog,
+            max_bytes=settings.max_size_bytes,
+            keep_chains=settings.keep_chains,
+            max_age_days=settings.max_age_days,
+        )
+    except (RepositoryError, CatalogError) as exc:
+        raise HTTPException(status_code=400, detail=_safe_server_text(ctx, str(exc))) from None
+    return {
+        "is_empty": plan.is_empty,
+        "summary": plan.summary(),
+        "delete_chain_ids": list(plan.delete_chain_ids),
+        "delete_snapshot_ids": list(plan.delete_snapshot_ids),
+        "freed_bytes": int(plan.freed_bytes),
+        "remaining_bytes": int(plan.remaining_bytes),
+        "warnings": list(plan.warnings),
+    }
+
+
+@router.post("/backup/purge")
+def apply_backup_purge(
+    request: Request,
+    session: Session = Depends(require_auth_dep),
+):
+    ctx = get_ctx(request)
+    _backup_engine_guard(ctx)
+    settings = load_backup_settings(ctx.vault)
+    _text, candidate = _backup_destination(ctx, require_exists=True)
+    repo = Repository(candidate)
+    try:
+        catalog = repo.load_catalog()
+        plan = plan_purge(
+            catalog,
+            max_bytes=settings.max_size_bytes,
+            keep_chains=settings.keep_chains,
+            max_age_days=settings.max_age_days,
+        )
+        deleted = repo.apply_purge(plan)
+    except (RepositoryError, CatalogError) as exc:
+        raise HTTPException(status_code=400, detail=_safe_server_text(ctx, str(exc))) from None
+    return {
+        "deleted_snapshots": len(deleted),
+        "freed_bytes": int(plan.freed_bytes),
+        "summary": plan.summary(),
+    }
+
+
+@router.post("/backup/restore-plan")
+def backup_restore_plan(
+    body: BackupPlanBody,
+    request: Request,
+    session: Session = Depends(require_auth_dep),
+):
+    ctx = get_ctx(request)
+    _text, candidate = _backup_destination(ctx, body.destination, require_exists=True)
+    repo = Repository(candidate)
+    if not repo.exists:
+        raise HTTPException(status_code=404, detail="There is no backup repository in that folder yet.")
+    app_dir = _vault_app_dir(ctx)
+    options = _restore_options(ctx, body, app_dir)
+    try:
+        plan = build_plan(repo, options)
+    except RestoreError as exc:
+        raise HTTPException(status_code=400, detail=_safe_server_text(ctx, str(exc))) from None
+    return {
+        "snapshot_id": plan.snapshot_id,
+        "backup_type": plan.backup_type,
+        "created_at": plan.created_at,
+        "scope": plan.scope,
+        "file_count": int(plan.file_count),
+        "document_count": int(plan.document_count),
+        "total_bytes": int(plan.total_bytes),
+        "conflict_count": len(plan.conflicts),
+        "deletion_count": len(plan.deletions),
+        "needed_bytes": int(plan.needed_bytes),
+        "warnings": list(plan.warnings),
+        "summary": plan.summary,
+    }
+
+
+@router.post("/backup/restore")
+def backup_restore(
+    body: BackupRestoreBody,
+    request: Request,
+    session: Session = Depends(require_auth_dep),
+):
+    ctx = get_ctx(request)
+    _backup_engine_guard(ctx)
+    _text, candidate = _backup_destination(ctx, body.destination, require_exists=True)
+    repo = Repository(candidate)
+    if not repo.exists:
+        raise HTTPException(status_code=404, detail="There is no backup repository in that folder yet.")
+    app_dir = _vault_app_dir(ctx)
+    options = _restore_options(ctx, body, app_dir)
+    settings, _app_dir, _docs, _folders = _backup_context(ctx)
+
+    def safety_backup():
+        data = settings.to_dict()
+        data["destination"] = str(candidate)
+        job = BackupJob(
+            settings=BackupSettings(**data),
+            app_dir=Path(app_dir),
+            documents_root=resolve_documents_root(ctx.vault, Path(_default_download_dir())),
+            known_client_folders=known_client_folders(ctx.vault),
+            app_version=__version__,
+            forced_full=True,
+        )
+        result = BackupEngine(job).run()
+        if not result.ok:
+            raise BackupError(result.message or "The safety backup failed.")
+
+    options.safety_backup = safety_backup
+    try:
+        result = restore(repo, options)
+    except RestoreError as exc:
+        raise HTTPException(status_code=400, detail=_safe_server_text(ctx, str(exc))) from None
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(
+            status_code=500,
+            detail=_safe_server_text(ctx, f"Restore failed unexpectedly: {exc}"),
+        ) from None
+    return {
+        "ok": bool(result.ok),
+        "cancelled": bool(result.cancelled),
+        "snapshot_id": result.snapshot_id,
+        "restored_files": int(result.restored_files),
+        "restored_bytes": int(result.restored_bytes),
+        "removed_files": int(result.removed_files),
+        "documents_restored": int(result.documents_restored),
+        "settings_restored": int(result.settings_restored),
+        "warnings": list(result.warnings),
+        "message": result.message,
+        "restart_required": bool(result.restart_required),
+    }

@@ -1,5 +1,14 @@
 import { useEffect, useState } from "react";
-import { Archive, FolderOpen, Save, Trash2 } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  Archive,
+  FolderOpen,
+  Play,
+  RotateCcw,
+  Save,
+  ShieldCheck,
+  Trash2,
+} from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -19,11 +28,17 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { api } from "@/lib/api";
-import type { SettingsBackup } from "@/types";
+import type {
+  BackupPurgePlan,
+  BackupRestorePlan,
+  BackupRestoreResult,
+  SettingsBackup,
+} from "@/types";
 import {
   CheckboxField,
   Feedback,
   NumberField,
+  formatBytes,
   formatStamp,
   useSettingsMutation,
 } from "./shared";
@@ -70,6 +85,16 @@ export function BackupSection({ backup }: { backup: SettingsBackup }) {
   const [catchUpMissed, setCatchUpMissed] = useState(backup.catch_up_missed);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [folderFeedback, setFolderFeedback] = useState<string | null>(null);
+  const [actionFeedback, setActionFeedback] = useState<string | null>(null);
+  const [purgePlan, setPurgePlan] = useState<BackupPurgePlan | null>(null);
+  const [restoreDestination, setRestoreDestination] = useState("");
+  const [restoreScope, setRestoreScope] = useState("all");
+  const [selectedSnapshotId, setSelectedSnapshotId] = useState("");
+  const [removeExtraFiles, setRemoveExtraFiles] = useState(false);
+  const [restorePlan, setRestorePlan] = useState<BackupRestorePlan | null>(null);
+  const [restoreResult, setRestoreResult] =
+    useState<BackupRestoreResult | null>(null);
+  const queryClient = useQueryClient();
 
   useEffect(() => {
     setEnabled(backup.enabled);
@@ -97,6 +122,69 @@ export function BackupSection({ backup }: { backup: SettingsBackup }) {
   const clearMutation = useSettingsMutation(
     (body: Record<string, unknown>) => api.updateSettingsBackup(body),
   );
+  const runMutation = useSettingsMutation(
+    (forcedFull: boolean) => api.runBackup(forcedFull),
+    [],
+  );
+  const verifyMutation = useMutation({
+    mutationFn: () => api.verifyBackup(),
+  });
+  const purgePreviewMutation = useMutation({
+    mutationFn: () => api.previewBackupPurge(),
+    onSuccess: (data) => setPurgePlan(data),
+  });
+  const purgeApplyMutation = useMutation({
+    mutationFn: () => api.applyBackupPurge(),
+    onSuccess: (data) => {
+      setPurgePlan(null);
+      setActionFeedback(data.summary);
+      void queryClient.invalidateQueries({ queryKey: ["backup-repository"] });
+    },
+  });
+  const repositoryQuery = useQuery({
+    queryKey: ["backup-repository", restoreDestination.trim()],
+    queryFn: () => api.getBackupRepository(restoreDestination.trim()),
+    enabled:
+      backup.repository_exists || restoreDestination.trim().length > 0,
+    retry: false,
+  });
+  useEffect(() => {
+    const snapshots = repositoryQuery.data?.snapshots ?? [];
+    if (snapshots.length === 0) {
+      setSelectedSnapshotId("");
+      return;
+    }
+    if (!snapshots.some((item) => item.snapshot_id === selectedSnapshotId)) {
+      setSelectedSnapshotId(snapshots[0].snapshot_id);
+    }
+  }, [repositoryQuery.data, selectedSnapshotId]);
+  const planMutation = useMutation({
+    mutationFn: () =>
+      api.getBackupRestorePlan({
+        snapshot_id: selectedSnapshotId,
+        scope: restoreScope,
+        destination: restoreDestination.trim(),
+      }),
+    onSuccess: (data) => setRestorePlan(data),
+  });
+  const restoreMutation = useMutation({
+    mutationFn: () =>
+      api.restoreBackup({
+        snapshot_id: selectedSnapshotId,
+        scope: restoreScope,
+        destination: restoreDestination.trim(),
+        remove_extra_files: removeExtraFiles,
+      }),
+    onSuccess: (data) => {
+      setRestorePlan(null);
+      setRestoreResult(data);
+      void queryClient.invalidateQueries({ queryKey: ["backup-repository"] });
+    },
+  });
+
+  function refreshAfterBackup() {
+    void queryClient.invalidateQueries({ queryKey: ["backup-repository"] });
+  }
 
   const weekdayLabels = backup.weekday_labels.length
     ? backup.weekday_labels
@@ -107,9 +195,9 @@ export function BackupSection({ backup }: { backup: SettingsBackup }) {
       <div>
         <h2 className="text-lg font-semibold tracking-tight">Backup</h2>
         <p className="text-sm text-muted-foreground">
-          Choose where backups are stored and when scheduled backups run.
-          Restoring backups stays in the desktop app so you can review the
-          restore plan before files are written.
+          Choose where backups are stored and when scheduled backups run. Run,
+          verify, purge and restore backups from this page after reviewing the
+          restore plan.
         </p>
       </div>
 
@@ -117,7 +205,8 @@ export function BackupSection({ backup }: { backup: SettingsBackup }) {
         <CardHeader>
           <CardTitle className="text-base">Backup status</CardTitle>
           <CardDescription>
-            Scheduled backups run only while the desktop app is open. An
+            Scheduled backups run while the desktop app is open. Manual
+            backup, verify, purge and restore work here in either mode. An
             encrypted repository cannot back up unattended because the password
             is never stored.
           </CardDescription>
@@ -159,6 +248,25 @@ export function BackupSection({ backup }: { backup: SettingsBackup }) {
               Next scheduled backup: {formatStamp(backup.next_run_at)}
             </p>
           ) : null}
+          <div className="rounded-lg border border-border/70 bg-background/60 p-3">
+            <p className="text-xs uppercase tracking-wide text-muted-foreground">
+              Repository
+            </p>
+            {backup.repository_exists ? (
+              <p className="mt-1 font-medium">
+                {formatBytes(backup.used_bytes)} used, {backup.snapshot_count}{" "}
+                snapshot(s) in {backup.chain_count} backup set(s)
+              </p>
+            ) : (
+              <p className="mt-1 font-medium">No backup repository yet</p>
+            )}
+          </div>
+          {backup.problems.map((problem) => (
+            <Alert key={problem} variant="warning">
+              <AlertTitle>Backup repository needs attention</AlertTitle>
+              <AlertDescription>{problem}</AlertDescription>
+            </Alert>
+          ))}
           {backup.warnings.map((warning) => (
             <Alert key={warning} variant="warning">
               <AlertTitle>Backup note</AlertTitle>
@@ -538,6 +646,381 @@ export function BackupSection({ backup }: { backup: SettingsBackup }) {
             <Save aria-hidden="true" />
             {saveMutation.isPending ? "Saving..." : "Save backup settings"}
           </Button>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <div className="flex items-center gap-2">
+            <Play className="size-4 text-primary" aria-hidden="true" />
+            <CardTitle className="text-base">Run and maintain backups</CardTitle>
+          </div>
+          <CardDescription>
+            Run a backup now, verify the newest archive, or review and remove
+            old backup sets. Backup and restore wait for active download jobs
+            to finish.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {backup.encryption_enabled ? (
+            <Alert variant="warning">
+              <AlertTitle>Encrypted repository</AlertTitle>
+              <AlertDescription>
+                Running an encrypted backup needs the password in the desktop
+                app and is blocked here. You can still verify or purge existing
+                backups.
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              disabled={
+                !backup.destination_configured ||
+                backup.encryption_enabled ||
+                runMutation.isPending
+              }
+              onClick={() => {
+                setActionFeedback(null);
+                runMutation.mutate(false, {
+                  onSuccess: (data) => {
+                    setActionFeedback(
+                      data.backup_result?.message || "Backup finished.",
+                    );
+                    refreshAfterBackup();
+                  },
+                });
+              }}
+            >
+              <Play aria-hidden="true" />
+              {runMutation.isPending ? "Backing up..." : "Run backup now"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={
+                !backup.destination_configured ||
+                backup.encryption_enabled ||
+                runMutation.isPending
+              }
+              onClick={() => {
+                setActionFeedback(null);
+                runMutation.mutate(true, {
+                  onSuccess: (data) => {
+                    setActionFeedback(
+                      data.backup_result?.message || "Full backup finished.",
+                    );
+                    refreshAfterBackup();
+                  },
+                });
+              }}
+            >
+              <Archive aria-hidden="true" />
+              {runMutation.isPending ? "Backing up..." : "Run full backup"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={
+                !backup.destination_configured || verifyMutation.isPending
+              }
+              onClick={() => {
+                setActionFeedback(null);
+                verifyMutation.mutate(undefined, {
+                  onSuccess: (data) =>
+                    setActionFeedback(
+                      `${data.ok ? "Verification passed" : "Verification failed"}: ${data.summary}`,
+                    ),
+                });
+              }}
+            >
+              <ShieldCheck aria-hidden="true" />
+              {verifyMutation.isPending ? "Verifying..." : "Verify latest backup"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={
+                !backup.destination_configured ||
+                purgePreviewMutation.isPending
+              }
+              onClick={() => {
+                setActionFeedback(null);
+                purgePreviewMutation.mutate();
+              }}
+            >
+              <Trash2 aria-hidden="true" />
+              {purgePreviewMutation.isPending
+                ? "Checking..."
+                : "Preview old backups to purge"}
+            </Button>
+          </div>
+          {actionFeedback ? <Feedback success={actionFeedback} /> : null}
+          {runMutation.isError ? (
+            <Feedback
+              error={runMutation.error}
+              errorTitle="Could not run the backup"
+            />
+          ) : null}
+          {verifyMutation.isError ? (
+            <Feedback
+              error={verifyMutation.error}
+              errorTitle="Could not verify the backup"
+            />
+          ) : null}
+          {purgePreviewMutation.isError ? (
+            <Feedback
+              error={purgePreviewMutation.error}
+              errorTitle="Could not check old backups"
+            />
+          ) : null}
+          {purgeApplyMutation.isError ? (
+            <Feedback
+              error={purgeApplyMutation.error}
+              errorTitle="Could not purge old backups"
+            />
+          ) : null}
+          {purgePlan ? (
+            <div className="space-y-3 rounded-lg border border-border/70 bg-background/60 p-3 text-sm">
+              <p className="font-medium">Purge preview</p>
+              <p className="text-muted-foreground">{purgePlan.summary}</p>
+              {purgePlan.delete_snapshot_ids.length > 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  Backup sets to remove: {purgePlan.delete_chain_ids.length}.
+                  Snapshots to remove: {purgePlan.delete_snapshot_ids.length}.
+                  Space freed: {formatBytes(purgePlan.freed_bytes)}.
+                </p>
+              ) : null}
+              {purgePlan.warnings.map((warning) => (
+                <Alert key={warning} variant="warning">
+                  <AlertDescription>{warning}</AlertDescription>
+                </Alert>
+              ))}
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  disabled={
+                    purgePlan.is_empty || purgeApplyMutation.isPending
+                  }
+                  onClick={() => purgeApplyMutation.mutate()}
+                >
+                  <Trash2 aria-hidden="true" />
+                  {purgeApplyMutation.isPending
+                    ? "Removing..."
+                    : "Remove old backups"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPurgePlan(null)}
+                >
+                  Close preview
+                </Button>
+              </div>
+            </div>
+          ) : null}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <div className="flex items-center gap-2">
+            <RotateCcw className="size-4 text-primary" aria-hidden="true" />
+            <CardTitle className="text-base">Restore from a backup</CardTitle>
+          </div>
+          <CardDescription>
+            Restore settings, downloaded documents or everything from a backup
+            folder. A safety backup of the current data is taken first, and the
+            server should be restarted afterwards.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="restore-destination">Backup folder</Label>
+              <Input
+                id="restore-destination"
+                value={restoreDestination}
+                onChange={(event) => {
+                  setRestoreDestination(event.target.value);
+                  setRestorePlan(null);
+                }}
+                placeholder={
+                  backup.destination_configured
+                    ? "Uses the configured backup folder when blank"
+                    : "Full folder path on the server"
+                }
+                spellCheck={false}
+                autoComplete="off"
+              />
+              <p className="text-xs text-muted-foreground">
+                Enter another folder on the server to restore from it, or leave
+                blank for the configured backup folder.
+              </p>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="restore-scope">What to restore</Label>
+              <Select
+                value={restoreScope}
+                onValueChange={(value) => {
+                  setRestoreScope(value);
+                  setRestorePlan(null);
+                }}
+              >
+                <SelectTrigger id="restore-scope" aria-label="What to restore">
+                  <SelectValue placeholder="Choose what to restore" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Settings and documents</SelectItem>
+                  <SelectItem value="settings">Settings only</SelectItem>
+                  <SelectItem value="documents">Downloaded documents only</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          {repositoryQuery.isPending ? (
+            <p className="text-sm text-muted-foreground">Loading backups...</p>
+          ) : repositoryQuery.isError ? (
+            <Feedback
+              error={repositoryQuery.error}
+              errorTitle="Could not read the backup folder"
+            />
+          ) : repositoryQuery.data?.snapshots.length ? (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="restore-snapshot">Snapshot</Label>
+                <Select
+                  value={selectedSnapshotId}
+                  onValueChange={(value) => {
+                    setSelectedSnapshotId(value);
+                    setRestorePlan(null);
+                  }}
+                >
+                  <SelectTrigger id="restore-snapshot" aria-label="Snapshot">
+                    <SelectValue placeholder="Choose a snapshot" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {repositoryQuery.data.snapshots.map((snapshot) => (
+                      <SelectItem
+                        key={snapshot.snapshot_id}
+                        value={snapshot.snapshot_id}
+                      >
+                        {snapshot.backup_type === "full"
+                          ? "Full"
+                          : "Incremental"}{" "}
+                        - {formatStamp(snapshot.created_at)} -{" "}
+                        {formatBytes(snapshot.size_bytes)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <p className="text-sm font-medium">Repository summary</p>
+                <p className="text-xs text-muted-foreground">
+                  {formatBytes(repositoryQuery.data.used_bytes)} used,{" "}
+                  {repositoryQuery.data.snapshot_count} snapshot(s),{" "}
+                  {formatBytes(repositoryQuery.data.free_bytes)} free on the
+                  backup drive.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              No backups were found in this folder yet.
+            </p>
+          )}
+          {repositoryQuery.data?.problems.map((problem) => (
+            <Alert key={problem} variant="warning">
+              <AlertDescription>{problem}</AlertDescription>
+            </Alert>
+          ))}
+          <CheckboxField
+            id="restore-remove-extra"
+            label="Remove files not in the selected snapshot"
+            description="Makes the restored folder match the snapshot exactly. Leave off to keep newer files."
+            checked={removeExtraFiles}
+            onChange={(checked) => {
+              setRemoveExtraFiles(checked);
+              setRestorePlan(null);
+            }}
+          />
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!selectedSnapshotId || planMutation.isPending}
+              onClick={() => {
+                setRestorePlan(null);
+                setRestoreResult(null);
+                planMutation.mutate();
+              }}
+            >
+              {planMutation.isPending ? "Checking..." : "Preview restore plan"}
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={
+                !restorePlan ||
+                restorePlan.file_count + restorePlan.deletion_count === 0 ||
+                restoreMutation.isPending
+              }
+              onClick={() => restoreMutation.mutate()}
+            >
+              <RotateCcw aria-hidden="true" />
+              {restoreMutation.isPending
+                ? "Restoring..."
+                : "Restore selected backup"}
+            </Button>
+          </div>
+          {planMutation.isError ? (
+            <Feedback
+              error={planMutation.error}
+              errorTitle="Could not build the restore plan"
+            />
+          ) : null}
+          {restorePlan ? (
+            <div className="space-y-2 rounded-lg border border-border/70 bg-background/60 p-3 text-sm">
+              <p className="font-medium">{restorePlan.summary}</p>
+              <p className="text-xs text-muted-foreground">
+                {formatBytes(restorePlan.total_bytes)} to restore,{" "}
+                {restorePlan.conflict_count} file(s) will be replaced
+                {restorePlan.deletion_count > 0
+                  ? `, ${restorePlan.deletion_count} file(s) may be removed`
+                  : ""}
+                . A safety backup of the current data is taken first.
+              </p>
+              {restorePlan.warnings.map((warning) => (
+                <Alert key={warning} variant="warning">
+                  <AlertDescription>{warning}</AlertDescription>
+                </Alert>
+              ))}
+            </div>
+          ) : null}
+          {restoreMutation.isError ? (
+            <Feedback
+              error={restoreMutation.error}
+              errorTitle="Restore failed"
+            />
+          ) : null}
+          {restoreResult ? (
+            <Alert variant={restoreResult.ok ? "success" : "warning"}>
+              <AlertTitle>
+                {restoreResult.ok ? "Restore complete" : "Restore not applied"}
+              </AlertTitle>
+              <AlertDescription>
+                {restoreResult.message} Restart the server to use restored
+                settings.{" "}
+                {restoreResult.restored_files > 0
+                  ? `${restoreResult.restored_files} file(s) restored.`
+                  : ""}
+              </AlertDescription>
+            </Alert>
+          ) : null}
         </CardContent>
       </Card>
     </div>

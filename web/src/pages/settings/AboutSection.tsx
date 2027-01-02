@@ -44,7 +44,7 @@ export function AboutSection({
             This web page and the desktop app share the same vault on the
             server, so changes to settings are visible in both. Server port,
             network binding and access token changes are made under Web and
-            plugins and take effect after restarting the desktop app.
+            plugins and take effect after Apply and restart server.
           </p>
         </AlertDescription>
       </Alert>

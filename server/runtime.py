@@ -356,6 +356,7 @@ class WebServerController:
                     log=self.log,
                     jobs=jobs,
                 )
+                ctx.restart_callback = self.restart
                 self._jobs = jobs
                 app = create_app(ctx)
                 config = uvicorn.Config(
@@ -473,6 +474,13 @@ class WebServerController:
             self._stop_locked()
             self._state = WebServerState(enabled=self._state.enabled)
             return self.state
+
+    def restart(self) -> WebServerState:
+        """Stop and start the server in-process so saved web settings apply."""
+        with self._lock:
+            self._stop_locked()
+            self._state = WebServerState(enabled=self._state.enabled)
+        return self.start()
 
     def shutdown(self) -> None:
         with self._lock:

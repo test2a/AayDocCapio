@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Mail, Plus, Save, Trash2 } from "lucide-react";
+import { useMutation } from "@tanstack/react-query";
+import { Download, Mail, Plus, Save, Send, Trash2, Upload } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,7 +23,13 @@ import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { queryKeys } from "@/lib/hooks";
 import type { SettingsEmail, SettingsEmailTemplate } from "@/types";
-import { CheckboxField, Feedback, NumberField, useSettingsMutation } from "./shared";
+import {
+  CheckboxField,
+  Feedback,
+  NumberField,
+  readFileText,
+  useSettingsMutation,
+} from "./shared";
 
 export function EmailSection({ email }: { email: SettingsEmail }) {
   const [host, setHost] = useState(email.smtp_host);
@@ -43,6 +50,9 @@ export function EmailSection({ email }: { email: SettingsEmail }) {
   const [activeTemplate, setActiveTemplate] = useState(email.active_template);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importMessage, setImportMessage] = useState<string | null>(null);
+  const [testMessage, setTestMessage] = useState<string | null>(null);
   const counter = useRef(1);
 
   useEffect(() => {
@@ -72,6 +82,70 @@ export function EmailSection({ email }: { email: SettingsEmail }) {
       api.updateSettingsEmail(body),
     [queryKeys.mailOptions],
   );
+  const importMutation = useSettingsMutation(
+    (data: Record<string, unknown>) =>
+      api.importSettingsEmail(data, {
+        import_smtp: true,
+        import_templates: true,
+      }),
+    [queryKeys.mailOptions],
+  );
+  const testMutation = useMutation({
+    mutationFn: () =>
+      api.testEmailSettings({
+        smtp_host: host.trim(),
+        smtp_port: port,
+        smtp_user: user.trim(),
+        smtp_from: fromAddress.trim(),
+        smtp_encryption: encryption,
+        firm_name: firmName.trim(),
+        bcc_addresses: bcc.trim(),
+        ...(password ? { smtp_password: password } : {}),
+      }),
+    onSuccess: (data) => setTestMessage(data.message),
+    onError: () => setTestMessage(null),
+  });
+
+  async function importFile(file: File | null) {
+    setImportError(null);
+    setImportMessage(null);
+    if (!file) return;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(await readFileText(file));
+    } catch {
+      setImportError("That file is not valid JSON.");
+      return;
+    }
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      setImportError("That file does not contain email settings.");
+      return;
+    }
+    importMutation.mutate(parsed as Record<string, unknown>, {
+      onSuccess: (data) => {
+        const summary = data.email_import;
+        const parts: string[] = [];
+        if (summary?.smtp_imported) parts.push("SMTP settings");
+        if (summary?.templates_added) {
+          parts.push(
+            `${summary.templates_added} template(s) added`,
+          );
+        }
+        if (summary?.templates_updated) {
+          parts.push(
+            `${summary.templates_updated} template(s) updated`,
+          );
+        }
+        setImportMessage(
+          parts.length > 0
+            ? `Imported ${parts.join(", ")}.`
+            : "Nothing matched in that file.",
+        );
+        setPassword("");
+        setClearPassword(false);
+      },
+    });
+  }
 
   const selected = templates[selectedIndex] ?? templates[0] ?? null;
 
@@ -494,6 +568,89 @@ export function EmailSection({ email }: { email: SettingsEmail }) {
             <Save aria-hidden="true" />
             {mutation.isPending ? "Saving..." : "Save email settings"}
           </Button>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Test email and transfer settings</CardTitle>
+          <CardDescription>
+            Send a test message with the values above, or export and import SMTP
+            settings and templates as a JSON file. The SMTP password is never
+            shown in the browser or returned as plain text.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={testMutation.isPending}
+              onClick={() => {
+                setTestMessage(null);
+                testMutation.mutate();
+              }}
+            >
+              <Send aria-hidden="true" />
+              {testMutation.isPending ? "Sending..." : "Send test email"}
+            </Button>
+            <Button type="button" variant="outline" asChild>
+              <a
+                href="/api/settings/email/export?include_smtp=true&include_templates=true"
+                download="AayDocCapio_EmailSettings.json"
+              >
+                <Download aria-hidden="true" />
+                Export email settings
+              </a>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              asChild
+              disabled={importMutation.isPending}
+            >
+              <label htmlFor="email-import-file" className="cursor-pointer">
+                <Upload aria-hidden="true" />
+                {importMutation.isPending ? "Importing..." : "Import email settings"}
+              </label>
+            </Button>
+            <input
+              id="email-import-file"
+              type="file"
+              accept=".json,application/json"
+              className="sr-only"
+              onChange={(event) => {
+                const file = event.target.files?.[0] ?? null;
+                void importFile(file);
+                event.target.value = "";
+              }}
+            />
+          </div>
+          {testMutation.isSuccess ? (
+            <Feedback success={testMessage} />
+          ) : null}
+          {testMutation.isError ? (
+            <Feedback
+              error={testMutation.error}
+              errorTitle="Test email failed"
+            />
+          ) : null}
+          {importMutation.isSuccess ? (
+            <Feedback success={importMessage} />
+          ) : null}
+          {importMutation.isError ? (
+            <Feedback
+              error={importMutation.error}
+              errorTitle="Could not import email settings"
+            />
+          ) : null}
+          {importError ? (
+            <Feedback error={new Error(importError)} errorTitle="Import failed" />
+          ) : null}
+          <p className="text-xs text-muted-foreground">
+            Export downloads all SMTP settings and templates. Import overwrites
+            templates with the same name and adds new ones.
+          </p>
         </CardContent>
       </Card>
     </div>

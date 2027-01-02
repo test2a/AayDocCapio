@@ -1,6 +1,11 @@
 import type {
   ActivityResponse,
+  BackupPurgePlan,
+  BackupRepositoryResponse,
+  BackupRestorePlan,
+  BackupRestoreResult,
   BrandingResponse,
+  CaldavCalendarOption,
   ChallanListResponse,
   Client,
   ClientInput,
@@ -697,6 +702,166 @@ export const api = {
   updateSettingsBackup(body: Record<string, unknown>): Promise<SettingsResponse> {
     return request<SettingsResponse>("/api/settings/backup", {
       method: "PUT",
+      body,
+    });
+  },
+  testEmailSettings(body: Record<string, unknown>): Promise<{ ok: boolean; message: string }> {
+    return request<{ ok: boolean; message: string }>("/api/settings/email/test", {
+      method: "POST",
+      body,
+    });
+  },
+  importSettingsEmail(
+    data: Record<string, unknown>,
+    options: {
+      import_smtp?: boolean;
+      import_templates?: boolean;
+      templates?: string[];
+    } = {},
+  ): Promise<SettingsResponse> {
+    return request<SettingsResponse>("/api/settings/email/import", {
+      method: "POST",
+      body: {
+        data,
+        import_smtp: options.import_smtp ?? true,
+        import_templates: options.import_templates ?? true,
+        templates: options.templates,
+      },
+    });
+  },
+  testCaldavSettings(
+    caldav: Record<string, unknown>,
+  ): Promise<{ calendars: CaldavCalendarOption[] }> {
+    return request<{ calendars: CaldavCalendarOption[] }>(
+      "/api/settings/calendar/caldav/test",
+      { method: "POST", body: { caldav } },
+    );
+  },
+  createCaldavCalendar(
+    caldav: Record<string, unknown>,
+  ): Promise<{ calendar: CaldavCalendarOption }> {
+    return request<{ calendar: CaldavCalendarOption }>(
+      "/api/settings/calendar/caldav/create",
+      { method: "POST", body: { caldav } },
+    );
+  },
+  testNtfySettings(
+    ntfy: Record<string, unknown>,
+  ): Promise<{ ok: boolean; status: string }> {
+    return request<{ ok: boolean; status: string }>(
+      "/api/settings/calendar/ntfy/test",
+      { method: "POST", body: { ntfy } },
+    );
+  },
+  syncCalendars(
+    options: { caldav?: boolean; google?: boolean; ntfy?: boolean } = {},
+  ): Promise<SettingsResponse> {
+    return request<SettingsResponse>("/api/settings/calendar/sync", {
+      method: "POST",
+      body: {
+        caldav: options.caldav ?? true,
+        google: options.google ?? true,
+        ntfy: options.ntfy ?? true,
+      },
+    });
+  },
+  startGoogleConnect(
+    body: { client_id?: string; client_secret?: string } = {},
+  ): Promise<{ auth_url: string; redirect_uri: string; expires_in: number }> {
+    return request<{ auth_url: string; redirect_uri: string; expires_in: number }>(
+      "/api/settings/calendar/google/connect/start",
+      { method: "POST", body },
+    );
+  },
+  pollGoogleConnect(): Promise<{ state: string; message: string; email?: string }> {
+    return request<{ state: string; message: string; email?: string }>(
+      "/api/settings/calendar/google/connect/status",
+    );
+  },
+  completeGoogleConnect(redirectUrl: string): Promise<SettingsResponse> {
+    return request<SettingsResponse>(
+      "/api/settings/calendar/google/connect/complete",
+      { method: "POST", body: { redirect_url: redirectUrl } },
+    );
+  },
+  cancelGoogleConnect(): Promise<{ ok: boolean; message: string }> {
+    return request<{ ok: boolean; message: string }>(
+      "/api/settings/calendar/google/connect/cancel",
+      { method: "POST", body: {} },
+    );
+  },
+  disconnectGoogle(): Promise<SettingsResponse> {
+    return request<SettingsResponse>("/api/settings/calendar/google/disconnect", {
+      method: "POST",
+      body: {},
+    });
+  },
+  ensureGoogleCalendar(forceNew = false): Promise<SettingsResponse> {
+    return request<SettingsResponse>(
+      "/api/settings/calendar/google/ensure-calendar",
+      { method: "POST", body: { force_new: forceNew } },
+    );
+  },
+  restartWebServer(): Promise<{ ok: boolean; message: string }> {
+    return request<{ ok: boolean; message: string }>("/api/settings/web/restart", {
+      method: "POST",
+      body: {},
+    });
+  },
+  runBackup(forcedFull = false): Promise<SettingsResponse> {
+    return request<SettingsResponse>("/api/settings/backup/run", {
+      method: "POST",
+      body: { forced_full: forcedFull },
+    });
+  },
+  getBackupRepository(
+    destination = "",
+  ): Promise<BackupRepositoryResponse> {
+    const query = destination
+      ? `?${new URLSearchParams({ destination }).toString()}`
+      : "";
+    return request<BackupRepositoryResponse>(
+      `/api/settings/backup/repository${query}`,
+    );
+  },
+  verifyBackup(): Promise<{ ok: boolean; summary: string }> {
+    return request<{ ok: boolean; summary: string }>(
+      "/api/settings/backup/verify",
+      { method: "POST", body: {} },
+    );
+  },
+  previewBackupPurge(): Promise<BackupPurgePlan> {
+    return request<BackupPurgePlan>("/api/settings/backup/purge-preview");
+  },
+  applyBackupPurge(): Promise<{
+    deleted_snapshots: number;
+    freed_bytes: number;
+    summary: string;
+  }> {
+    return request<{
+      deleted_snapshots: number;
+      freed_bytes: number;
+      summary: string;
+    }>("/api/settings/backup/purge", { method: "POST", body: {} });
+  },
+  getBackupRestorePlan(body: {
+    snapshot_id?: string;
+    scope?: string;
+    destination?: string;
+  }): Promise<BackupRestorePlan> {
+    return request<BackupRestorePlan>("/api/settings/backup/restore-plan", {
+      method: "POST",
+      body,
+    });
+  },
+  restoreBackup(body: {
+    snapshot_id?: string;
+    scope?: string;
+    destination?: string;
+    remove_extra_files?: boolean;
+  }): Promise<BackupRestoreResult> {
+    return request<BackupRestoreResult>("/api/settings/backup/restore", {
+      method: "POST",
       body,
     });
   },

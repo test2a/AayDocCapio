@@ -79,6 +79,7 @@ class AppContext:
     log: Callable[[str], None] | None = None
     jobs: Any = None
     registry: Any = None
+    restart_callback: Callable[[], None] | None = None
 
     @property
     def index_path(self) -> Path:

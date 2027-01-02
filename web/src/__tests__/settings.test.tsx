@@ -114,7 +114,7 @@ describe("settings page", () => {
     expect(screen.getByText("Keyboard shortcuts")).toBeInTheDocument();
     expect(screen.getByText(/Ctrl \/ Cmd \+ K/)).toBeInTheDocument();
     expect(
-      screen.getByText(/take effect after restarting the desktop app/i),
+      screen.getByText(/take effect after Apply and restart server/i),
     ).toBeInTheDocument();
   });
 
