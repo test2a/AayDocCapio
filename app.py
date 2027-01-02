@@ -499,6 +499,7 @@ class AayDocCapioApp(QMainWindow):
         import ui._theme as _theme_mod_build
         _theme_mod_build._active_theme = get_theme(self._current_theme)
         self._apply_palette(get_theme(self._current_theme))
+        self._mcp = self._make_mcp_controller()
         self._web = self._make_web_controller()
         self._build_ui()
         self.refresh_grid()
@@ -523,6 +524,9 @@ class AayDocCapioApp(QMainWindow):
         # F-74: start the local web interface after the window is up so a slow
         # network bind never delays the desktop app appearing.
         QTimer.singleShot(300, self._start_web_interface)
+
+        # F-75: start the local MCP server only when enabled in Settings.
+        QTimer.singleShot(450, self._start_mcp_server)
 
     # ── System Tray ───────────────────────────────────────────────────────────
 
@@ -648,6 +652,12 @@ class AayDocCapioApp(QMainWindow):
                     shutdown()
                 except Exception as exc:
                     self.log(f"[Warning] {attr} shutdown: {exc}")
+        mcp = getattr(self, "_mcp", None)
+        if mcp is not None:
+            try:
+                mcp.shutdown()
+            except Exception as exc:
+                self.log(f"[Warning] MCP server shutdown: {exc}")
         web = getattr(self, "_web", None)
         if web is not None:
             try:
@@ -2187,6 +2197,7 @@ class AayDocCapioApp(QMainWindow):
         layout.addWidget(self.chk_show_splash)
 
         self._build_web_settings_section(layout, _section)
+        self._build_mcp_settings_section(layout, _section)
 
         _section("E-PROCEEDINGS AUTO-FETCH")
         _auto_cfg = self.vault.get_eproc_autofetch_config()
@@ -2311,6 +2322,7 @@ class AayDocCapioApp(QMainWindow):
                 version=APP_VERSION,
                 prefs_path=os.path.join(_app_dir(), "web_preferences.json"),
                 log=self.log,
+                mcp_controller=getattr(self, "_mcp", None),
             )
         except Exception as exc:
             try:
@@ -2690,6 +2702,428 @@ class AayDocCapioApp(QMainWindow):
             "New access token generated and copied to clipboard. "
             "Share it only with people who should sign in.")
         self.log("[Web] Access token regenerated.")
+
+    # ── Local MCP server (F-75) ───────────────────────────────────────────────
+
+    def _make_mcp_controller(self):
+        try:
+            from server.mcp import McpServerController
+            return McpServerController(
+                self.vault,
+                version=APP_VERSION,
+                log=self.log,
+            )
+        except Exception as exc:
+            try:
+                self.log(f"[MCP] MCP server unavailable: {exc}")
+            except Exception:
+                pass
+            return None
+
+    def _start_mcp_server(self):
+        controller = getattr(self, "_mcp", None)
+        if controller is None:
+            self._refresh_mcp_settings_ui()
+            return
+        controller.start()
+        self._refresh_mcp_settings_ui()
+
+    def _apply_mcp_settings(self, *_args):
+        if not self._save_mcp_form():
+            return
+        controller = getattr(self, "_mcp", None)
+        if controller is not None:
+            controller.restart()
+        self._refresh_mcp_settings_ui()
+
+    def _save_mcp_form(self) -> bool:
+        if not hasattr(self, "edit_mcp_port"):
+            return True
+        try:
+            from server.net import validate_port
+            port = validate_port(self.edit_mcp_port.text())
+        except Exception as exc:
+            self._set_mcp_status(str(exc), error=True)
+            return False
+        try:
+            web_port = validate_port(self.vault.get_setting("web_port", 8765))
+        except ValueError:
+            web_port = 8765
+        if port == web_port:
+            self._set_mcp_status(
+                "The MCP port must be different from the web interface port.",
+                error=True)
+            return False
+        enabled = bool(self.chk_mcp_enabled.isChecked())
+        write_enabled = bool(self.chk_mcp_write.isChecked())
+        full_data_enabled = bool(self.chk_mcp_full_data.isChecked())
+        self.vault.update_setting("mcp_enabled", enabled)
+        self.vault.update_setting("mcp_port", port)
+        self.vault.update_setting("mcp_write_enabled", write_enabled)
+        self.vault.update_setting("mcp_allow_full_data", full_data_enabled)
+        if enabled:
+            try:
+                from server.mcp.http import ensure_mcp_token
+                ensure_mcp_token(self.vault)
+            except Exception as exc:
+                self._set_mcp_status(
+                    f"Could not prepare the MCP access token: {exc}", error=True)
+                return False
+        return True
+
+    def _build_mcp_settings_section(self, layout, _section):
+        _section("MCP SERVER (LOCAL AI TOOLS)")
+        t = _t()
+
+        self.chk_mcp_enabled = QCheckBox(
+            "Enable MCP server (local tools for AI assistants)")
+        saved_enabled = self.vault.get_setting("mcp_enabled", False)
+        if isinstance(saved_enabled, str):
+            saved_enabled = saved_enabled.strip().lower() in (
+                "1", "true", "yes", "on")
+        self.chk_mcp_enabled.setChecked(bool(saved_enabled))
+        self.chk_mcp_enabled.setToolTip(
+            "Serve local MCP tools on 127.0.0.1 for AI assistants such as "
+            "Claude Desktop or Cursor. Off by default.\n"
+            "Only this computer can connect and the access token is always required.")
+        self.chk_mcp_enabled.setStyleSheet(self.chk_headless.styleSheet())
+        self.chk_mcp_enabled.stateChanged.connect(self._apply_mcp_settings)
+        layout.addWidget(self.chk_mcp_enabled)
+
+        self.chk_mcp_write = QCheckBox(
+            "Allow write actions (start jobs, edit clients and drafts)")
+        saved_write = self.vault.get_setting("mcp_write_enabled", False)
+        if isinstance(saved_write, str):
+            saved_write = saved_write.strip().lower() in (
+                "1", "true", "yes", "on")
+        self.chk_mcp_write.setChecked(bool(saved_write))
+        self.chk_mcp_write.setToolTip(
+            "Turn on write and destructive tools for MCP clients.\n"
+            "Every write call still needs confirm: true and every call is "
+            "recorded in the MCP audit log. Read-only tools work with this off.")
+        self.chk_mcp_write.setStyleSheet(self.chk_headless.styleSheet())
+        self.chk_mcp_write.stateChanged.connect(self._apply_mcp_settings)
+        layout.addWidget(self.chk_mcp_write)
+
+        self.chk_mcp_full_data = QCheckBox(
+            "Trusted agent full data access (return raw data, no PII sanitization)")
+        saved_full = self.vault.get_setting("mcp_allow_full_data", False)
+        if isinstance(saved_full, str):
+            saved_full = saved_full.strip().lower() in (
+                "1", "true", "yes", "on")
+        self.chk_mcp_full_data.setChecked(bool(saved_full))
+        self.chk_mcp_full_data.setToolTip(
+            "Off by default: MCP clients receive masked PAN/email and no "
+            "passwords, DOB or local paths.\n"
+            "Turn on only for trusted agents. Tool results are returned without "
+            "sanitization; the MCP audit log stays redacted.")
+        self.chk_mcp_full_data.setStyleSheet(self.chk_headless.styleSheet())
+        self.chk_mcp_full_data.stateChanged.connect(self._apply_mcp_settings)
+        layout.addWidget(self.chk_mcp_full_data)
+
+        field_style = (
+            f"QLineEdit{{border:1px solid {t.border};border-radius:6px;"
+            f"padding:5px 10px;font-size:12px;background:{t.bg_input};"
+            f"color:{t.text_primary};}}"
+        )
+        muted = f"color:{t.text_muted};font-size:11px;background:transparent;"
+
+        row_port = QHBoxLayout()
+        row_port.setSpacing(8)
+        lbl_port = QLabel("Port")
+        lbl_port.setStyleSheet(muted)
+        row_port.addWidget(lbl_port)
+        self.edit_mcp_port = QLineEdit(
+            str(self.vault.get_setting("mcp_port", 8766)))
+        self.edit_mcp_port.setFixedWidth(90)
+        self.edit_mcp_port.setStyleSheet(field_style)
+        self.edit_mcp_port.setValidator(
+            QRegularExpressionValidator(QRegularExpression(r"[0-9]{0,5}"), self))
+        self.edit_mcp_port.setToolTip(
+            "Port for the local MCP server (1024 to 65535). Default is 8766.\n"
+            "It must be different from the web interface port.")
+        row_port.addWidget(self.edit_mcp_port)
+
+        btn_apply = _btn("Apply & Restart", "primary", height=32)
+        btn_apply.setToolTip(
+            "Save these MCP settings and start, stop or restart the local MCP server.")
+        btn_apply.clicked.connect(self._apply_mcp_settings)
+        row_port.addWidget(btn_apply)
+
+        btn_copy_url = _btn("Copy Address", "secondary", height=32)
+        btn_copy_url.clicked.connect(self._on_mcp_copy_url)
+        row_port.addWidget(btn_copy_url)
+        row_port.addStretch(1)
+        layout.addLayout(row_port)
+
+        row_status = QHBoxLayout()
+        row_status.setSpacing(8)
+        self.lbl_mcp_badge = QLabel("Stopped")
+        self.lbl_mcp_badge.setStyleSheet(
+            f"QLabel{{padding:2px 10px;border-radius:9px;font-size:11px;"
+            f"font-weight:bold;background:{t.bg_panel};color:{t.text_muted};}}")
+        row_status.addWidget(self.lbl_mcp_badge)
+        self.lbl_mcp_status = QLabel("")
+        self.lbl_mcp_status.setWordWrap(True)
+        self.lbl_mcp_status.setStyleSheet(muted)
+        row_status.addWidget(self.lbl_mcp_status, stretch=1)
+        layout.addLayout(row_status)
+
+        self.lbl_mcp_url = QLabel("")
+        self.lbl_mcp_url.setWordWrap(True)
+        self.lbl_mcp_url.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.lbl_mcp_url.setStyleSheet(
+            f"color:{t.text_primary};font-size:12px;font-weight:bold;"
+            "background:transparent;")
+        layout.addWidget(self.lbl_mcp_url)
+
+        row_token = QHBoxLayout()
+        row_token.setSpacing(8)
+        lbl_token = QLabel("Access token")
+        lbl_token.setStyleSheet(muted)
+        row_token.addWidget(lbl_token)
+        self.edit_mcp_token = QLineEdit()
+        self.edit_mcp_token.setReadOnly(True)
+        self.edit_mcp_token.setMinimumWidth(240)
+        self.edit_mcp_token.setStyleSheet(field_style)
+        self.edit_mcp_token.setToolTip(
+            "Shown only in this desktop app. Paste it into your MCP client "
+            "configuration in place of the placeholder token.")
+        row_token.addWidget(self.edit_mcp_token, stretch=1)
+        self.btn_mcp_copy_token = _btn("Copy Token", "secondary", height=32)
+        self.btn_mcp_copy_token.clicked.connect(self._on_mcp_copy_token)
+        row_token.addWidget(self.btn_mcp_copy_token)
+        self.btn_mcp_regen_token = _btn("Regenerate Token", "outline", height=32)
+        self.btn_mcp_regen_token.clicked.connect(self._on_mcp_regenerate_token)
+        row_token.addWidget(self.btn_mcp_regen_token)
+        layout.addLayout(row_token)
+
+        lbl_snippet = QLabel("MCP client configuration (HTTP, loopback only)")
+        lbl_snippet.setStyleSheet(muted)
+        layout.addWidget(lbl_snippet)
+        self.edit_mcp_snippet = QTextEdit()
+        self.edit_mcp_snippet.setReadOnly(True)
+        self.edit_mcp_snippet.setFixedHeight(112)
+        self.edit_mcp_snippet.setLineWrapMode(QTextEdit.LineWrapMode.NoWrap)
+        self.edit_mcp_snippet.setStyleSheet(
+            f"QTextEdit{{border:1px solid {t.border};border-radius:6px;"
+            f"padding:6px 8px;font-size:11px;background:{t.bg_input};"
+            f"color:{t.text_primary};font-family:Consolas,'Courier New',monospace;}}")
+        layout.addWidget(self.edit_mcp_snippet)
+        row_snippet = QHBoxLayout()
+        row_snippet.setSpacing(8)
+        btn_copy_snippet = _btn("Copy Configuration", "secondary", height=32)
+        btn_copy_snippet.clicked.connect(self._on_mcp_copy_snippet)
+        row_snippet.addWidget(btn_copy_snippet)
+        row_snippet.addStretch(1)
+        layout.addLayout(row_snippet)
+
+        note = QLabel(
+            "The MCP server listens on 127.0.0.1 only, needs the access token, "
+            "and records every tool call in the MCP audit log. Replace the "
+            "placeholder token in the configuration with the access token above. "
+            "The desktop app keeps working when the server is off or a client "
+            "disconnects.")
+        note.setWordWrap(True)
+        note.setStyleSheet(muted)
+        layout.addWidget(note)
+
+        if not hasattr(self, "_mcp_ui_timer"):
+            self._mcp_ui_timer = QTimer(self)
+            self._mcp_ui_timer.setInterval(2000)
+            self._mcp_ui_timer.timeout.connect(self._refresh_mcp_ui_if_visible)
+            self._mcp_ui_timer.start()
+
+        self._refresh_mcp_settings_ui()
+
+    def _refresh_mcp_ui_if_visible(self):
+        try:
+            if hasattr(self, "lbl_mcp_status") and self.lbl_mcp_status.isVisible():
+                self._refresh_mcp_settings_ui()
+        except RuntimeError:
+            pass
+
+    def _set_mcp_status(self, text: str, *, error: bool = False):
+        try:
+            if not hasattr(self, "lbl_mcp_status"):
+                return
+            t = _t()
+            color = t.error if error else t.text_muted
+            self.lbl_mcp_status.setStyleSheet(
+                f"color:{color};font-size:11px;background:transparent;")
+            self.lbl_mcp_status.setText(text)
+        except RuntimeError:
+            pass
+
+    def _set_mcp_badge(self, text: str, *, running: bool, error: bool = False):
+        try:
+            if not hasattr(self, "lbl_mcp_badge"):
+                return
+            t = _t()
+            if error:
+                bg, fg = t.error_bg, t.error
+            elif running:
+                bg, fg = t.success_bg, t.success
+            else:
+                bg, fg = t.bg_panel, t.text_muted
+            self.lbl_mcp_badge.setText(text)
+            self.lbl_mcp_badge.setStyleSheet(
+                f"QLabel{{padding:2px 10px;border-radius:9px;font-size:11px;"
+                f"font-weight:bold;background:{bg};color:{fg};}}")
+        except RuntimeError:
+            pass
+
+    def _refresh_mcp_token_field(self):
+        try:
+            if not hasattr(self, "edit_mcp_token"):
+                return
+        except RuntimeError:
+            return
+        try:
+            from server.mcp.http import get_mcp_token
+            token = get_mcp_token(self.vault) or ""
+        except Exception:
+            token = ""
+        try:
+            self.edit_mcp_token.setText(token)
+            self.btn_mcp_copy_token.setEnabled(bool(token))
+        except RuntimeError:
+            pass
+
+    def _refresh_mcp_settings_ui(self):
+        try:
+            if not hasattr(self, "lbl_mcp_status"):
+                return
+        except RuntimeError:
+            return
+        t = _t()
+        controller = getattr(self, "_mcp", None)
+        try:
+            self.lbl_mcp_url.setText("")
+            self.lbl_mcp_url.setVisible(False)
+
+            if controller is None:
+                self._set_mcp_badge("Unavailable", running=False, error=True)
+                self._set_mcp_status(
+                    "MCP server is not available because the server components "
+                    "could not be loaded.", error=True)
+                self._refresh_mcp_token_field()
+                return
+
+            state = controller.state
+            config = {}
+            try:
+                config = controller.connection_info()
+            except Exception:
+                config = {}
+            snippet = config.get("snippet", "")
+            if hasattr(self, "edit_mcp_snippet"):
+                self.edit_mcp_snippet.setPlainText(snippet)
+
+            if state.error:
+                self._set_mcp_badge("Error", running=False, error=True)
+                self._set_mcp_status(f"Could not start: {state.error}", error=True)
+            elif state.running:
+                self._set_mcp_badge("Running", running=True)
+                mode = (
+                    "write actions allowed (each still needs confirm)"
+                    if state.write_enabled else "read-only")
+                data_mode = (
+                    "raw data (full access)"
+                    if state.full_data_enabled else "sanitized data")
+                self._set_mcp_status(
+                    f"Port {state.port}, {state.connected_clients} connected "
+                    f"client(s), {mode}, {data_mode}. Bound to this device only "
+                    "(127.0.0.1).")
+                self.lbl_mcp_url.setText(f"Address: {state.url}")
+                self.lbl_mcp_url.setVisible(True)
+            elif state.enabled:
+                self._set_mcp_badge("Stopped", running=False, error=True)
+                self._set_mcp_status(
+                    "Enabled but not running. Click Apply & Restart to try again.")
+            else:
+                self._set_mcp_badge("Stopped", running=False)
+                self._set_mcp_status(
+                    "Disabled. Turn on Enable MCP server to start it; the desktop "
+                    "app is not affected.")
+            self._refresh_mcp_token_field()
+        except RuntimeError:
+            pass
+
+    def _on_mcp_copy_url(self):
+        controller = getattr(self, "_mcp", None)
+        state = controller.state if controller is not None else None
+        url = state.url if state is not None else ""
+        if not url:
+            try:
+                from server.mcp.runtime import build_url
+                url = build_url(int(self.vault.get_setting("mcp_port", 8766) or 8766))
+            except Exception:
+                url = ""
+        if not url:
+            self._set_mcp_status("No MCP address to copy yet.", error=True)
+            return
+        QApplication.clipboard().setText(url)
+        self._set_mcp_status("MCP address copied to clipboard.")
+        self.log(f"[MCP] Address copied: {url}")
+
+    def _on_mcp_copy_token(self):
+        try:
+            from server.mcp.http import get_mcp_token
+            token = get_mcp_token(self.vault) or ""
+        except Exception:
+            token = ""
+        if not token:
+            self._set_mcp_status(
+                "No MCP access token yet. Turn on Enable MCP server and click "
+                "Apply & Restart.", error=True)
+            return
+        QApplication.clipboard().setText(token)
+        self._set_mcp_status("MCP access token copied to clipboard.")
+        self.log("[MCP] Access token copied to clipboard.")
+
+    def _on_mcp_copy_snippet(self):
+        try:
+            snippet = self.edit_mcp_snippet.toPlainText()
+        except Exception:
+            snippet = ""
+        if not snippet:
+            self._set_mcp_status("No MCP configuration to copy yet.", error=True)
+            return
+        QApplication.clipboard().setText(snippet)
+        self._set_mcp_status(
+            "MCP configuration copied. Replace the placeholder token with the "
+            "access token.")
+        self.log("[MCP] Client configuration copied to clipboard.")
+
+    def _on_mcp_regenerate_token(self):
+        answer = QMessageBox.question(
+            self, "Regenerate MCP Access Token",
+            "Replace the MCP access token?\n\n"
+            "Connected AI assistants will need the new token in their "
+            "configuration before they can reconnect.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            from server.mcp.http import rotate_mcp_token
+            token = rotate_mcp_token(self.vault)
+        except Exception as exc:
+            self._set_mcp_status(
+                f"Could not regenerate the token: {exc}", error=True)
+            return
+        self._refresh_mcp_settings_ui()
+        try:
+            QApplication.clipboard().setText(token)
+        except Exception:
+            pass
+        self._set_mcp_status(
+            "New MCP access token generated and copied to clipboard. Update "
+            "your AI assistant configuration with it.")
+        self.log("[MCP] Access token regenerated.")
 
     def _mk_help_page(self):
         """F-77a Help hub page — same handlers the old Help menu used."""

@@ -6,7 +6,7 @@ Do not edit by hand; re-run the script after dependency changes.
 All listed licences are accepted as AGPL-3.0-or-later compatible by the
 decision recorded in `Documentation/ADR-web-frontend.md`.
 
-Total packages: 376
+Total packages: 389
 
 | Scope | Package | Version | Licence |
 |---|---|---|---|
@@ -333,6 +333,7 @@ Total packages: 376
 | python-runtime | annotated-doc | 0.0.7 | MIT |
 | python-runtime | annotated-types | 0.9.0 | MIT |
 | python-runtime | anyio | 4.17.0 | MIT |
+| python-runtime | attrs | 26.2.0 | MIT |
 | python-runtime | av | 19.2.0 | BSD-3-Clause |
 | python-runtime | certifi | 2026.11.20 | MPL-2.0 |
 | python-runtime | cffi | 2.1.1 | MIT-0 |
@@ -351,12 +352,18 @@ Total packages: 376
 | python-runtime | greenlet | 3.5.6 | MIT, PSF-2.0 |
 | python-runtime | h11 | 0.16.0 | MIT |
 | python-runtime | hf-xet | 1.8.2 | Apache-2.0 |
+| python-runtime | httpcore | 1.0.9 | BSD-3-Clause |
 | python-runtime | httpcore2 | 2.18.4 | BSD-3-Clause |
+| python-runtime | httpx | 0.29.0 | BSD-3-Clause |
+| python-runtime | httpx-sse | 0.4.3 | MIT |
 | python-runtime | httpx2 | 2.18.4 | BSD-3-Clause, MIT |
 | python-runtime | huggingface_hub | 2.9.0 | Apache-2.0 |
 | python-runtime | idna | 3.22 | BSD-3-Clause |
 | python-runtime | imageio-ffmpeg | 0.8.2 | BSD-2-Clause |
+| python-runtime | jsonschema | 4.26.0 | MIT |
+| python-runtime | jsonschema-specifications | 2025.9.1 | MIT |
 | python-runtime | lxml | 6.2.1 | BSD-3-Clause |
+| python-runtime | mcp | 1.30.0 | MIT |
 | python-runtime | numpy | 2.6.0 | 0BSD, BSD-3-Clause, CC0-1.0, MIT |
 | python-runtime | onnxruntime | 1.32.0 | MIT |
 | python-runtime | opencv-python | 5.1.0.95 | Apache-2.0 |
@@ -369,13 +376,19 @@ Total packages: 376
 | python-runtime | protobuf | 7.37.1 | BSD-3-Clause |
 | python-runtime | pycparser | 3.12 | BSD-3-Clause |
 | python-runtime | pydantic | 2.14.4 | MIT |
+| python-runtime | pydantic-settings | 2.17.0 | MIT |
 | python-runtime | pydantic_core | 2.50.5 | MIT |
+| python-runtime | PyJWT | 2.15.1 | MIT |
 | python-runtime | PyQt6 | 6.12.2 | GPL-3.0-only |
 | python-runtime | PyQt6-Qt6 | 6.12.1 | LGPL-3.0-only |
 | python-runtime | PyQt6_sip | 13.13.2 | BSD-2-Clause |
+| python-runtime | python-dotenv | 1.2.5 | BSD-3-Clause |
 | python-runtime | python-multipart | 0.0.37 | Apache-2.0 |
+| python-runtime | pywin32 | 312 | PSF-2.0 |
 | python-runtime | PyYAML | 6.0.5 | MIT |
+| python-runtime | referencing | 0.37.0 | MIT |
 | python-runtime | requests | 2.34.2 | Apache-2.0 |
+| python-runtime | rpds-py | 2026.12.2 | MIT |
 | python-runtime | sse-starlette | 5.0.1 | BSD-3-Clause |
 | python-runtime | starlette | 1.11.2 | BSD-3-Clause |
 | python-runtime | tokenizers | 0.23.3 | Apache-2.0 |

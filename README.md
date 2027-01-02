@@ -23,7 +23,8 @@ See the full [CHANGELOG](CHANGELOG.md) for details.
 - [Full Documentation](Documentation/README.md)
 - [Windows Build Guide](Documentation/windows_build.md) — Nuitka, Inno Setup, WiX MSI
 - [macOS Support](Documentation/macos_support.md) — setup, what changed, app-bundle build
-- [Web Interface (LAN)](Documentation/WEB_FRONTEND.md) — browser UI, settings, firewall, security
+- [Web Interface (LAN)](Documentation/WEB_FRONTEND.md) - browser UI, settings, firewall, security
+- [Local MCP Server](Documentation/MCP_SERVER.md) - AI client setup, tool catalogue, permissions, security
 - [Web UX Research](Documentation/WEB_UX_RESEARCH.md) — litigation, notice management and drafting UX research
 - [ADR: Local Web Frontend](Documentation/ADR-web-frontend.md) — web frontend decisions
 - [Development Log](Documentation/DEVELOPMENT_LOG.md) — design decisions & debugging history

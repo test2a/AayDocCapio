@@ -1432,3 +1432,48 @@ the first fetch worked, every later fetch said `bad_input`.
 - **Verification** — `tests/test_gstr2b_portal_shape.py` plus 55 related
   tests pass; live check on stored 2026-27 GSTR-2B data populated 2B ITC
   and matched 2A/2B documents.
+
+## F-75 - Local MCP server for AayDocCapio (2027-01-02)
+
+Issue: #75. Plan: `PlansofThisProject/F-75_local_mcp_server.md`.
+
+- **What was added** - A local-only Model Context Protocol server in
+  `server/mcp/` with 27 tools (21 read, 4 write, 2 destructive), four resources,
+  stdio and Streamable HTTP transports, an append-only audit log and recursive
+  redaction. The server is off by default and does not import Qt.
+- **Desktop and web Settings** - Desktop Settings has an MCP Server section
+  (status badge, connected clients, enable, write mode, full data access, port,
+  copyable snippet, copy/regenerate token). The web API adds
+  `GET/PUT /api/settings/mcp`, `POST /api/settings/mcp/rotate-token` and
+  `POST /api/settings/mcp/restart`, and the React Settings page has an MCP
+  server section. The real access token is never returned by the web API.
+- **Security** - HTTP binds `127.0.0.1` only and requires
+  `Authorization: Bearer <token>` (encrypted in the vault as
+  `mcp_access_token_enc`), with Host/Origin checks (421/403) and 401 on missing
+  or wrong tokens. Write and destructive tools need `mcp_write_enabled` and
+  `confirm: true`. Results mask or remove passwords, DOB, PAN/TAN/GSTIN, email,
+  tokens, portal raw payloads, e-Proceedings links, download URLs and local
+  paths by default. Trusted local agents can opt into raw results with the
+  default-off vault setting `mcp_allow_full_data` (**Trusted agent full data
+  access**, desktop/web Settings) or the CLI flag `--full-data`; the mode is
+  live, does not change write permissions, and audit entries stay redacted.
+- **CLI** - `python -m server.mcp` runs stdio by default and accepts
+  `--transport http`, `--vault`, `--port`, `--write`, `--full-data`,
+  `--log-file`, `--print-config`, `--show-token` and `--rotate-token`.
+  Start/stop logs clear lines with the bound URL and data mode.
+- **Fixes found while testing** - `documents_folders` now returns safe
+  client-relative folder ids instead of disk folder keys and `documents_list`
+  rejects unknown folders; `challans_list` now imports `client_display_map`
+  from `server.routers._deps` (the old import did not exist). Test fixtures use
+  allowlisted placeholder PAN/TAN values only.
+- **Tests** - `tests/mcp/` (36 tests) uses a real MCP client over stdio and
+  HTTP against a synthetic vault with seeded documents, GST and litigation
+  data: reads, resources, job start/monitor/stop, write/confirm/toggle gating,
+  sanitized-vs-full-data output, live toggle, `--full-data`, audit/redaction,
+  HTTP 401/403/421/404, token rotation, CLI, web Settings API and real HTTP CLI
+  process. React tests cover the MCP Settings section including the full-data
+  toggle.
+- **Packaging** - Windows Nuitka, macOS PyInstaller and Briefcase configs
+  include `server.mcp`, `mcp==1.30.0` and its SSE/Starlette/Uvicorn
+  dependencies; CI runs `tests/mcp`. Docs: `Documentation/MCP_SERVER.md` and
+  `Documentation/ADR-mcp-server.md`.

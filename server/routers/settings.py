@@ -131,6 +131,13 @@ class WebUpdate(BaseModel):
     plugins: list[str] | None = None
 
 
+class McpUpdate(BaseModel):
+    enabled: bool | None = None
+    port: int | None = None
+    write_enabled: bool | None = None
+    full_data_enabled: bool | None = None
+
+
 class EmailTemplateInput(BaseModel):
     name: str = ""
     subject: str = ""
@@ -398,6 +405,77 @@ def _public_web(ctx) -> dict[str, Any]:
     }
 
 
+def _public_mcp(ctx) -> dict[str, Any]:
+    """Public MCP server status for Settings.
+
+    Never returns the access token; only a ready-made configuration snippet
+    with a placeholder token is included.
+    """
+    vault = ctx.vault
+    enabled = _bool(vault.get_setting("mcp_enabled", False), False)
+    try:
+        port = validate_port(vault.get_setting("mcp_port", 8766))
+    except ValueError:
+        port = 8766
+    write_enabled = _bool(vault.get_setting("mcp_write_enabled", False), False)
+    full_data_enabled = _bool(
+        vault.get_setting("mcp_allow_full_data", False), False
+    )
+    controller = getattr(ctx, "mcp_controller", None)
+    state = None
+    if controller is not None:
+        try:
+            state = controller.state
+        except Exception:
+            state = None
+    try:
+        from server.mcp.http import get_mcp_token
+        token_configured = bool(get_mcp_token(vault))
+    except Exception:
+        token_configured = bool(vault.get_setting("mcp_access_token_enc", ""))
+    running = bool(state is not None and state.running)
+    effective_full_data = (
+        bool(state.full_data_enabled) if running else full_data_enabled
+    )
+    http_config: dict[str, Any] = {}
+    stdio_config: dict[str, Any] = {}
+    try:
+        from server.mcp.runtime import client_config
+        http_config = client_config(
+            port, transport="http", full_data=effective_full_data
+        )
+        stdio_config = client_config(
+            port, transport="stdio", full_data=effective_full_data
+        )
+    except Exception:
+        http_config = {
+            "url": f"http://127.0.0.1:{port}/mcp",
+            "snippet": "",
+            "token_placeholder": "<your MCP access token>",
+        }
+    url = state.url if (state is not None and state.url) else http_config.get("url", "")
+    return {
+        "enabled": enabled,
+        "port": port,
+        "write_enabled": write_enabled,
+        "full_data_enabled": full_data_enabled,
+        "running": running,
+        "host": "127.0.0.1",
+        "url": url or f"http://127.0.0.1:{port}/mcp",
+        "connected_clients": int(state.connected_clients) if running else 0,
+        "effective_write_enabled": (
+            bool(state.write_enabled) if running else write_enabled
+        ),
+        "effective_full_data_enabled": effective_full_data,
+        "token_configured": token_configured,
+        "managed": controller is not None,
+        "error": str(state.error) if state is not None else "",
+        "client_config": {"http": http_config, "stdio": stdio_config},
+        "snippet": http_config.get("snippet", ""),
+        "restart_required": controller is None,
+    }
+
+
 def _public_email(ctx) -> dict[str, Any]:
     vault = ctx.vault
     cfg = vault.get_email_settings()
@@ -578,6 +656,7 @@ def _payload(ctx) -> dict[str, Any]:
         "assessment_years": _public_years(ctx),
         "groups": _public_groups(ctx),
         "web": _public_web(ctx),
+        "mcp": _public_mcp(ctx),
         "email": _public_email(ctx),
         "eproc_autofetch": _public_eproc(ctx),
         "calendar": _public_calendar(ctx),
@@ -1022,6 +1101,111 @@ def update_web_settings(
             raise HTTPException(status_code=400, detail="Too many plugins were selected.")
         vault.update_setting("web_plugins", clean_plugins)
     return _payload(ctx)
+
+
+@router.put("/mcp")
+def update_mcp_settings(
+    body: McpUpdate,
+    request: Request,
+    session: Session = Depends(require_auth_dep),
+):
+    ctx = get_ctx(request)
+    vault = ctx.vault
+    if body.port is not None:
+        try:
+            port = validate_port(body.port)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
+        try:
+            web_port = validate_port(vault.get_setting("web_port", 8765))
+        except ValueError:
+            web_port = 8765
+        if port == web_port:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "The MCP port must be different from the web interface port."
+                ),
+            )
+        vault.update_setting("mcp_port", port)
+    if body.write_enabled is not None:
+        vault.update_setting("mcp_write_enabled", bool(body.write_enabled))
+    if body.full_data_enabled is not None:
+        vault.update_setting(
+            "mcp_allow_full_data", bool(body.full_data_enabled)
+        )
+    if body.enabled is not None:
+        vault.update_setting("mcp_enabled", bool(body.enabled))
+        if body.enabled:
+            try:
+                from server.mcp.http import ensure_mcp_token
+                ensure_mcp_token(vault)
+            except Exception:
+                pass
+    callback = getattr(ctx, "mcp_restart_callback", None)
+    if callback is not None:
+        try:
+            callback()
+        except Exception as exc:
+            raise HTTPException(
+                status_code=500,
+                detail=f"The MCP server could not be restarted: {exc}",
+            ) from None
+    return _payload(ctx)
+
+
+@router.post("/mcp/rotate-token")
+def rotate_mcp_access_token(
+    request: Request,
+    session: Session = Depends(require_auth_dep),
+):
+    ctx = get_ctx(request)
+    try:
+        from server.mcp.http import rotate_mcp_token
+        rotate_mcp_token(ctx.vault)
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Could not regenerate the MCP access token.",
+        ) from None
+    return {
+        "ok": True,
+        "message": (
+            "A new MCP access token was generated. Copy it from desktop Settings "
+            "or run python -m server.mcp --show-token before connecting an AI "
+            "assistant."
+        ),
+    }
+
+
+@router.post("/mcp/restart")
+def restart_mcp_server(
+    request: Request,
+    session: Session = Depends(require_auth_dep),
+):
+    ctx = get_ctx(request)
+    callback = getattr(ctx, "mcp_restart_callback", None)
+    if callback is None:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Restarting the MCP server from the browser is not available "
+                "for this server. Start or restart it from desktop Settings or "
+                "run python -m server.mcp --transport http."
+            ),
+        )
+    try:
+        callback()
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"The MCP server could not be restarted: {exc}",
+        ) from None
+    return {
+        "ok": True,
+        "message": "MCP server settings applied from Settings.",
+        "mcp": _public_mcp(ctx),
+    }
 
 
 @router.put("/email")

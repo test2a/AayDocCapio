@@ -386,6 +386,37 @@ export const sampleSettings = {
     },
     restart_required: true,
   },
+  mcp: {
+    enabled: false,
+    port: 8766,
+    write_enabled: false,
+    full_data_enabled: false,
+    running: false,
+    host: "127.0.0.1",
+    url: "http://127.0.0.1:8766/mcp",
+    connected_clients: 0,
+    effective_write_enabled: false,
+    effective_full_data_enabled: false,
+    token_configured: false,
+    managed: true,
+    error: "",
+    client_config: { http: {}, stdio: {} },
+    snippet: JSON.stringify(
+      {
+        mcpServers: {
+          aaydoccapio: {
+            url: "http://127.0.0.1:8766/mcp",
+            headers: {
+              Authorization: "Bearer <your MCP access token>",
+            },
+          },
+        },
+      },
+      null,
+      2,
+    ),
+    restart_required: false,
+  },
   email: {
     smtp_host: "",
     smtp_port: 587,
@@ -1277,6 +1308,31 @@ export function defaultAuthenticatedRoutes(
       body: structuredClone(settingsState),
     }),
     "PUT /api/settings/web": () => ({ body: structuredClone(settingsState) }),
+    "PUT /api/settings/mcp": (init: RequestInit | undefined) => {
+      const body = parseJsonBody(init);
+      const mcp = settingsState.mcp;
+      if (typeof body.enabled === "boolean") mcp.enabled = body.enabled;
+      if (typeof body.port === "number") mcp.port = body.port;
+      if (typeof body.write_enabled === "boolean") {
+        mcp.write_enabled = body.write_enabled;
+      }
+      if (typeof body.full_data_enabled === "boolean") {
+        mcp.full_data_enabled = body.full_data_enabled;
+      }
+      mcp.running = mcp.enabled;
+      mcp.url = `http://127.0.0.1:${mcp.port}/mcp`;
+      mcp.effective_write_enabled = mcp.enabled && mcp.write_enabled;
+      mcp.effective_full_data_enabled = mcp.enabled && mcp.full_data_enabled;
+      mcp.restart_required = false;
+      return { body: structuredClone(settingsState) };
+    },
+    "POST /api/settings/mcp/rotate-token": {
+      body: {
+        ok: true,
+        message:
+          "A new MCP access token was generated. Copy it from desktop Settings > MCP Server or run python -m server.mcp --show-token.",
+      },
+    },
     "PUT /api/settings/email": () => ({ body: structuredClone(settingsState) }),
     "PUT /api/settings/eproc-autofetch": () => ({
       body: structuredClone(settingsState),

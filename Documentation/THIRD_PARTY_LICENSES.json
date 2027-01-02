@@ -25,6 +25,14 @@
   },
   {
     "licenses": [
+      "MIT"
+    ],
+    "name": "attrs",
+    "scope": "python-runtime",
+    "version": "26.2.0"
+  },
+  {
+    "licenses": [
       "BSD-3-Clause"
     ],
     "name": "av",
@@ -173,9 +181,33 @@
     "licenses": [
       "BSD-3-Clause"
     ],
+    "name": "httpcore",
+    "scope": "python-runtime",
+    "version": "1.0.9"
+  },
+  {
+    "licenses": [
+      "BSD-3-Clause"
+    ],
     "name": "httpcore2",
     "scope": "python-runtime",
     "version": "2.18.4"
+  },
+  {
+    "licenses": [
+      "BSD-3-Clause"
+    ],
+    "name": "httpx",
+    "scope": "python-runtime",
+    "version": "0.29.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "httpx-sse",
+    "scope": "python-runtime",
+    "version": "0.4.3"
   },
   {
     "licenses": [
@@ -212,11 +244,35 @@
   },
   {
     "licenses": [
+      "MIT"
+    ],
+    "name": "jsonschema",
+    "scope": "python-runtime",
+    "version": "4.26.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "jsonschema-specifications",
+    "scope": "python-runtime",
+    "version": "2025.9.1"
+  },
+  {
+    "licenses": [
       "BSD-3-Clause"
     ],
     "name": "lxml",
     "scope": "python-runtime",
     "version": "6.2.1"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "mcp",
+    "scope": "python-runtime",
+    "version": "1.30.0"
   },
   {
     "licenses": [
@@ -322,9 +378,25 @@
     "licenses": [
       "MIT"
     ],
+    "name": "pydantic-settings",
+    "scope": "python-runtime",
+    "version": "2.17.0"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
     "name": "pydantic_core",
     "scope": "python-runtime",
     "version": "2.50.5"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "PyJWT",
+    "scope": "python-runtime",
+    "version": "2.15.1"
   },
   {
     "licenses": [
@@ -352,11 +424,27 @@
   },
   {
     "licenses": [
+      "BSD-3-Clause"
+    ],
+    "name": "python-dotenv",
+    "scope": "python-runtime",
+    "version": "1.2.5"
+  },
+  {
+    "licenses": [
       "Apache-2.0"
     ],
     "name": "python-multipart",
     "scope": "python-runtime",
     "version": "0.0.37"
+  },
+  {
+    "licenses": [
+      "PSF-2.0"
+    ],
+    "name": "pywin32",
+    "scope": "python-runtime",
+    "version": "312"
   },
   {
     "licenses": [
@@ -368,11 +456,27 @@
   },
   {
     "licenses": [
+      "MIT"
+    ],
+    "name": "referencing",
+    "scope": "python-runtime",
+    "version": "0.37.0"
+  },
+  {
+    "licenses": [
       "Apache-2.0"
     ],
     "name": "requests",
     "scope": "python-runtime",
     "version": "2.34.2"
+  },
+  {
+    "licenses": [
+      "MIT"
+    ],
+    "name": "rpds-py",
+    "scope": "python-runtime",
+    "version": "2026.12.2"
   },
   {
     "licenses": [

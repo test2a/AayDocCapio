@@ -51,10 +51,13 @@ jobs:
         run: |
           python -c "
           import app
+          import mcp
           from automation import browser, downloader, downloader_26as, downloader_ais_tis, as26_converter
+          from server.mcp import McpServerController
           from vault import VaultManager
           print('All imports OK')
           "
+          python -m server.mcp --help
 
       # ── 6. PyInstaller compile → .app bundle ───────────────────────────────
       - name: Build with PyInstaller
@@ -68,6 +71,8 @@ jobs:
             --add-data "assessment_years.json:." \
             --add-data "automation/gst/model.onnx:automation/gst" \
             --collect-submodules server \
+            --collect-submodules mcp \
+            --collect-submodules sse_starlette \
             --collect-submodules uvicorn \
             --collect-all ddddocr \
             --collect-all imageio_ffmpeg \

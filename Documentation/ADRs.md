@@ -255,3 +255,44 @@ copying everything each run is impractical.
 - Large document sets will trigger compaction rather than endless incrementals under the 10 GB cap.
 - Scheduled runs of an encrypted repository require the user to be present.
 - An unencrypted repository is as sensitive as the app-data folder itself.
+
+---
+
+## ADR-11 - Local MCP server: transports, permission tiers, security and audit (F-75, #75)
+
+**Date:** 2027-01-02  
+**Status:** Accepted  
+**Full record:** `Documentation/ADR-mcp-server.md`
+
+### Context
+Local AI clients needed controlled access to saved tax data and download jobs
+without driving the Qt window. The server had to stay local-only, off by
+default, read-first and audited, and work from both the desktop app and a
+standalone command line.
+
+### Decision
+1. One Qt-free MCP server with two transports: in-process Streamable HTTP on
+   `127.0.0.1:8766/mcp` from desktop Settings, and `python -m server.mcp`
+   (stdio by default, `--transport http` also supported). Port is separate from
+   the web port 8765.
+2. Tools are tiered `read`, `write` and `destructive`. Write and destructive
+   tools need the vault setting `mcp_write_enabled` **and** `"confirm": true`;
+   the write toggle is checked first and cannot be changed through MCP.
+3. HTTP requires a bearer token stored encrypted as `mcp_access_token_enc`,
+   binds loopback only, and applies Host/Origin checks (421/403). Tokens are
+   never returned by the web API, logs or audit log.
+4. By default every result is redacted before return and audit (secrets, DOB,
+   PAN/TAN/GSTIN, emails, portal raw payloads, e-Proceedings links/passwords,
+   download URLs, local absolute paths). Trusted local agents can opt into raw
+   results with the default-off `mcp_allow_full_data` setting (**Trusted agent
+   full data access**) or CLI `--full-data`; audit entries stay redacted.
+5. Tool calls, resource reads and failed HTTP authentication append to
+   `mcp_audit.jsonl` beside the vault (rotates at 2 MiB).
+6. Jobs use the shared job queue and automation gate; disabling MCP or a client
+   disconnecting does not disturb the desktop or web app.
+
+### Implications
+- Rotating the token needs client config updates.
+- Builds bundle `server.mcp`, `mcp==1.30.0` and its SSE/Starlette/Uvicorn deps.
+- See `Documentation/MCP_SERVER.md` for setup, tool catalogue, permissions,
+  security and client configuration.

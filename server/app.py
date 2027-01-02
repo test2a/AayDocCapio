@@ -80,6 +80,9 @@ class AppContext:
     jobs: Any = None
     registry: Any = None
     restart_callback: Callable[[], None] | None = None
+    # F-75: optional local MCP server controller owned by the desktop app.
+    mcp_controller: Any = None
+    mcp_restart_callback: Callable[[], None] | None = None
 
     @property
     def index_path(self) -> Path:

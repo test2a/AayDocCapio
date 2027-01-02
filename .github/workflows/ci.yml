@@ -48,6 +48,8 @@ jobs:
       - run: pip install -r requirements.txt pytest httpx
       - name: Web backend tests
         run: python -m pytest tests/web -q
+      - name: MCP server tests
+        run: python -m pytest tests/mcp -q
       - name: Licence inventory check
         run: python scripts/check_licenses.py
 

@@ -8,6 +8,7 @@ import {
   Globe2,
   Info,
   Mail,
+  Plug,
   RefreshCw,
   Save,
   SlidersHorizontal,
@@ -50,6 +51,7 @@ import { CalendarSection } from "./settings/CalendarSection";
 import { EmailSection } from "./settings/EmailSection";
 import { EprocSection } from "./settings/EprocSection";
 import { GeneralSection } from "./settings/GeneralSection";
+import { McpSection } from "./settings/McpSection";
 import { WebPluginsSection } from "./settings/WebPluginsSection";
 import { YearsGroupsSection } from "./settings/YearsGroupsSection";
 
@@ -63,6 +65,7 @@ type SectionId =
   | "general"
   | "years"
   | "web"
+  | "mcp"
   | "email"
   | "autofetch"
   | "calendar"
@@ -78,6 +81,7 @@ const SECTIONS: Array<{
   { id: "general", label: "General", icon: SlidersHorizontal },
   { id: "years", label: "Years & groups", icon: Calendar },
   { id: "web", label: "Web & plugins", icon: Globe2 },
+  { id: "mcp", label: "MCP server", icon: Plug },
   { id: "email", label: "Email", icon: Mail },
   { id: "autofetch", label: "Auto-fetch", icon: RefreshCw },
   { id: "calendar", label: "Calendar", icon: CalendarDays },
@@ -444,6 +448,8 @@ export function SettingsPage({ profile, authMode }: SettingsPageProps) {
                   );
                 case "web":
                   return <WebPluginsSection web={data.web} />;
+                case "mcp":
+                  return <McpSection mcp={data.mcp} />;
                 case "email":
                   return <EmailSection email={data.email} />;
                 case "autofetch":

@@ -184,6 +184,7 @@ class WebServerController:
         prefs_path: str | None = None,
         log: Callable[[str], None] | None = None,
         settings_override: dict | None = None,
+        mcp_controller: Any = None,
     ):
         self.vault = vault
         self.runtime = runtime
@@ -192,6 +193,7 @@ class WebServerController:
         self.prefs_path = prefs_path
         self.log = log
         self.settings_override = dict(settings_override or {})
+        self.mcp_controller = mcp_controller
         self._lock = threading.RLock()
         self._server: _QuietServer | None = None
         self._serve_future: concurrent.futures.Future | None = None
@@ -357,6 +359,9 @@ class WebServerController:
                     jobs=jobs,
                 )
                 ctx.restart_callback = self.restart
+                if self.mcp_controller is not None:
+                    ctx.mcp_controller = self.mcp_controller
+                    ctx.mcp_restart_callback = self.mcp_controller.restart
                 self._jobs = jobs
                 app = create_app(ctx)
                 config = uvicorn.Config(
