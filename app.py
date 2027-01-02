@@ -2756,9 +2756,11 @@ class AayDocCapioApp(QMainWindow):
             return False
         enabled = bool(self.chk_mcp_enabled.isChecked())
         write_enabled = bool(self.chk_mcp_write.isChecked())
+        full_data_enabled = bool(self.chk_mcp_full_data.isChecked())
         self.vault.update_setting("mcp_enabled", enabled)
         self.vault.update_setting("mcp_port", port)
         self.vault.update_setting("mcp_write_enabled", write_enabled)
+        self.vault.update_setting("mcp_allow_full_data", full_data_enabled)
         if enabled:
             try:
                 from server.mcp.http import ensure_mcp_token
@@ -2802,6 +2804,22 @@ class AayDocCapioApp(QMainWindow):
         self.chk_mcp_write.setStyleSheet(self.chk_headless.styleSheet())
         self.chk_mcp_write.stateChanged.connect(self._apply_mcp_settings)
         layout.addWidget(self.chk_mcp_write)
+
+        self.chk_mcp_full_data = QCheckBox(
+            "Trusted agent full data access (return raw data, no PII sanitization)")
+        saved_full = self.vault.get_setting("mcp_allow_full_data", False)
+        if isinstance(saved_full, str):
+            saved_full = saved_full.strip().lower() in (
+                "1", "true", "yes", "on")
+        self.chk_mcp_full_data.setChecked(bool(saved_full))
+        self.chk_mcp_full_data.setToolTip(
+            "Off by default: MCP clients receive masked PAN/email and no "
+            "passwords, DOB or local paths.\n"
+            "Turn on only for trusted agents. Tool results are returned without "
+            "sanitization; the MCP audit log stays redacted.")
+        self.chk_mcp_full_data.setStyleSheet(self.chk_headless.styleSheet())
+        self.chk_mcp_full_data.stateChanged.connect(self._apply_mcp_settings)
+        layout.addWidget(self.chk_mcp_full_data)
 
         field_style = (
             f"QLineEdit{{border:1px solid {t.border};border-radius:6px;"
@@ -3011,9 +3029,13 @@ class AayDocCapioApp(QMainWindow):
                 mode = (
                     "write actions allowed (each still needs confirm)"
                     if state.write_enabled else "read-only")
+                data_mode = (
+                    "raw data (full access)"
+                    if state.full_data_enabled else "sanitized data")
                 self._set_mcp_status(
                     f"Port {state.port}, {state.connected_clients} connected "
-                    f"client(s), {mode}. Bound to this device only (127.0.0.1).")
+                    f"client(s), {mode}, {data_mode}. Bound to this device only "
+                    "(127.0.0.1).")
                 self.lbl_mcp_url.setText(f"Address: {state.url}")
                 self.lbl_mcp_url.setVisible(True)
             elif state.enabled:

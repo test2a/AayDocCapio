@@ -281,9 +281,11 @@ standalone command line.
 3. HTTP requires a bearer token stored encrypted as `mcp_access_token_enc`,
    binds loopback only, and applies Host/Origin checks (421/403). Tokens are
    never returned by the web API, logs or audit log.
-4. Every result is redacted before return and audit (secrets, DOB, PAN/TAN/
-   GSTIN, emails, portal raw payloads, e-Proceedings links/passwords,
-   download URLs, local absolute paths).
+4. By default every result is redacted before return and audit (secrets, DOB,
+   PAN/TAN/GSTIN, emails, portal raw payloads, e-Proceedings links/passwords,
+   download URLs, local absolute paths). Trusted local agents can opt into raw
+   results with the default-off `mcp_allow_full_data` setting (**Trusted agent
+   full data access**) or CLI `--full-data`; audit entries stay redacted.
 5. Tool calls, resource reads and failed HTTP authentication append to
    `mcp_audit.jsonl` beside the vault (rotates at 2 MiB).
 6. Jobs use the shared job queue and automation gate; disabling MCP or a client

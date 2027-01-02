@@ -167,7 +167,12 @@ class StubJobQueue:
 # Real MCP clients (stdio and Streamable HTTP)
 # ---------------------------------------------------------------------------
 
-def stdio_params(vault_path: str | Path, *, write: bool = False):
+def stdio_params(
+    vault_path: str | Path,
+    *,
+    write: bool = False,
+    full_data: bool = False,
+):
     from mcp.client.stdio import StdioServerParameters
 
     args = [
@@ -177,6 +182,8 @@ def stdio_params(vault_path: str | Path, *, write: bool = False):
     ]
     if write:
         args.append("--write")
+    if full_data:
+        args.append("--full-data")
     env = os.environ.copy()
     existing = env.get("PYTHONPATH", "")
     env["PYTHONPATH"] = str(ROOT) + (os.pathsep + existing if existing else "")
@@ -190,12 +197,15 @@ def stdio_params(vault_path: str | Path, *, write: bool = False):
 
 @asynccontextmanager
 async def open_stdio_session(
-    vault_path: str | Path, *, write: bool = False
+    vault_path: str | Path,
+    *,
+    write: bool = False,
+    full_data: bool = False,
 ) -> AsyncIterator[Any]:
     from mcp import ClientSession
     from mcp.client.stdio import stdio_client
 
-    params = stdio_params(vault_path, write=write)
+    params = stdio_params(vault_path, write=write, full_data=full_data)
     async with stdio_client(params) as (read_stream, write_stream):
         async with ClientSession(read_stream, write_stream) as session:
             await session.initialize()

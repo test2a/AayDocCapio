@@ -27,6 +27,7 @@ from server.runtime import BackendRuntime, _QuietServer
 from .context import (
     DEFAULT_MCP_PORT,
     MCP_ENABLED_KEY,
+    MCP_FULL_DATA_KEY,
     MCP_PORT_KEY,
     MCP_WRITE_KEY,
     McpContext,
@@ -56,6 +57,7 @@ class McpServerState:
     url: str = ""
     connected_clients: int = 0
     write_enabled: bool = False
+    full_data_enabled: bool = False
     error: str = ""
 
 
@@ -68,25 +70,30 @@ def client_config(
     *,
     transport: str = "http",
     name: str = DEFAULT_SERVER_NAME,
+    full_data: bool = False,
 ) -> dict[str, Any]:
     """Return a copyable MCP client configuration.
 
     The snippet never contains the real access token or a real local path;
-    the user pastes the token from Settings in place of the placeholder.
+    the user pastes the token from Settings in place of the placeholder. For
+    stdio, ``full_data`` adds ``--full-data`` to the client arguments.
     """
     if str(transport).lower() == "stdio":
+        args = [
+            "-m",
+            "server.mcp",
+            "--transport",
+            "stdio",
+            "--vault",
+            VAULT_PLACEHOLDER,
+        ]
+        if full_data:
+            args.append("--full-data")
         config = {
             "mcpServers": {
                 name: {
                     "command": "python",
-                    "args": [
-                        "-m",
-                        "server.mcp",
-                        "--transport",
-                        "stdio",
-                        "--vault",
-                        VAULT_PLACEHOLDER,
-                    ],
+                    "args": args,
                 }
             }
         }
@@ -166,6 +173,7 @@ class McpServerController:
             running = bool(state.running and self._server is not None and self._app is not None)
             connected = 0
             write_enabled = bool(state.write_enabled)
+            full_data_enabled = bool(state.full_data_enabled)
             if running:
                 try:
                     connected = int(self._app.connected_count())
@@ -174,6 +182,7 @@ class McpServerController:
                 if self._ctx is not None:
                     try:
                         write_enabled = bool(self._ctx.write_enabled)
+                        full_data_enabled = bool(self._ctx.full_data_enabled)
                     except Exception:
                         pass
             return McpServerState(
@@ -184,6 +193,7 @@ class McpServerController:
                 url=state.url,
                 connected_clients=connected,
                 write_enabled=write_enabled,
+                full_data_enabled=full_data_enabled,
                 error=state.error,
             )
 
@@ -232,6 +242,11 @@ class McpServerController:
             return bool(self.settings_override["write_enabled"])
         return None
 
+    def _full_data_override(self) -> bool | None:
+        if "full_data" in self.settings_override:
+            return bool(self.settings_override["full_data"])
+        return None
+
     # -- lifecycle -------------------------------------------------------------
 
     def start(self) -> McpServerState:
@@ -250,6 +265,7 @@ class McpServerController:
 
             state.enabled = bool(settings["enabled"])
             state.write_enabled = bool(settings["write_enabled"])
+            state.full_data_enabled = bool(settings["full_data"])
             if not settings["enabled"]:
                 state.enabled = False
                 state.port = int(settings["port"])
@@ -284,6 +300,7 @@ class McpServerController:
                     audit=self.audit,
                     jobs=self.jobs,
                     write_override=self._write_override(),
+                    full_data_override=self._full_data_override(),
                     client_label="mcp-http",
                 )
                 app = create_mcp_http_app(
@@ -417,6 +434,18 @@ class McpServerController:
                 "[MCP] Read-only mode. Turn on write actions in Settings > MCP Server "
                 "to allow changes."
             )
+        if state.full_data_enabled:
+            self._emit(
+                "[MCP] WARNING: trusted-agent full data access is enabled. Tool "
+                "results are returned without PII sanitization; the audit log "
+                "stays redacted."
+            )
+        else:
+            self._emit(
+                "[MCP] Data sanitization is on. Enable 'Trusted agent full data "
+                "access' in Settings > MCP Server or start with --full-data to "
+                "return raw data."
+            )
         self._emit(
             "[MCP] Access token is required. Copy the connection details from "
             "Settings > MCP Server, or run python -m server.mcp --show-token."
@@ -447,13 +476,14 @@ class McpServerController:
     def connection_info(self) -> dict[str, Any]:
         state = self.state
         port = state.port or self._configured_port()
-        info = client_config(port)
+        info = client_config(port, full_data=state.full_data_enabled)
         info.update({
             "running": state.running,
             "enabled": state.enabled,
             "url": state.url or info.get("url", ""),
             "connected_clients": state.connected_clients,
             "write_enabled": state.write_enabled,
+            "full_data_enabled": state.full_data_enabled,
             "error": state.error,
         })
         return info
@@ -470,6 +500,7 @@ __all__ = [
     "McpServerController",
     "McpServerState",
     "MCP_ENABLED_KEY",
+    "MCP_FULL_DATA_KEY",
     "MCP_PORT_KEY",
     "MCP_WRITE_KEY",
     "TOKEN_PLACEHOLDER",

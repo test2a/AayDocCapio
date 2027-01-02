@@ -38,6 +38,7 @@ describe("MCP server settings", () => {
     expect(screen.getByText("Port 8766")).toBeInTheDocument();
     expect(screen.getByText("0 connected clients")).toBeInTheDocument();
     expect(screen.getByText("Read-only")).toBeInTheDocument();
+    expect(screen.getByText("PII sanitized")).toBeInTheDocument();
     expect(
       screen.getByText("Loopback only (127.0.0.1)"),
     ).toBeInTheDocument();
@@ -78,9 +79,45 @@ describe("MCP server settings", () => {
       enabled: true,
       port: 8790,
       write_enabled: true,
+      full_data_enabled: false,
     });
     expect(await screen.findByText("Running")).toBeInTheDocument();
     expect(screen.getAllByText("Write actions allowed").length).toBeGreaterThan(0);
+  });
+
+  it("lets the user opt in to trusted-agent full data access", async () => {
+    const user = userEvent.setup();
+    mockFetch(defaultAuthenticatedRoutes());
+    const { element } = wrapWithProviders(<App />, "/settings");
+    render(element);
+
+    await openSection(user, "MCP server");
+    await user.click(await screen.findByLabelText(/Enable MCP server/i));
+    await user.click(
+      screen.getByLabelText(/Trusted agent full data access/i),
+    );
+    expect(
+      screen.getByText(/Tool results are returned without PII sanitization/i),
+    ).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: /save mcp server settings/i }),
+    );
+
+    expect(
+      await screen.findByText(
+        "MCP server settings saved and applied: running on port 8766.",
+      ),
+    ).toBeInTheDocument();
+    expect(callsTo("PUT", "/api/settings/mcp")[0].body).toEqual({
+      enabled: true,
+      port: 8766,
+      write_enabled: false,
+      full_data_enabled: true,
+    });
+    expect(
+      (await screen.findAllByText("Raw data (full access)")).length,
+    ).toBeGreaterThan(0);
   });
 
   it("regenerates the access token via POST /api/settings/mcp/rotate-token", async () => {

@@ -36,10 +36,17 @@ Open **Settings -> MCP Server (Local AI Tools)**:
 - **Allow write actions** - enables the `write` and `destructive` tools. Every
   call still needs `confirm: true`. Off by default; turning it off takes effect
   immediately without restarting.
+- **Trusted agent full data access** - optional, off by default. When enabled,
+  trusted local agents receive raw tool results, including unmasked PAN, email,
+  DOB, vault credentials and portal credential fields, absolute local paths and
+  full progress/details. Use only with agents you fully trust. The change takes
+  effect live without restarting, and turning it off restores sanitized output
+  immediately. The audit log and `audit_list` stay redacted even in full mode.
 - **Port** - 1024 to 65535, default `8766`. It must be different from the web
   interface port. The address is always `127.0.0.1` only.
 - **Status** - shows Running or Stopped, the URL, the number of connected
-  clients and any startup error. It refreshes automatically.
+  clients, the data mode (sanitized or full raw data) and any startup error. It
+  refreshes automatically.
 - **Connection details** - a copyable client snippet (token shown as a
   placeholder) and the URL. The access token has **Copy** and **Regenerate**
   buttons; the real token is never shown in the web API, logs or audit log.
@@ -60,21 +67,22 @@ interface keep working normally.
 ### Web Settings
 
 The browser Settings page has an **MCP server** section with the same status
-card, enable/write/port controls, token rotate button and connection snippet.
-The web API endpoints are:
+card, enable/write/full-data/port controls, token rotate button and connection
+snippet. The web API endpoints are:
 
 | Method and path | Purpose |
 |---|---|
 | `GET /api/settings/mcp` | Read the MCP settings and live status. The access token is never returned. |
-| `PUT /api/settings/mcp` | Save `enabled`, `port` and/or `write_enabled`, then start/stop/restart the server if it is running in the desktop app. |
+| `PUT /api/settings/mcp` | Save `enabled`, `port`, `write_enabled` and/or `full_data_enabled`, then start/stop/restart the server if it is running in the desktop app. |
 | `POST /api/settings/mcp/rotate-token` | Replace the access token. Returns only a status message; copy the new token from desktop Settings. |
 | `POST /api/settings/mcp/restart` | Restart the in-process MCP server with the saved settings. |
 
 Mutating `/api/*` calls require the `X-Requested-With: AayDocCapioWeb` header,
 like the rest of the web API. The response `mcp` block includes `enabled`,
-`port`, `write_enabled`, `running`, `host`, `url`, `connected_clients`,
-`effective_write_enabled`, `token_configured`, `managed`, `error`,
-`client_config`, `snippet` and `restart_required`, but never the real token.
+`port`, `write_enabled`, `full_data_enabled`, `running`, `host`, `url`,
+`connected_clients`, `effective_write_enabled`, `effective_full_data_enabled`,
+`token_configured`, `managed`, `error`, `client_config`, `snippet` and
+`restart_required`, but never the real token.
 
 ### Command line
 
@@ -109,6 +117,9 @@ Options:
 - `--port <n>` - HTTP port for this run only (not saved to the vault).
 - `--write` - allow write and destructive tools for this run. Without it, the
   saved `Allow write actions` setting applies.
+- `--full-data` - return raw unsanitized tool results for this run without
+  changing the saved setting. Without it, the saved **Trusted agent full data
+  access** setting applies (off by default).
 - `--log-file <path>` - also write status lines to a file. Stdout is never used
   for logs, because stdio carries JSON-RPC on stdout.
 - `--print-config`, `--show-token`, `--rotate-token` - print and exit.
@@ -151,9 +162,10 @@ installed if `python` is not on the client's PATH.
 ```
 
 Restart Claude Desktop after saving. Stdio trusts the local parent process and
-uses the saved `Allow write actions` setting; pass `--write` in `args` to allow
-writes for that run. The server must be started from the project folder (or
-with the project installed so `server.mcp` is importable).
+uses the saved `Allow write actions` and `Trusted agent full data access`
+settings; pass `--write` or `--full-data` in `args` to override them for that
+run. The server must be started from the project folder (or with the project
+installed so `server.mcp` is importable).
 
 ### Cursor (Streamable HTTP)
 
@@ -201,7 +213,8 @@ Start the server from the MCP view or by enabling it in desktop Settings.
 Desktop and web Settings can copy the same JSON snippet (`client_config.http`
 or `client_config.stdio`) with a placeholder token. `python -m server.mcp
 --print-config` prints the stdio snippet; add `--transport http` for the HTTP
-snippet. The real token is never embedded in a snippet automatically.
+snippet, or `--full-data` to include the raw-data flag. The real token is never
+embedded in a snippet automatically.
 
 ---
 
@@ -211,31 +224,38 @@ All tool results are JSON text plus `structuredContent`. Successful calls
 return `{ "ok": true, "tool": "<name>", "result": ... }`. Failed calls set
 `isError: true` and return `{ "ok": false, "tool": "<name>", "error": { "code": "...", "message": "...", "details"?: ... } }`.
 
+By default every result is sanitized as described under **Security model**.
+When **Trusted agent full data access** is enabled (or `--full-data` is
+passed), tools and resources return raw fields such as `pan`, `email`, `dob`,
+vault credentials (`password`, `gst_username`, `gst_password`,
+`tds_username`, `tds_password`, `cc`), raw portal responses, absolute paths and
+full logs. The audit log remains redacted in both modes.
+
 ### Read tools (always available)
 
 | Tool | Required arguments | Purpose |
 |---|---|---|
-| `system_info` | - | Server name, version, transport, write-mode state, vault counts and job queue state. |
-| `server_status` | - | Live MCP status, job counts and available tool names. |
-| `clients_list` | - | Search/filter clients by name, PAN, group or id. Safe projection with masked PAN and email. |
-| `clients_get` | `client_id` | One client by id, masked. |
-| `documents_folders` | `client_id` | Year and extra document folders for a client (safe folder ids, counts, sizes). |
-| `documents_list` | `client_id` (optional `folder`) | Files in one client folder: relative paths, names, sizes, types and modified times. |
+| `system_info` | - | Server name, version, transport, write-mode and full-data state, vault counts and job queue state. |
+| `server_status` | - | Live MCP status, job counts, full-data state and available tool names. |
+| `clients_list` | - | Search/filter clients by name, PAN, group or id. Sanitized projection by default; raw fields in full-data mode. |
+| `clients_get` | `client_id` | One client by id; sanitized by default, raw in full-data mode. |
+| `documents_folders` | `client_id` | Year and extra document folders for a client (safe folder ids by default; disk folder ids, names and paths in full-data mode). |
+| `documents_list` | `client_id` (optional `folder`) | Files in one client folder: relative paths, names, sizes, types and modified times; absolute folder in full-data mode. |
 | `drafting_overview` | - | Built-in draft templates, standard clauses/prayers and saved draft summaries. |
 | `draft_get` | `draft_id` | One saved draft with content and snapshot metadata. |
-| `activity_get` | - | Recent email log lines and download jobs, redacted. |
+| `activity_get` | - | Recent email log lines and download jobs; sanitized by default, raw lines in full-data mode. |
 | `jobs_list` | - | Recent download and return-status jobs with progress and status. |
-| `jobs_get` | `job_id` | One job with progress, per-row status and optionally redacted logs. |
-| `audit_list` | - | Recent MCP audit entries, newest first, arguments redacted. |
-| `gst_overview` | `client_id` | Stored GST returns, ledger windows, masked GSTINs and report codes. |
+| `jobs_get` | `job_id` | One job with progress, per-row status and logs (sanitized by default, full output/logs in full-data mode). |
+| `audit_list` | - | Recent MCP audit entries, newest first, arguments always redacted. |
+| `gst_overview` | `client_id` | Stored GST returns, ledger windows, GSTINs and report codes (GSTINs masked by default, raw in full-data mode). |
 | `gst_return_preview` | `client_id` | Parsed tables of one stored GST return (choose by `fy`, `period`, `report_code` and/or `gstin`). |
 | `gst_report` | `client_id`, `fy`, `report_code` | Reconciliation report tables, KPIs and coverage built from stored returns. No workbook is written. |
 | `litigation_overview` | - | Litigation KPIs, cases, events and matters from downloaded documents and the litigation store. |
 | `litigation_matters` | - | Litigation matters with fee totals, optionally filtered. |
 | `computation_get` | `client_id`, `year_type`, `value` | Computation of Income rows, reconciliation and coverage from downloaded ITR JSON, 26AS and AIS. |
 | `income_tax_return_status` | - | Saved return filing status rows, optionally filtered by assessment year or client. |
-| `challans_list` | `kind` | Saved Income Tax or TDS/TCS challan files (relative ids, no download URLs). |
-| `proceedings_list` | - | Income Tax e-Proceedings and GST proceedings cases with safe fields only. |
+| `challans_list` | `kind` | Saved Income Tax or TDS/TCS challan files (relative ids by default, absolute paths in full-data mode). |
+| `proceedings_list` | - | Income Tax e-Proceedings and GST proceedings cases; sanitized by default, raw/complete in full-data mode. |
 
 ### Write tools (`Allow write actions` + `confirm: true`)
 
@@ -257,8 +277,8 @@ return `{ "ok": true, "tool": "<name>", "result": ... }`. Failed calls set
 
 | URI | Contents |
 |---|---|
-| `aaydoc://capabilities` | Server version, write mode and the tool catalogue with tiers. |
-| `aaydoc://clients` | Masked client list. |
+| `aaydoc://capabilities` | Server version, write mode, full-data state and the tool catalogue with tiers. |
+| `aaydoc://clients` | Client list (sanitized by default, raw in full-data mode). |
 | `aaydoc://jobs` | Recent job summaries. |
 | `aaydoc://status` | Server status. |
 
@@ -312,17 +332,26 @@ credential reads, SQL, shell and arbitrary file reads/writes are not exposed.
   returns `421`, bad Origin returns `403`, missing/wrong token returns `401`,
   and unknown paths return `404` JSON. Failed authentication attempts are
   audited. Stdio transport trusts the local parent process.
-- **Redaction.** Tool results are redacted recursively before they leave the
-  server and before they are audited. Passwords, DOB, tokens, captcha answers,
-  session cookies, SMTP/calendar/notification secrets, portal raw payloads,
-  PAN/TAN/GSTIN, email addresses, e-Proceedings join links, VC passwords,
-  recordings and download URLs are masked or removed. Local absolute paths
-  (such as download folders and output files) become `[local path]`; files are
-  described by relative path and metadata only.
+- **Redaction by default.** Tool results are redacted recursively before they
+  leave the server and before they are audited. Passwords, DOB, tokens, captcha
+  answers, session cookies, SMTP/calendar/notification secrets, portal raw
+  payloads, PAN/TAN/GSTIN, email addresses, e-Proceedings join links, VC
+  passwords, recordings and download URLs are masked or removed. Local absolute
+  paths (such as download folders and output files) become `[local path]`; files
+  are described by relative path and metadata only.
+- **Opt-in full data access.** The vault setting `mcp_allow_full_data`
+  (**Trusted agent full data access**, off by default, same toggle in desktop and
+  web Settings) or the CLI flag `--full-data` disables result redaction for that
+  server process. It is intended only for locally running, trusted agents that
+  need raw client data. It is checked live on each call, does not change write
+  permissions, and takes effect again immediately when turned off. Tool errors'
+  `details` also bypass redaction in this mode, but the audit log, `audit_list`
+  and all logged arguments remain redacted.
 - **Audit log.** Every tool call, resource read and failed HTTP authentication
   appends one JSON line to `mcp_audit.jsonl` beside the vault: timestamp,
   action, transport, client label, tool, tier, redacted arguments, outcome,
-  structured error code, duration and result summary. The file rotates to
+  structured error code, duration and result summary. Audit entries stay
+  redacted even when full data access is enabled. The file rotates to
   `mcp_audit.jsonl.1` once it passes 2 MiB. Audit failures never break a tool
   call; `audit_list` shows recent entries.
 - **Jobs.** Long actions (`jobs_start`, `jobs_stop`) use the shared job queue
@@ -380,6 +409,7 @@ without per-file entries. Licence: `mcp==1.30.0` is MIT; see
 | HTTP `421` or `403` | The client is using a hostname or Origin other than `localhost` / `127.0.0.1`; use the loopback URL. |
 | Write tool says `write_mode_disabled` | Turn on **Allow write actions** in Settings -> MCP Server (or start the CLI with `--write`). |
 | Write tool says `confirmation_required` | The client must call again with `"confirm": true` after the user approves. |
+| Results still show masked PAN/email or omit credentials | Sanitized mode is on by default. Enable **Trusted agent full data access** in Settings -> MCP Server (or start the CLI with `--full-data`) only for a trusted local agent. Audit entries stay redacted. |
 | Port already in use or port conflict | Choose a different MCP port (not the web interface port) and apply. |
 | `Unknown folder. Use a folder id from documents_folders.` | Call `documents_folders` first and pass one of the returned folder `id` values. |
 | Token lost | Regenerate it in Settings (or `python -m server.mcp --rotate-token`) and update the client config. |

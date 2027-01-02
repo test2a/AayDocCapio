@@ -135,6 +135,7 @@ class McpUpdate(BaseModel):
     enabled: bool | None = None
     port: int | None = None
     write_enabled: bool | None = None
+    full_data_enabled: bool | None = None
 
 
 class EmailTemplateInput(BaseModel):
@@ -417,6 +418,9 @@ def _public_mcp(ctx) -> dict[str, Any]:
     except ValueError:
         port = 8766
     write_enabled = _bool(vault.get_setting("mcp_write_enabled", False), False)
+    full_data_enabled = _bool(
+        vault.get_setting("mcp_allow_full_data", False), False
+    )
     controller = getattr(ctx, "mcp_controller", None)
     state = None
     if controller is not None:
@@ -429,24 +433,32 @@ def _public_mcp(ctx) -> dict[str, Any]:
         token_configured = bool(get_mcp_token(vault))
     except Exception:
         token_configured = bool(vault.get_setting("mcp_access_token_enc", ""))
+    running = bool(state is not None and state.running)
+    effective_full_data = (
+        bool(state.full_data_enabled) if running else full_data_enabled
+    )
     http_config: dict[str, Any] = {}
     stdio_config: dict[str, Any] = {}
     try:
         from server.mcp.runtime import client_config
-        http_config = client_config(port, transport="http")
-        stdio_config = client_config(port, transport="stdio")
+        http_config = client_config(
+            port, transport="http", full_data=effective_full_data
+        )
+        stdio_config = client_config(
+            port, transport="stdio", full_data=effective_full_data
+        )
     except Exception:
         http_config = {
             "url": f"http://127.0.0.1:{port}/mcp",
             "snippet": "",
             "token_placeholder": "<your MCP access token>",
         }
-    running = bool(state is not None and state.running)
     url = state.url if (state is not None and state.url) else http_config.get("url", "")
     return {
         "enabled": enabled,
         "port": port,
         "write_enabled": write_enabled,
+        "full_data_enabled": full_data_enabled,
         "running": running,
         "host": "127.0.0.1",
         "url": url or f"http://127.0.0.1:{port}/mcp",
@@ -454,6 +466,7 @@ def _public_mcp(ctx) -> dict[str, Any]:
         "effective_write_enabled": (
             bool(state.write_enabled) if running else write_enabled
         ),
+        "effective_full_data_enabled": effective_full_data,
         "token_configured": token_configured,
         "managed": controller is not None,
         "error": str(state.error) if state is not None else "",
@@ -1117,6 +1130,10 @@ def update_mcp_settings(
         vault.update_setting("mcp_port", port)
     if body.write_enabled is not None:
         vault.update_setting("mcp_write_enabled", bool(body.write_enabled))
+    if body.full_data_enabled is not None:
+        vault.update_setting(
+            "mcp_allow_full_data", bool(body.full_data_enabled)
+        )
     if body.enabled is not None:
         vault.update_setting("mcp_enabled", bool(body.enabled))
         if body.enabled:

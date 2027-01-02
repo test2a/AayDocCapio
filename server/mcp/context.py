@@ -21,6 +21,7 @@ DEFAULT_MCP_PORT = 8766
 MCP_ENABLED_KEY = "mcp_enabled"
 MCP_PORT_KEY = "mcp_port"
 MCP_WRITE_KEY = "mcp_write_enabled"
+MCP_FULL_DATA_KEY = "mcp_allow_full_data"
 MCP_TOKEN_KEY = "mcp_access_token_enc"
 
 
@@ -43,10 +44,17 @@ def read_mcp_settings(vault, overrides: dict | None = None) -> dict[str, Any]:
         ),
         False,
     )
+    full_data = _as_bool(
+        overrides.get(
+            "full_data", vault.get_setting(MCP_FULL_DATA_KEY, False)
+        ),
+        False,
+    )
     return {
         "enabled": enabled,
         "port": port,
         "write_enabled": write_enabled,
+        "full_data": full_data,
     }
 
 
@@ -55,6 +63,20 @@ def read_mcp_write_enabled(vault, override: bool | None = None) -> bool:
         return bool(override)
     try:
         return _as_bool(vault.get_setting(MCP_WRITE_KEY, False), False)
+    except Exception:
+        return False
+
+
+def read_mcp_full_data_enabled(vault, override: bool | None = None) -> bool:
+    """Whether trusted agents may receive raw, unsanitized data.
+
+    Off by default. Full-data access is a separate, explicit vault setting so
+    sanitized mode remains the default for every MCP client.
+    """
+    if override is not None:
+        return bool(override)
+    try:
+        return _as_bool(vault.get_setting(MCP_FULL_DATA_KEY, False), False)
     except Exception:
         return False
 
@@ -72,6 +94,7 @@ class McpContext:
         audit: AuditLog | None = None,
         jobs=None,
         write_override: bool | None = None,
+        full_data_override: bool | None = None,
         client_label: str = "",
     ):
         self.vault = vault
@@ -85,6 +108,7 @@ class McpContext:
         self._owned_queue = False
         self._owned_runtime: BackendRuntime | None = None
         self._write_override = write_override
+        self._full_data_override = full_data_override
         self._lock = threading.RLock()
         self._closed = False
 
@@ -94,6 +118,11 @@ class McpContext:
     def write_enabled(self) -> bool:
         """Live value: the Settings toggle applies without a restart."""
         return read_mcp_write_enabled(self.vault, self._write_override)
+
+    @property
+    def full_data_enabled(self) -> bool:
+        """Live value: trusted-agent full-data access, off unless selected."""
+        return read_mcp_full_data_enabled(self.vault, self._full_data_override)
 
     def vault_dir(self) -> str:
         vault_file = getattr(self.vault, "vault_file", "") or ""

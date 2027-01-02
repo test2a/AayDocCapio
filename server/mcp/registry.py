@@ -32,10 +32,12 @@ class ToolError(Exception):
         self.message = str(message or "The action could not be completed.")
         self.details = details
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self, *, redact_details: bool = True) -> dict[str, Any]:
         out: dict[str, Any] = {"code": self.code, "message": self.message}
         if self.details is not None:
-            out["details"] = redact(self.details)
+            out["details"] = (
+                redact(self.details) if redact_details else self.details
+            )
         return out
 
 
@@ -224,7 +226,9 @@ class ToolRegistry:
         tier = spec.tier
 
         def _fail(error: ToolError) -> ToolOutcome:
-            error_payload = error.to_dict()
+            error_payload = error.to_dict(
+                redact_details=not self.ctx.full_data_enabled,
+            )
             self._audit(
                 tool=tool,
                 tier=tier,
@@ -283,7 +287,9 @@ class ToolRegistry:
             ))
 
         try:
-            safe = redact(result)
+            # Full-data mode is an explicit, default-off trusted-agent setting.
+            # The audit log still redacts at its own boundary.
+            safe = result if self.ctx.full_data_enabled else redact(result)
             # Ensure the structured payload is always JSON-serialisable.
             json.dumps(safe, ensure_ascii=False, default=str)
         except Exception:

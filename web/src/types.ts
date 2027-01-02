@@ -1116,11 +1116,13 @@ export interface SettingsMcp {
   enabled: boolean;
   port: number;
   write_enabled: boolean;
+  full_data_enabled: boolean;
   running: boolean;
   host: string;
   url: string;
   connected_clients: number;
   effective_write_enabled: boolean;
+  effective_full_data_enabled: boolean;
   token_configured: boolean;
   managed: boolean;
   error: string;

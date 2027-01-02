@@ -140,7 +140,7 @@ async def _write_flow(http_server):
         # Client create / update / delete with synthetic placeholder data.
         result, payload = await call_tool(
             session, "clients_upsert",
-            {"name": "Second Sample", "pan": "AACCP1234F",
+            {"name": "Second Sample", "pan": "AABCP1235G",
              "dob": "02-02-1991", "password": PASSWORD,
              "email": "second@example.com", "group": "Sample Group",
              "confirm": True},
@@ -149,7 +149,7 @@ async def _write_flow(http_server):
         created = payload["result"]["client"]
         new_id = created["id"]
         assert payload["result"]["action"] == "created"
-        assert created["pan_masked"] == "AACXXXXXXX"
+        assert created["pan_masked"] == "AABXXXXXXX"
         assert_no_secrets(json.dumps(payload), (seeded.root,))
         assert_no_secrets(json.dumps(payload), (EMAIL,))
 

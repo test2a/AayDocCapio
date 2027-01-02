@@ -365,8 +365,11 @@ in desktop Settings or under Settings → Web & plugins; see
   sessions are in memory and must sign in again in token mode after a restart.
   The MCP server settings (`GET/PUT /api/settings/mcp`,
   `POST /api/settings/mcp/rotate-token`, `POST /api/settings/mcp/restart`)
-  return status, the copyable snippet with a token placeholder and live client
-  counts, but never the MCP access token; see [MCP_SERVER.md](MCP_SERVER.md).
+  return status, the copyable snippet with a token placeholder, live client
+  counts and sanitized/full-data mode flags, but never the MCP access token.
+  The **MCP server** web section exposes the opt-in **Trusted agent full data
+  access** toggle (`full_data_enabled`, saved as `mcp_allow_full_data`, off by
+  default); see [MCP_SERVER.md](MCP_SERVER.md).
 
 ## Firewall
 
@@ -755,7 +758,7 @@ is running, `jobs` is empty.
 | POST | `/api/settings/calendar/google/disconnect` | session + CSRF | Revoke and clear Google tokens while leaving the calendar in place |
 | POST | `/api/settings/calendar/google/ensure-calendar` | session + CSRF | Check or create the app Google calendar; returns `google_connect` status |
 | POST | `/api/settings/web/restart` | session + CSRF | Restart the in-process web server after a short delay so saved web settings/plugins apply; returns `503` when no restart callback exists |
-| PUT | `/api/settings/mcp` | session + CSRF | Save MCP `enabled`, `port`, `write_enabled`, apply/restart the in-process MCP server and return the public `mcp` status block (token never returned) |
+| PUT | `/api/settings/mcp` | session + CSRF | Save MCP `enabled`, `port`, `write_enabled`, `full_data_enabled`, apply/restart the in-process MCP server and return the public `mcp` status block (token never returned) |
 | POST | `/api/settings/mcp/rotate-token` | session + CSRF | Replace the MCP access token; returns only `{ok, message}`, never the token |
 | POST | `/api/settings/mcp/restart` | session + CSRF | Restart the in-process MCP server with saved settings; `503` when no MCP controller is attached |
 | POST | `/api/settings/backup/run` | session + CSRF | Run an incremental or forced full backup (`forced_full`), record `last_result` and return `backup_result`; blocked for encrypted repositories or active jobs |

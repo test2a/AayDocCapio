@@ -27,11 +27,17 @@ such as Claude Desktop, Cursor and VS Code support different transports.
    encrypted as `mcp_access_token_enc`, rotated from Settings or the CLI, and
    never returned by the web API, logs or audit log. Stdio trusts its local
    parent process.
-4. **Redaction at the boundary.** Every tool result is redacted recursively
-   before it is returned or audited: secrets, DOB, tokens, cookies, portal raw
-   payloads, PAN/TAN/GSTIN, emails, e-Proceedings links/passwords/recordings,
-   download URLs and local absolute paths are masked or removed. Files are
-   described by relative path and metadata only.
+4. **Redaction at the boundary, with an explicit opt-in.** By default every
+   tool result is redacted recursively before it is returned or audited:
+   secrets, DOB, tokens, cookies, portal raw payloads, PAN/TAN/GSTIN, emails,
+   e-Proceedings links/passwords/recordings, download URLs and local absolute
+   paths are masked or removed. Files are described by relative path and
+   metadata only. For trusted local agents only, the default-off vault setting
+   `mcp_allow_full_data` (desktop/web Settings -> **Trusted agent full data
+   access**) or the CLI flag `--full-data` turns off result redaction so raw PII,
+   credentials, absolute paths and portal details can be returned. The mode is
+   evaluated live per call, never changes write permissions, and the audit log,
+   `audit_list` and logged arguments always stay redacted.
 5. **Append-only audit.** Tool calls, resource reads and failed HTTP
    authentication append JSON lines to `mcp_audit.jsonl` beside the vault with
    redacted arguments, outcome, error code, duration and transport. It rotates
@@ -53,7 +59,11 @@ such as Claude Desktop, Cursor and VS Code support different transports.
 - **Raw Playwright, filesystem or credential tools** - not exposed; tools return
   safe projections and use existing service functions only.
 - **Returning raw tool data and redacting in the UI** - too easy to leak in
-  logs, audit or alternate clients; redaction happens once in the server.
+  logs, audit or alternate clients; redaction happens once in the server unless
+  the user explicitly enables full data access for trusted agents.
+- **Making full data access the default or enabling it through a normal tool
+  call** - the default must stay sanitized; full access requires a separate
+  setting or CLI flag the user turns on locally, and the audit remains redacted.
 
 ## Implications
 

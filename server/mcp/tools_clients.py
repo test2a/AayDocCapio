@@ -75,38 +75,55 @@ def require_client(vault, client_id: str) -> dict[str, Any]:
     return client
 
 
-def _public_client(record: dict[str, Any]) -> dict[str, Any]:
+def _public_client(record: dict[str, Any], *, full: bool = False) -> dict[str, Any]:
     data = clients_router._public_client(record)
     data["pan_masked"] = mask_pan(data.get("pan"))
+    if full:
+        # Trusted-agent full-data mode: expose raw credentials/DOB as stored.
+        for key in ("dob", "password", "gst_password", "tds_password"):
+            data[key] = str(record.get(key) or "")
     return data
 
 
-def _client_summary(record: dict[str, Any]) -> dict[str, Any]:
-    full = _public_client(record)
-    return {
-        "id": full["id"],
-        "name": full["name"],
-        "pan": full["pan"],
-        "pan_masked": full["pan_masked"],
-        "id_type": full["id_type"],
-        "email": full["email"],
-        "group": full["group"],
-        "enable_income_tax": full["enable_income_tax"],
-        "enable_gst": full["enable_gst"],
-        "enable_tds": full["enable_tds"],
-        "has_it_credential": full["has_it_credential"],
-        "has_gst_credential": full["has_gst_credential"],
-        "has_tds_credential": full["has_tds_credential"],
-        "has_birth_date": full["has_birth_date"],
-        "credential_invalid": full["credential_invalid"],
+def _client_summary(record: dict[str, Any], *, full: bool = False) -> dict[str, Any]:
+    data = _public_client(record, full=full)
+    summary = {
+        "id": data["id"],
+        "name": data["name"],
+        "pan": data["pan"],
+        "pan_masked": data["pan_masked"],
+        "id_type": data["id_type"],
+        "email": data["email"],
+        "group": data["group"],
+        "enable_income_tax": data["enable_income_tax"],
+        "enable_gst": data["enable_gst"],
+        "enable_tds": data["enable_tds"],
+        "has_it_credential": data["has_it_credential"],
+        "has_gst_credential": data["has_gst_credential"],
+        "has_tds_credential": data["has_tds_credential"],
+        "has_birth_date": data["has_birth_date"],
+        "credential_invalid": data["credential_invalid"],
     }
+    if full:
+        for key in (
+            "dob", "password", "cc", "gst_username", "gst_password",
+            "tds_username", "tds_password",
+        ):
+            summary[key] = data[key]
+    return summary
 
 
-def _job_public(record: dict[str, Any] | None, *, include_logs: bool = False) -> dict[str, Any]:
+def _job_public(
+    record: dict[str, Any] | None,
+    *,
+    include_logs: bool = False,
+    full: bool = False,
+) -> dict[str, Any]:
     if not isinstance(record, dict):
         return {}
     data = dict(record)
-    data.pop("output_dir", None)
+    if not full:
+        data.pop("output_dir", None)
     if not include_logs:
         data.pop("logs", None)
     return data
@@ -138,6 +155,7 @@ def tool_system_info(ctx, args: dict[str, Any]) -> dict[str, Any]:
         "version": ctx.version,
         "transport": ctx.transport,
         "write_actions_enabled": bool(ctx.write_enabled),
+        "full_data_enabled": bool(ctx.full_data_enabled),
         "capabilities": {
             "tools": True,
             "resources": True,
@@ -161,6 +179,7 @@ def status_payload(ctx) -> dict[str, Any]:
         "transport": ctx.transport,
         "connection": ctx.transport,
         "write_actions_enabled": bool(ctx.write_enabled),
+        "full_data_enabled": bool(ctx.full_data_enabled),
         "jobs_active": active,
         "jobs_queued": queued,
     }
@@ -176,11 +195,12 @@ def tool_clients_list(ctx, args: dict[str, Any]) -> dict[str, Any]:
     query = str(args.get("query") or "").strip().lower()
     limit = int(args.get("limit") or 100)
     limit = max(1, min(limit, 500))
+    full = bool(ctx.full_data_enabled)
     rows: list[dict[str, Any]] = []
     for record in ctx.vault.get_all_assessees():
         if not isinstance(record, dict):
             continue
-        summary = _client_summary(record)
+        summary = _client_summary(record, full=full)
         if query:
             haystack = " ".join([
                 summary["id"],
@@ -210,7 +230,7 @@ def tool_clients_get(ctx, args: dict[str, Any]) -> dict[str, Any]:
             break
     if found is None:
         raise ToolError(NOT_FOUND, "Client not found.")
-    summary = _client_summary(found)
+    summary = _client_summary(found, full=bool(ctx.full_data_enabled))
     summary["has_gst_username"] = bool(str(found.get("gst_username") or ""))
     summary["has_tds_username"] = bool(str(found.get("tds_username") or ""))
     return {"client": summary}
@@ -220,32 +240,46 @@ def tool_clients_get(ctx, args: dict[str, Any]) -> dict[str, Any]:
 # Read tools: documents
 # ---------------------------------------------------------------------------
 
-def _safe_folders(root: str, client: dict[str, Any]) -> list[dict[str, Any]]:
+def _safe_folders(
+    root: str,
+    client: dict[str, Any],
+    *,
+    full: bool = False,
+) -> list[dict[str, Any]]:
     """Folder rows with a safe, client-relative id instead of the disk path.
 
     The core API returns ids that include the client folder name (which
     contains the PAN). Those would be masked by redaction and unusable as
-    input, so MCP exposes only the folder name relative to the client folder.
+    input, so MCP exposes only the folder name relative to the client folder
+    in sanitized mode. Full-data mode returns the raw disk id and client
+    folder name instead.
     """
     rows: list[dict[str, Any]] = []
     used: dict[str, int] = {}
     for item in _call(list_folders, root, client):
         folder_name = str(item.get("folder_name") or "")
         client_folder = str(item.get("client_folder") or "")
-        direct = folder_name == client_folder
-        base_id = "Other files" if direct else (folder_name or "folder")
-        count = used.get(base_id, 0) + 1
-        used[base_id] = count
-        public_id = base_id if count == 1 else f"{base_id} ({count})"
-        rows.append({
+        disk_id = str(item.get("id") or "")
+        if full:
+            public_id = disk_id
+        else:
+            direct = folder_name == client_folder
+            base_id = "Other files" if direct else (folder_name or "folder")
+            count = used.get(base_id, 0) + 1
+            used[base_id] = count
+            public_id = base_id if count == 1 else f"{base_id} ({count})"
+        row = {
             "id": public_id,
             "label": str(item.get("label") or ""),
             "folder_name": folder_name,
             "file_count": int(item.get("file_count") or 0),
             "total_size": int(item.get("total_size") or 0),
             "total_size_label": str(item.get("total_size_label") or ""),
-            "_disk_id": str(item.get("id") or ""),
-        })
+            "_disk_id": disk_id,
+        }
+        if full:
+            row["client_folder"] = client_folder
+        rows.append(row)
     return rows
 
 
@@ -254,7 +288,7 @@ def tool_documents_folders(ctx, args: dict[str, Any]) -> dict[str, Any]:
     root = download_root(ctx.vault)
     rows = [
         {key: value for key, value in row.items() if not key.startswith("_")}
-        for row in _safe_folders(root, client)
+        for row in _safe_folders(root, client, full=bool(ctx.full_data_enabled))
     ]
     return {"folders": rows, "count": len(rows)}
 
@@ -263,7 +297,7 @@ def tool_documents_list(ctx, args: dict[str, Any]) -> dict[str, Any]:
     client = require_client(ctx.vault, args.get("client_id", ""))
     root = download_root(ctx.vault)
     folder = str(args.get("folder") or "").strip()
-    rows = _safe_folders(root, client)
+    rows = _safe_folders(root, client, full=bool(ctx.full_data_enabled))
     if not rows:
         raise ToolError(NOT_FOUND, "No download folder was found for this client.")
     if not folder:
@@ -364,6 +398,7 @@ def tool_activity_get(ctx, args: dict[str, Any]) -> dict[str, Any]:
     limit = int(args.get("limit") or 100)
     limit = max(1, min(limit, 500))
 
+    full = bool(ctx.full_data_enabled)
     email_log: list[str] = []
     try:
         from automation import emailer
@@ -371,7 +406,8 @@ def tool_activity_get(ctx, args: dict[str, Any]) -> dict[str, Any]:
         path = emailer._email_log_path()
         with open(path, "r", encoding="utf-8", errors="ignore") as fh:
             lines = fh.read().splitlines()
-        email_log = [redact_text(line) for line in lines[-limit:]]
+        recent = lines[-limit:]
+        email_log = recent if full else [redact_text(line) for line in recent]
     except Exception:
         email_log = []
 
@@ -379,7 +415,7 @@ def tool_activity_get(ctx, args: dict[str, Any]) -> dict[str, Any]:
     if ctx.has_jobs():
         try:
             listed = ctx.jobs_queue().list_jobs(limit=min(limit, 50))
-            job_list = [_job_public(item) for item in listed]
+            job_list = [_job_public(item, full=full) for item in listed]
         except Exception:
             job_list = []
     return {"email_log": email_log, "jobs": job_list, "count": len(job_list)}
@@ -392,7 +428,8 @@ def tool_jobs_list(ctx, args: dict[str, Any]) -> dict[str, Any]:
         return {"jobs": [], "count": 0, "queue_ready": False}
     queue = ctx.jobs_queue()
     listed = queue.list_jobs(limit=limit)
-    rows = [_job_public(item) for item in listed]
+    full = bool(ctx.full_data_enabled)
+    rows = [_job_public(item, full=full) for item in listed]
     return {"jobs": rows, "count": len(rows), "queue_ready": True}
 
 
@@ -406,7 +443,13 @@ def tool_jobs_get(ctx, args: dict[str, Any]) -> dict[str, Any]:
     record = ctx.jobs_queue().get(job_id, include_logs=include_logs)
     if record is None:
         raise ToolError(NOT_FOUND, "Job not found.")
-    return {"job": _job_public(record, include_logs=include_logs)}
+    return {
+        "job": _job_public(
+            record,
+            include_logs=include_logs,
+            full=bool(ctx.full_data_enabled),
+        )
+    }
 
 
 def tool_audit_list(ctx, args: dict[str, Any]) -> dict[str, Any]:
@@ -449,13 +492,15 @@ def tool_jobs_start(ctx, args: dict[str, Any]) -> dict[str, Any]:
         output_dir = jobs_router._output_dir(ctx.vault)
     except Exception:
         output_dir = ""
+    full = bool(ctx.full_data_enabled)
     rows = []
     for client in clients:
         cid = str(client.get("id") or "")
         name = str(client.get("name") or "")
-        pan_masked = jobs_router._mask_pan(str(client.get("pan") or ""))
+        pan = str(client.get("pan") or "")
+        pan_masked = jobs_router._mask_pan(pan)
         for year_label in year_labels:
-            rows.append({
+            row = {
                 "id": f"{cid}::{year_label}",
                 "client_id": cid,
                 "name": name,
@@ -463,7 +508,10 @@ def tool_jobs_start(ctx, args: dict[str, Any]) -> dict[str, Any]:
                 "year_label": year_label,
                 "status": "Waiting",
                 "terminal": False,
-            })
+            }
+            if full:
+                row["pan"] = pan
+            rows.append(row)
     job = queue.submit(
         kind="download",
         params={
@@ -477,7 +525,7 @@ def tool_jobs_start(ctx, args: dict[str, Any]) -> dict[str, Any]:
         output_dir=output_dir,
         message="Waiting to start.",
     )
-    return {"job": _job_public(job)}
+    return {"job": _job_public(job, full=full)}
 
 
 def tool_jobs_stop(ctx, args: dict[str, Any]) -> dict[str, Any]:
@@ -489,7 +537,7 @@ def tool_jobs_stop(ctx, args: dict[str, Any]) -> dict[str, Any]:
     job = ctx.jobs_queue().stop(job_id)
     if job is None:
         raise ToolError(NOT_FOUND, "Job not found.")
-    return {"job": _job_public(job)}
+    return {"job": _job_public(job, full=bool(ctx.full_data_enabled))}
 
 
 def tool_drafts_create(ctx, args: dict[str, Any]) -> dict[str, Any]:
@@ -594,7 +642,10 @@ def tool_clients_upsert(ctx, args: dict[str, Any]) -> dict[str, Any]:
     if saved is None:
         raise ToolError(UNAVAILABLE, "Client was saved but could not be loaded.")
     action = "updated" if existing is not None else "created"
-    return {"client": _client_summary(saved), "action": action}
+    return {
+        "client": _client_summary(saved, full=bool(ctx.full_data_enabled)),
+        "action": action,
+    }
 
 
 def tool_clients_delete(ctx, args: dict[str, Any]) -> dict[str, Any]:
@@ -653,7 +704,10 @@ def _register_client_tools(registry: ToolRegistry) -> None:
     registry.register(ToolSpec(
         name="system_info",
         title="System info",
-        description="Return the MCP server name, version, transport and write-mode state.",
+        description=(
+            "Return the MCP server name, version, transport, write-mode and "
+            "full-data state."
+        ),
         tier="read",
         input_schema=object_schema({}),
         handler=tool_system_info,
@@ -662,8 +716,8 @@ def _register_client_tools(registry: ToolRegistry) -> None:
         name="server_status",
         title="Server status",
         description=(
-            "Return the live MCP status: version, transport, write-mode state, "
-            "job counts and the names of available tools."
+            "Return the live MCP status: version, transport, write-mode and "
+            "full-data state, job counts and the names of available tools."
         ),
         tier="read",
         input_schema=object_schema({}),
@@ -673,8 +727,10 @@ def _register_client_tools(registry: ToolRegistry) -> None:
         name="clients_list",
         title="List clients",
         description=(
-            "List clients from the local vault with masked PAN and email. "
-            "Search by name, PAN, group or id. Passwords and birth dates are never returned."
+            "List clients from the local vault. Sanitized by default (masked PAN "
+            "and email; passwords and birth dates omitted). When trusted-agent "
+            "full data access is enabled, raw identifiers and credentials are "
+            "returned. Search by name, PAN, group or id."
         ),
         tier="read",
         input_schema=object_schema({
@@ -695,7 +751,11 @@ def _register_client_tools(registry: ToolRegistry) -> None:
     registry.register(ToolSpec(
         name="clients_get",
         title="Get client",
-        description="Return one client by id with masked PAN and email.",
+        description=(
+            "Return one client by id. Masked identifiers by default; raw "
+            "identifiers and credentials when trusted-agent full data access "
+            "is enabled."
+        ),
         tier="read",
         input_schema=object_schema(
             {"client_id": {**_CLIENT_ID, "description": "Client id from clients_list."}},
@@ -770,8 +830,9 @@ def _register_client_tools(registry: ToolRegistry) -> None:
         name="activity_get",
         title="Activity log",
         description=(
-            "Return the recent email log lines and recent download jobs, "
-            "with identifiers and secrets redacted."
+            "Return the recent email log lines and recent download jobs. "
+            "Identifiers and secrets are redacted unless trusted-agent full "
+            "data access is enabled."
         ),
         tier="read",
         input_schema=object_schema({
@@ -803,7 +864,8 @@ def _register_client_tools(registry: ToolRegistry) -> None:
         name="jobs_get",
         title="Get job",
         description=(
-            "Return one job with progress, per-row status and optionally redacted logs. "
+            "Return one job with progress, per-row status and optionally logs "
+            "(redacted unless trusted-agent full data access is enabled). "
             "Use this to monitor a long download started with jobs_start."
         ),
         tier="read",
@@ -812,7 +874,10 @@ def _register_client_tools(registry: ToolRegistry) -> None:
                        "description": "Job id returned by jobs_start or jobs_list."},
             "logs": {
                 "type": "boolean",
-                "description": "Include recent job log lines (redacted).",
+                "description": (
+                    "Include recent job log lines (redacted unless full data "
+                    "access is enabled)."
+                ),
             },
         }, required=["job_id"]),
         handler=tool_jobs_get,

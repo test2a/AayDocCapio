@@ -658,6 +658,7 @@ export const api = {
     enabled?: boolean;
     port?: number;
     write_enabled?: boolean;
+    full_data_enabled?: boolean;
   }): Promise<SettingsResponse> {
     return request<SettingsResponse>("/api/settings/mcp", {
       method: "PUT",

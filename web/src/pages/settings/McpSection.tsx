@@ -19,6 +19,7 @@ export function McpSection({ mcp }: { mcp: SettingsMcp }) {
   const [enabled, setEnabled] = useState(mcp.enabled);
   const [port, setPort] = useState(mcp.port);
   const [writeEnabled, setWriteEnabled] = useState(mcp.write_enabled);
+  const [fullDataEnabled, setFullDataEnabled] = useState(mcp.full_data_enabled);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
 
@@ -26,11 +27,16 @@ export function McpSection({ mcp }: { mcp: SettingsMcp }) {
     setEnabled(mcp.enabled);
     setPort(mcp.port);
     setWriteEnabled(mcp.write_enabled);
+    setFullDataEnabled(mcp.full_data_enabled);
   }, [mcp]);
 
   const mutation = useSettingsMutation(
-    (body: { enabled?: boolean; port?: number; write_enabled?: boolean }) =>
-      api.updateSettingsMcp(body),
+    (body: {
+      enabled?: boolean;
+      port?: number;
+      write_enabled?: boolean;
+      full_data_enabled?: boolean;
+    }) => api.updateSettingsMcp(body),
   );
 
   const rotateMutation = useMutation({
@@ -76,6 +82,11 @@ export function McpSection({ mcp }: { mcp: SettingsMcp }) {
               <Badge variant="warning">Write actions allowed</Badge>
             ) : (
               <Badge variant="outline">Read-only</Badge>
+            )}
+            {mcp.effective_full_data_enabled ? (
+              <Badge variant="warning">Raw data (full access)</Badge>
+            ) : (
+              <Badge variant="outline">PII sanitized</Badge>
             )}
             {mcp.token_configured ? (
               <Badge variant="success">Access token ready</Badge>
@@ -141,7 +152,26 @@ export function McpSection({ mcp }: { mcp: SettingsMcp }) {
                 setFeedback(null);
               }}
             />
+            <CheckboxField
+              id="mcp-full-data-enabled"
+              label="Trusted agent full data access"
+              description="Return raw data without PII sanitization (passwords, DOB, PAN, email, raw portal fields and local paths). Off by default."
+              checked={fullDataEnabled}
+              onChange={(checked) => {
+                setFullDataEnabled(checked);
+                setFeedback(null);
+              }}
+            />
           </div>
+          {fullDataEnabled ? (
+            <Alert variant="warning">
+              <AlertTitle>Raw data returned to MCP clients</AlertTitle>
+              <AlertDescription>
+                Tool results are returned without PII sanitization. Enable this
+                only for trusted agents. The MCP audit log stays redacted.
+              </AlertDescription>
+            </Alert>
+          ) : null}
           {writeEnabled ? (
             <Alert variant="warning">
               <AlertTitle>Write actions allowed</AlertTitle>
@@ -162,7 +192,12 @@ export function McpSection({ mcp }: { mcp: SettingsMcp }) {
             onClick={() => {
               setFeedback(null);
               mutation.mutate(
-                { enabled, port, write_enabled: writeEnabled },
+                {
+                  enabled,
+                  port,
+                  write_enabled: writeEnabled,
+                  full_data_enabled: fullDataEnabled,
+                },
                 {
                   onSuccess: (data) => {
                     const next = data.mcp;

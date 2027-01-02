@@ -23,12 +23,14 @@ RESOURCE_URIS = (
     (
         "aaydoc://capabilities",
         "AayDocCapio capabilities",
-        "Server version, write-mode state and the available tools with tiers.",
+        "Server version, write-mode and full-data state and the available "
+        "tools with tiers.",
     ),
     (
         "aaydoc://clients",
         "Client list",
-        "Masked client records stored in the local vault.",
+        "Client records stored in the local vault (masked unless trusted-agent "
+        "full data access is enabled).",
     ),
     (
         "aaydoc://jobs",
@@ -38,17 +40,20 @@ RESOURCE_URIS = (
     (
         "aaydoc://status",
         "Server status",
-        "MCP server transport, version, write mode and running state.",
+        "MCP server transport, version, write mode, full-data mode and "
+        "running state.",
     ),
 )
 
 INSTRUCTIONS = (
     "Local AayDocCapio MCP server. Read-only tools are always available and "
-    "return masked personal identifiers. Write and destructive tools need "
-    "write mode turned on in Settings > MCP Server and must be called with "
-    "confirm: true after the user has agreed. Errors are returned as "
-    "structured JSON with an error code. Long downloads run as jobs that can "
-    "be monitored with jobs_get and stopped with jobs_stop."
+    "return masked personal identifiers by default. When the user enables "
+    "trusted-agent full data access in Settings > MCP Server (or starts the "
+    "CLI with --full-data), tool results return raw data without sanitization. "
+    "Write and destructive tools need write mode turned on in Settings > MCP "
+    "Server and must be called with confirm: true after the user has agreed. "
+    "Errors are returned as structured JSON with an error code. Long downloads "
+    "run as jobs that can be monitored with jobs_get and stopped with jobs_stop."
 )
 
 
@@ -134,6 +139,7 @@ def build_mcp_server(ctx) -> Server:
                     "server": SERVER_NAME,
                     "version": ctx.version,
                     "write_actions_enabled": bool(ctx.write_enabled),
+                    "full_data_enabled": bool(ctx.full_data_enabled),
                     "tools": [
                         {
                             "name": spec.name,
@@ -169,7 +175,7 @@ def build_mcp_server(ctx) -> Server:
                 pass
             raise ValueError(f"Unknown resource: {uri_text}") from None
 
-        safe = redact(payload)
+        safe = payload if ctx.full_data_enabled else redact(payload)
         try:
             ctx.audit.record(
                 action="resource_read",

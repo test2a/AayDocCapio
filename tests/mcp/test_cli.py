@@ -190,3 +190,23 @@ def test_print_config_uses_saved_port_setting(seeded):
         seeded.vault_path, "--print-config", "--transport", "http")
     assert result.returncode == 0, result.stderr
     assert ":9100/mcp" in result.stdout
+
+
+def test_print_config_full_data_adds_flag_only_when_selected(seeded):
+    default = _run_cli(seeded.vault_path, "--print-config")
+    assert default.returncode == 0, default.stderr
+    default_args = json.loads(default.stdout)["mcpServers"]["aaydoc-capio"]["args"]
+    assert "--full-data" not in default_args
+
+    explicit = _run_cli(
+        seeded.vault_path, "--print-config", "--full-data")
+    assert explicit.returncode == 0, explicit.stderr
+    explicit_args = json.loads(
+        explicit.stdout)["mcpServers"]["aaydoc-capio"]["args"]
+    assert "--full-data" in explicit_args
+
+    seeded.vault.update_setting("mcp_allow_full_data", True)
+    saved = _run_cli(seeded.vault_path, "--print-config")
+    assert saved.returncode == 0, saved.stderr
+    saved_args = json.loads(saved.stdout)["mcpServers"]["aaydoc-capio"]["args"]
+    assert "--full-data" in saved_args

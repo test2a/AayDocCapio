@@ -210,7 +210,7 @@ def test_redaction_masks_credentials_identifiers_and_paths():
         "name": "Sample Client",
         "pan": "AABCP1234F",
         "gstin": "00AAAAA0000A0Z0",
-        "tan": "AAAAA1234A",
+        "tan": "ABCD12345E",
         "email": "client@example.com",
         "password": "testpass",
         "dob": "01-01-1990",
@@ -237,7 +237,7 @@ def test_redaction_masks_credentials_identifiers_and_paths():
     assert "encrypted-token" not in text
     assert "AABCP1234F" not in text
     assert "00AAAAA0000A0Z0" not in text
-    assert "AAAAA1234A" not in text
+    assert "ABCD12345E" not in text
     assert "client@example.com" not in text
     assert "C:/Users/Sample/Downloads" not in text
     assert "abcdef123456" not in text

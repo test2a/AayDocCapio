@@ -110,7 +110,7 @@ def tool_gst_overview(ctx, args: dict[str, Any]) -> dict[str, Any]:
         if str(window.gstin or "").strip()
     })
     returns = [data for _key, data in return_rows]
-    return {
+    payload = {
         "client_id": str(client.get("id") or ""),
         "fy": query_fy,
         "fy_choices": fy_choices,
@@ -120,6 +120,9 @@ def tool_gst_overview(ctx, args: dict[str, Any]) -> dict[str, Any]:
         "reports": reports,
         "counts": {"returns": len(returns), "ledgers": len(ledgers)},
     }
+    if ctx.full_data_enabled:
+        payload["client_dir"] = client_dir
+    return payload
 
 
 def tool_gst_return_preview(ctx, args: dict[str, Any]) -> dict[str, Any]:
@@ -240,6 +243,8 @@ def tool_gst_report(ctx, args: dict[str, Any]) -> dict[str, Any]:
     data["fy"] = fiscal.key
     data["gstin"] = chosen
     data["client_id"] = str(client.get("id") or "")
+    if ctx.full_data_enabled:
+        data["client_dir"] = client_dir
     return {"report": data}
 
 
@@ -339,6 +344,8 @@ def tool_computation_get(ctx, args: dict[str, Any]) -> dict[str, Any]:
         "label": option["label"],
         "coverage": coverage_data,
     }
+    if ctx.full_data_enabled:
+        base["ay_dir"] = ay_dir
     if not coverage.itr_json:
         return {
             **base,
@@ -484,7 +491,7 @@ def tool_challans_list(ctx, args: dict[str, Any]) -> dict[str, Any]:
             continue
         filename = tax_router._text(record.get("filename")) or rel.rsplit("/", 1)[-1]
         client_name = mapped_name or tax_router._text(record.get("client_name"))
-        challans.append({
+        row = {
             "rel_path": rel,
             "filename": filename,
             "client_id": mapped_id,
@@ -496,7 +503,10 @@ def tool_challans_list(ctx, args: dict[str, Any]) -> dict[str, Any]:
             "payment_type": tax_router._text(record.get("payment_type")),
             "size_label": format_size(record.get("size", 0)),
             "modified": format_timestamp(record.get("mtime")),
-        })
+        }
+        if ctx.full_data_enabled:
+            row["path"] = tax_router._text(record.get("path"))
+        challans.append(row)
         if len(challans) >= limit:
             break
     return {"challans": challans, "count": len(challans)}
@@ -512,23 +522,24 @@ def tool_proceedings_list(ctx, args: dict[str, Any]) -> dict[str, Any]:
     limit = int(args.get("limit") or 100)
     limit = max(1, min(limit, 500))
 
+    full = bool(ctx.full_data_enabled)
     out: list[dict[str, Any]] = []
     if module in ("all", "income_tax"):
         eproc_cases = _call(proceedings_router._load_eproc_cases, ctx)
         for case in eproc_cases:
-            item = _strip_keys(
-                proceedings_router._eproc_case_dict(case, eproc_cases),
-                _EXTRA_STRIP_KEYS,
-            )
+            item = proceedings_router._eproc_case_dict(case, eproc_cases)
+            if full:
+                item["proc_dir"] = str(getattr(case, "proc_dir", "") or "")
+            else:
+                item = _strip_keys(item, _EXTRA_STRIP_KEYS)
             item = {"module": "income_tax", **item}
             out.append(item)
     if module in ("all", "gst"):
         gst_cases = _call(proceedings_router._load_gst_cases, ctx)
         for case in gst_cases:
-            item = _strip_keys(
-                proceedings_router._gst_case_dict(case),
-                _EXTRA_STRIP_KEYS,
-            )
+            item = proceedings_router._gst_case_dict(case)
+            if not full:
+                item = _strip_keys(item, _EXTRA_STRIP_KEYS)
             item = {"module": "gst", **item}
             out.append(item)
 
@@ -566,7 +577,8 @@ def register_workspace_tools(registry: ToolRegistry) -> None:
         title="GST overview",
         description=(
             "List stored GST returns and ledger windows for a client, with the "
-            "available GST reconciliation report types. Identifiers are masked."
+            "available GST reconciliation report types. Identifiers are masked "
+            "unless trusted-agent full data access is enabled."
         ),
         tier="read",
         input_schema=object_schema({
@@ -675,7 +687,8 @@ def register_workspace_tools(registry: ToolRegistry) -> None:
         title="Income tax return status",
         description=(
             "Return saved income tax return filing status rows, optionally filtered "
-            "by assessment year or client. PAN is masked."
+            "by assessment year or client. PAN is masked unless trusted-agent "
+            "full data access is enabled."
         ),
         tier="read",
         input_schema=object_schema({
@@ -712,7 +725,8 @@ def register_workspace_tools(registry: ToolRegistry) -> None:
         title="List proceedings",
         description=(
             "List saved Income Tax e-proceedings and GST proceedings cases. Portal "
-            "links, passwords and recordings are removed."
+            "links, passwords and recordings are removed unless trusted-agent "
+            "full data access is enabled."
         ),
         tier="read",
         input_schema=object_schema({

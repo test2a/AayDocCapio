@@ -28,6 +28,8 @@ class FakeMcpController:
         enabled = bool(self.vault.get_setting("mcp_enabled", False))
         port = int(self.vault.get_setting("mcp_port", 8766))
         write_enabled = bool(self.vault.get_setting("mcp_write_enabled", False))
+        full_data_enabled = bool(
+            self.vault.get_setting("mcp_allow_full_data", False))
         self.state = McpServerState(
             enabled=enabled,
             running=enabled,
@@ -36,6 +38,7 @@ class FakeMcpController:
             url=f"http://127.0.0.1:{port}/mcp" if enabled else "",
             connected_clients=2 if enabled else 0,
             write_enabled=write_enabled if enabled else False,
+            full_data_enabled=full_data_enabled if enabled else False,
         )
         return self.state
 
@@ -59,6 +62,8 @@ def test_settings_exposes_mcp_without_token(build_client, vault):
     assert mcp["enabled"] is False
     assert mcp["port"] == 8766
     assert mcp["write_enabled"] is False
+    assert mcp["full_data_enabled"] is False
+    assert mcp["effective_full_data_enabled"] is False
     assert mcp["running"] is False
     assert mcp["host"] == "127.0.0.1"
     assert mcp["url"] == "http://127.0.0.1:8766/mcp"
@@ -80,7 +85,12 @@ def test_put_mcp_settings_saves_and_restarts_controller(build_client, vault):
     response = client.put(
         "/api/settings/mcp",
         headers=REQUEST_HEADERS,
-        json={"enabled": True, "port": 8877, "write_enabled": True},
+        json={
+            "enabled": True,
+            "port": 8877,
+            "write_enabled": True,
+            "full_data_enabled": True,
+        },
     )
     assert response.status_code == 200, response.text
     data = response.json()
@@ -88,6 +98,8 @@ def test_put_mcp_settings_saves_and_restarts_controller(build_client, vault):
     assert mcp["enabled"] is True
     assert mcp["port"] == 8877
     assert mcp["write_enabled"] is True
+    assert mcp["full_data_enabled"] is True
+    assert mcp["effective_full_data_enabled"] is True
     assert mcp["running"] is True
     assert mcp["url"] == "http://127.0.0.1:8877/mcp"
     assert mcp["connected_clients"] == 2
@@ -100,6 +112,7 @@ def test_put_mcp_settings_saves_and_restarts_controller(build_client, vault):
     assert vault.get_setting("mcp_enabled", False) is True
     assert int(vault.get_setting("mcp_port", 0)) == 8877
     assert vault.get_setting("mcp_write_enabled", False) is True
+    assert vault.get_setting("mcp_allow_full_data", False) is True
     token = get_mcp_token(vault)
     assert token and token not in response.text
     assert "Bearer <your MCP access token>" in mcp["snippet"]
@@ -112,6 +125,7 @@ def test_put_mcp_settings_saves_and_restarts_controller(build_client, vault):
     )
     assert response.status_code == 200, response.text
     assert response.json()["mcp"]["write_enabled"] is False
+    assert response.json()["mcp"]["full_data_enabled"] is True
     assert response.json()["mcp"]["port"] == 8877
     assert controller.restart_calls == 2
 

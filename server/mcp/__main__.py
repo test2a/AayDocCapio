@@ -5,6 +5,7 @@
 Usage:
     python -m server.mcp                       # stdio transport (default)
     python -m server.mcp --transport http      # Streamable HTTP on 127.0.0.1
+    python -m server.mcp --full-data           # raw data for trusted agents
     python -m server.mcp --print-config
     python -m server.mcp --show-token
     python -m server.mcp --rotate-token
@@ -40,8 +41,8 @@ def build_parser() -> argparse.ArgumentParser:
         prog="python -m server.mcp",
         description=(
             "Run the AayDocCapio local MCP server. Share the vault with the "
-            "desktop app; read-only by default; writes need write mode and "
-            "confirm: true."
+            "desktop app; read-only and PII-sanitized by default; writes need "
+            "write mode and confirm: true."
         ),
     )
     parser.add_argument(
@@ -70,6 +71,15 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Allow write and destructive tools for this run. Each call still "
             "needs confirm: true."
+        ),
+    )
+    parser.add_argument(
+        "--full-data",
+        action="store_true",
+        help=(
+            "Trusted-agent mode: return raw data without PII sanitization "
+            "(passwords, DOB, PAN/email, raw portal fields and local paths). "
+            "The audit log stays redacted. Off by default."
         ),
     )
     parser.add_argument(
@@ -140,25 +150,35 @@ def _overrides_from_args(args: argparse.Namespace) -> dict[str, Any]:
         overrides["port"] = args.port
     if args.write:
         overrides["write_enabled"] = True
+    if args.full_data:
+        overrides["full_data"] = True
     return overrides
 
 
 def _print_config(args: argparse.Namespace, vault) -> int:
     transport = args.transport
     port = args.port
-    if port is None:
-        try:
-            port = int(read_mcp_settings(vault)["port"])
-        except Exception:
+    full_data = bool(getattr(args, "full_data", False))
+    try:
+        saved = read_mcp_settings(vault)
+        if port is None:
+            port = int(saved["port"])
+        if not full_data:
+            full_data = bool(saved["full_data"])
+    except Exception:
+        if port is None:
             port = DEFAULT_MCP_PORT
-    payload = client_config(int(port), transport=transport)
+    payload = client_config(int(port), transport=transport, full_data=full_data)
     if transport == "stdio" and args.vault:
         # Only include the vault path the user explicitly typed on the CLI.
         config = payload["config"]
-        config["mcpServers"]["aaydoc-capio"]["args"] = [
+        cmd_args = [
             "-m", "server.mcp", "--transport", "stdio",
             "--vault", os.path.abspath(args.vault),
         ]
+        if full_data:
+            cmd_args.append("--full-data")
+        config["mcpServers"]["aaydoc-capio"]["args"] = cmd_args
         payload["snippet"] = json.dumps(config, indent=2)
     print(payload["snippet"], flush=True)
     return 0
@@ -173,6 +193,7 @@ def _run_stdio(vault, args: argparse.Namespace, log) -> int:
         log=log,
         transport="stdio",
         write_override=True if args.write else None,
+        full_data_override=True if args.full_data else None,
         client_label="mcp-stdio",
     )
     server = build_mcp_server(ctx)
@@ -187,8 +208,14 @@ def _run_stdio(vault, args: argparse.Namespace, log) -> int:
 
     log(
         f"[MCP] Starting AayDocCapio MCP server v{__version__} on stdio "
-        f"(write actions {'enabled' if ctx.write_enabled else 'disabled'})."
+        f"(write actions {'enabled' if ctx.write_enabled else 'disabled'}, "
+        f"full data access {'enabled' if ctx.full_data_enabled else 'disabled'})."
     )
+    if ctx.full_data_enabled:
+        log(
+            "[MCP] WARNING: full data access is enabled. Tool results are "
+            "returned without PII sanitization; the audit log stays redacted."
+        )
     try:
         asyncio.run(_serve())
     except KeyboardInterrupt:
