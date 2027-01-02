@@ -113,7 +113,10 @@ describe("downloads page", () => {
     await user.click(screen.getByLabelText(/^sample client/i));
     expect(start).toBeDisabled();
 
-    await user.click(screen.getByLabelText(/^2025-26$/i));
+    await user.click(screen.getByRole("button", { name: /^Select years/i }));
+    expect(screen.getByRole("checkbox", { name: "2025-26" })).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "2024-25" })).toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: "2025-26" }));
     expect(start).toBeDisabled();
 
     await user.click(screen.getByLabelText(/^computation$/i));
@@ -165,11 +168,51 @@ describe("downloads page", () => {
     await screen.findByLabelText(/^sample client/i);
 
     await user.click(screen.getByLabelText(/^sample client/i));
-    await user.click(screen.getByLabelText(/^2025-26$/i));
+    await user.click(screen.getByRole("button", { name: /^Select years/i }));
+    await user.click(screen.getByRole("checkbox", { name: "2025-26" }));
     await user.click(screen.getByLabelText(/^computation$/i));
     await user.click(screen.getByRole("button", { name: /start downloads/i }));
 
     expect(await screen.findByText("Choose at least one year.")).toBeInTheDocument();
+  });
+
+  it("selects years from one dropdown with checkboxes plus All and None", async () => {
+    const user = userEvent.setup();
+    await renderDownloads();
+    await screen.findByLabelText(/^sample client/i);
+
+    const trigger = screen.getByRole("button", { name: /^Select years/i });
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("checkbox", { name: "2025-26" })).not.toBeInTheDocument();
+
+    await user.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: "All" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "None" })).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "2025-26" })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "2024-25" })).not.toBeChecked();
+
+    await user.click(screen.getByRole("button", { name: "All" }));
+    expect(screen.getByRole("checkbox", { name: "2025-26" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "2024-25" })).toBeChecked();
+    expect(trigger).toHaveTextContent("All years (2)");
+
+    await user.click(screen.getByRole("button", { name: "None" }));
+    expect(screen.getByRole("checkbox", { name: "2025-26" })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "2024-25" })).not.toBeChecked();
+    expect(trigger).toHaveTextContent("Select years");
+
+    await user.click(screen.getByRole("checkbox", { name: "2024-25" }));
+    expect(trigger).toHaveTextContent("2024-25");
+    await user.click(screen.getByRole("checkbox", { name: "2025-26" }));
+    expect(trigger).toHaveTextContent("All years (2)");
+    await user.click(screen.getByRole("checkbox", { name: "2025-26" }));
+    expect(trigger).toHaveTextContent("2024-25");
+    await user.keyboard("{Escape}");
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(trigger).toHaveFocus();
+    expect(screen.queryByRole("checkbox", { name: "2024-25" })).not.toBeInTheDocument();
+    expect(trigger).toHaveTextContent("2024-25");
   });
 
   it("applies snapshot, job and log events without duplicating rows or log lines on replay", async () => {

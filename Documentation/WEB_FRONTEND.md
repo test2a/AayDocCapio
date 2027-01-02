@@ -129,7 +129,8 @@ search already applied.
   current clients, including passwords in plain text — handle that file like
   the desktop export.
 - **Tax Downloads tabs** - each of Income Tax, GST and TDS has a **Downloads**
-  tab. Pick clients, years and the document types for that tax type, start a
+  tab. Pick clients, years (one multi-select dropdown with year checkboxes and
+  **All** / **None** options) and the document types for that tax type, start a
   job and watch each client/year row update live with the log pane. Jobs run one
   at a time in order; extra jobs queue with their position shown. **Stop**
   cancels a queued job immediately or asks a running job to stop. Recent jobs

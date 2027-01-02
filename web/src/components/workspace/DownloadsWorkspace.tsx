@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Download, RefreshCw, Square } from "lucide-react";
+import { AlertTriangle, ChevronDown, Download, RefreshCw, Square } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -62,6 +62,131 @@ function docsSummary(job: JobSummary | Job): string {
 
 function toggleValue(list: string[], value: string): string[] {
   return list.includes(value) ? list.filter((entry) => entry !== value) : [...list, value];
+}
+
+function YearMultiSelect({
+  years,
+  selected,
+  onChange,
+}: {
+  years: string[];
+  selected: string[];
+  onChange: (next: string[]) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const selectedOrdered = years.filter((year) => selected.includes(year));
+  const allSelected = years.length > 0 && selectedOrdered.length === years.length;
+  const summary =
+    selectedOrdered.length === 0
+      ? "Select years"
+      : allSelected
+        ? `All years (${years.length})`
+        : selectedOrdered.length === 1
+          ? selectedOrdered[0]
+          : `${selectedOrdered.length} years selected`;
+
+  useEffect(() => {
+    if (!open) return;
+    function handlePointerDown(event: MouseEvent) {
+      if (
+        event.target instanceof Node &&
+        containerRef.current?.contains(event.target)
+      ) {
+        return;
+      }
+      setOpen(false);
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    }
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open]);
+
+  function toggleYear(year: string) {
+    const next = selected.includes(year)
+      ? selected.filter((entry) => entry !== year)
+      : [...selected, year];
+    onChange(years.filter((entry) => next.includes(entry)));
+  }
+
+  return (
+    <div className="relative" ref={containerRef}>
+      <Label htmlFor="downloads-years-trigger" className="text-sm font-medium">
+        Years
+      </Label>
+      <Button
+        id="downloads-years-trigger"
+        ref={triggerRef}
+        type="button"
+        variant="outline"
+        className="mt-2 w-full justify-between px-3 font-normal"
+        aria-label={`Select years (${summary})`}
+        aria-expanded={open}
+        aria-controls="downloads-years-panel"
+        onClick={() => setOpen((value) => !value)}
+      >
+        <span className="truncate">{summary}</span>
+        <ChevronDown
+          aria-hidden="true"
+          className={`transition-transform duration-150 ${open ? "rotate-180" : ""}`}
+        />
+      </Button>
+      {open ? (
+        <div
+          id="downloads-years-panel"
+          role="group"
+          aria-label="Choose years"
+          className="absolute left-0 right-0 z-30 mt-1 rounded-md border border-border bg-popover p-2 shadow-lg"
+        >
+          <div className="mb-2 flex items-center justify-between gap-2 border-b border-border/70 pb-2">
+            <button
+              type="button"
+              className="rounded px-2 py-1 text-xs font-medium text-primary hover:bg-muted"
+              onClick={() => onChange([...years])}
+            >
+              All
+            </button>
+            <button
+              type="button"
+              className="rounded px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+              onClick={() => onChange([])}
+            >
+              None
+            </button>
+          </div>
+          <ul className="max-h-60 space-y-1 overflow-y-auto">
+            {years.map((year) => {
+              const checkboxId = `download-year-${year}`;
+              return (
+                <li key={year} className="flex items-center gap-2 rounded px-1 py-1 hover:bg-muted/50">
+                  <input
+                    id={checkboxId}
+                    type="checkbox"
+                    className="size-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    checked={selected.includes(year)}
+                    onChange={() => toggleYear(year)}
+                  />
+                  <Label htmlFor={checkboxId} className="cursor-pointer font-normal">
+                    {year}
+                  </Label>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 export type TaxWorkspaceType = "income-tax" | "gst" | "tds";
@@ -382,7 +507,7 @@ export function DownloadsWorkspace({
 
             <div className="grid gap-5 sm:grid-cols-2">
               <fieldset className="space-y-2">
-                <legend className="text-sm font-medium">Years</legend>
+                <legend className="sr-only">Years</legend>
                 {optionsQuery.isPending ? (
                   <Skeleton className="h-9 w-full" />
                 ) : (options?.years ?? []).length === 0 ? (
@@ -390,27 +515,11 @@ export function DownloadsWorkspace({
                     No years are available from the server yet.
                   </p>
                 ) : (
-                  <ul className="space-y-2">
-                    {(options?.years ?? []).map((year) => {
-                      const checkboxId = `download-year-${year}`;
-                      return (
-                        <li key={year} className="flex items-center gap-2">
-                          <input
-                            id={checkboxId}
-                            type="checkbox"
-                            className="size-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            checked={selectedYears.includes(year)}
-                            onChange={() =>
-                              setSelectedYears((prev) => toggleValue(prev, year))
-                            }
-                          />
-                          <Label htmlFor={checkboxId} className="cursor-pointer font-normal">
-                            {year}
-                          </Label>
-                        </li>
-                      );
-                    })}
-                  </ul>
+                  <YearMultiSelect
+                    years={options?.years ?? []}
+                    selected={selectedYears}
+                    onChange={setSelectedYears}
+                  />
                 )}
               </fieldset>
 
